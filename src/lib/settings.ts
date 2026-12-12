@@ -39,8 +39,9 @@ export interface Settings {
   sceneId: SceneId
   /**
    * The customer's name as the video shows it: on the name tag of the cursor that draws the logo
-   * and on a sticky note. Stored empty while it follows the video's title;
-   * the editor fills the title in before the engine reads it, see `withCustomerName`.
+   * and on a sticky note. Stored empty while it follows the logo, and a name that is stored was
+   * typed in by hand; the editor fills the logo's name in before the engine reads it, see
+   * `withCustomerName`.
    */
   customerName: string
   /** 0.6 – 1.4. At 1 the logo is fitted automatically by its area. */
@@ -83,7 +84,7 @@ export const LOGO_SCALE_MARKS = [
   { value: 1, label: 'M', name: 'Medium' },
   { value: 1.2, label: 'L', name: 'Large' },
 ] as const
-/** How close to a mark a dragged thumb jumps onto it. */
+/** How close to a mark a dragged thumb or a scrolled size is pulled onto it. */
 export const LOGO_SCALE_SNAP = 0.03
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -111,6 +112,16 @@ export function clampLogoScale(value: number): number {
   return Number(Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, stepped)).toFixed(2))
 }
 
+/**
+ * The size for a position that was scrolled to: a mark while the position is within
+ * `LOGO_SCALE_SNAP` of it, the nearest step otherwise. The position itself moves on freely, so
+ * scrolling further leaves the mark again.
+ */
+export function magneticLogoScale(position: number): number {
+  const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - position) <= LOGO_SCALE_SNAP)
+  return mark ? mark.value : clampLogoScale(position)
+}
+
 /** Keeps a caption on one line and inside the limit. */
 export function cleanCaption(value: string): string {
   return value.replace(/\s*[\r\n]+\s*/g, ' ').slice(0, MAX_CAPTION_LENGTH)
@@ -124,17 +135,71 @@ export function cleanCustomerName(value: string): string {
 /** The title a video has before it is given one. It is nobody's name. */
 export const UNTITLED = 'Untitled'
 
-/** The customer's name a video shows: the one typed in, or else the video's title. */
-export function customerNameFor(settings: Settings, title: string): string {
+/** What a logo's file name says after the name: "acme-logo_final-rgb.svg". Only taken off the end. */
+const FILE_NAME_SUFFIXES = new Set([
+  'logo',
+  'logos',
+  'logotype',
+  'wordmark',
+  'lockup',
+  'icon',
+  'symbol',
+  'final',
+  'rgb',
+  'cmyk',
+  'color',
+  'colour',
+  'black',
+  'white',
+  'dark',
+  'light',
+  'mono',
+  'primary',
+  'horizontal',
+  'vertical',
+  'stacked',
+  'transparent',
+  'svg',
+  'png',
+  'copy',
+])
+/** File names that name the file and nobody: "image.png", "Frame 12.png", "Untitled-1.svg". */
+const FILE_NAME_NOBODY = new Set(['logo', 'image', 'img', 'frame', 'group', 'vector', 'layer', 'artboard', 'asset', 'file', 'download', 'export', 'untitled', 'unnamed', 'screenshot'])
+/** A version, a size or a count: "2", "v3", "2x", "512x512", "400px". */
+const FILE_NAME_NUMBER = /^(v?\d+|@?\d+x|\d+x\d+|\d+px)$/i
+
+/**
+ * The customer a logo file is named after: "blackrock.svg" gives "Blackrock", "luma-ai_logo.png"
+ * gives "Luma AI". A word that has capitals keeps them. Empty if the file name names nobody.
+ */
+export function nameFromLogoFile(fileName: string | null | undefined): string {
+  if (!fileName) return ''
+  const words = fileName
+    .replace(/\.[a-z0-9]+$/i, '')
+    .split(/[\s._\-+@()[\]]+/)
+    .filter(Boolean)
+  const says = (word: string) => !FILE_NAME_SUFFIXES.has(word.toLowerCase()) && !FILE_NAME_NUMBER.test(word)
+  while (words.length && !says(words[words.length - 1])) words.pop()
+  if (!words.length || FILE_NAME_NOBODY.has(words[0].toLowerCase())) return ''
+  const name = words.map((word) => (word === 'ai' ? 'AI' : word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word)).join(' ')
+  return cleanCustomerName(name).trim()
+}
+
+/**
+ * The customer's name a video shows: the one typed in, or else the logo's (`fromLogo`, a sample's
+ * name or what `nameFromLogoFile` reads), or else the video's title.
+ */
+export function customerNameFor(settings: Settings, title: string, fromLogo = ''): string {
   const typed = settings.customerName.trim()
   if (typed) return typed
+  if (fromLogo.trim()) return cleanCustomerName(fromLogo).trim()
   const fromTitle = title.trim()
   return fromTitle === UNTITLED ? '' : cleanCustomerName(fromTitle).trim()
 }
 
 /** The settings as the engine reads them: with the customer's name filled in. */
-export function withCustomerName(settings: Settings, title: string): Settings {
-  const customerName = customerNameFor(settings, title)
+export function withCustomerName(settings: Settings, title: string, fromLogo = ''): Settings {
+  const customerName = customerNameFor(settings, title, fromLogo)
   return customerName === settings.customerName ? settings : { ...settings, customerName }
 }
 

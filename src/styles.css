@@ -172,8 +172,21 @@ body {
 }
 
 /*
- * The undo toast: tldraw's toast panel as one row. Title, "Undo" as a text button, and a small
- * close button with tldraw's cross. tldraw's own toast with an action stacks the buttons under the
+ * Toasts stand in the bottom right corner, tldraw's 8 px from both edges. tldraw's viewport keeps
+ * 64 px free below them, which is the room of the bar at the bottom of its editor. The dashboard
+ * has nothing there; the editor has its transport bar, and keeps tldraw's 64 px.
+ */
+.ca-app .tlui-toast__viewport {
+  padding-bottom: var(--tl-space-3);
+}
+
+.ca-app:has(.ca-editor) .tlui-toast__viewport {
+  padding-bottom: 64px;
+}
+
+/*
+ * The undo toast: tldraw's toast panel as one row. Title, "Undo" as a text button, and a close
+ * button with tldraw's cross. tldraw's own toast with an action stacks the buttons under the
  * title, with 16 px around it and "Close" as a second labelled button.
  */
 .ca-toast {
@@ -199,13 +212,19 @@ body {
   font-weight: 500;
 }
 
-/* Smaller than a toolbar button: the row is as high as the text button beside it. */
+/*
+ * tldraw's 40 px icon button at the end of the row. Its hover shape is a square 4 px inside the
+ * toast's top, end and bottom, with the radius that makes its corners concentric with the toast's:
+ * the toast's 9 px less those 4.
+ */
 .ca-toast__close.tlui-button {
   flex-shrink: 0;
-  width: 32px;
-  min-width: 32px;
-  margin-left: -4px;
+  margin-left: calc(-1 * var(--tl-space-2));
   color: var(--tl-color-text-3);
+}
+
+.ca-toast__close.tlui-button::after {
+  border-radius: calc(var(--tl-radius-3) - 4px);
 }
 
 /*
@@ -304,9 +323,10 @@ body {
 }
 
 /*
- * The bar in tldraw's rhythm: 40 px controls in a 48 px bar, like the editor's header, and the
- * name at tldraw's 12 px and medium weight, like a page's name beside tldraw's menu button. The
- * paddings put the menu's icon and the main action's shape on the edges of the grid below.
+ * The bar with the metrics of tldraw.com's file view: 40 px controls, 4 px from the top, and the
+ * name 8 px after the menu button, at tldraw's 12 px and medium weight. The sides have the same
+ * 4 px, so the menu button and the main action stand as far from the side as from the top: their
+ * shapes, which tldraw insets by 4 px, are 8 px from both.
  */
 .ca-dashboard__bar {
   position: sticky;
@@ -315,14 +335,14 @@ body {
   display: flex;
   align-items: center;
   height: 48px;
-  padding: 0 var(--tl-space-6) 0 17px;
+  padding: var(--tl-space-2);
   background: var(--tl-color-background);
 }
 
 .ca-app .ca-dashboard__title {
   flex: 1;
   min-width: 0;
-  padding-inline-start: var(--tl-space-2);
+  padding-inline-start: var(--tl-space-3);
   color: var(--tl-color-text-1);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -344,8 +364,9 @@ body {
   width: 148px;
 }
 
+/* The cards start on the menu icon's leading edge, with the space to the side that lies between them. */
 .ca-dashboard__main {
-  padding: var(--tl-space-3) var(--tl-space-7) var(--tl-space-9);
+  padding: var(--tl-space-3) var(--tl-space-5) var(--tl-space-9);
 }
 
 .ca-app .ca-grid {
@@ -417,7 +438,7 @@ body {
 .ca-card__meta {
   display: flex;
   flex-direction: column;
-  padding: var(--tl-space-3) 40px var(--tl-space-3) var(--tl-space-4);
+  padding: var(--tl-space-3) var(--tl-space-8) var(--tl-space-3) var(--tl-space-4);
   min-width: 0;
 }
 
@@ -435,10 +456,29 @@ body {
   white-space: nowrap;
 }
 
+/*
+ * The card's menu, over the two lines of text and centred on them. Its dots stand as far from the
+ * card's trailing edge as the text from the leading one, so the button is narrower than tldraw's
+ * 40 px. Its hover shape keeps tldraw's 4 px from the edge and has the radius that makes its
+ * corners concentric with the card's: the card's 11 px less those 4.
+ */
 .ca-card__menu {
   position: absolute;
-  right: 0;
-  bottom: 6px;
+  inset-inline-end: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  height: calc(2 * 1.6em + 2 * var(--tl-space-3));
+}
+
+.ca-card__menu .tlui-button {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+}
+
+.ca-card__menu .tlui-button::after {
+  border-radius: calc(var(--tl-radius-4) - 4px);
 }
 
 .ca-empty {
@@ -1301,11 +1341,10 @@ body {
   flex-shrink: 0;
 }
 
-/* The width of tldraw's zoom button, so "Fit" and "100%" open the same button. */
+/* One width for "Fit" and "100%": the value starts where it started, the chevron stays put. */
 .ca-zoom .ca-menu-picker.tlui-button {
-  justify-content: center;
-  min-width: 60px;
-  padding: 0;
+  justify-content: space-between;
+  min-width: 72px;
 }
 
 /* Only there to hear a press on the timeline; the slider lays itself out in the transport. */

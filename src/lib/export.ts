@@ -19,8 +19,9 @@ export type VideoType = 'mp4' | 'webm'
 
 interface VideoTypeSpec {
   label: string
-  /** The codec in the file, as people call it. */
-  codecLabel: string
+  /** What the type is for, in the words of the people who export. The codec is not their concern. */
+  use: string
+  /** The codec in the file: H.264 or VP9. The interface does not name it, the README does. */
   codec: 'avc' | 'vp9'
   extension: string
   mime: string
@@ -33,8 +34,8 @@ interface VideoTypeSpec {
  * a third smaller at the same sharpness, and played by every current browser.
  */
 export const VIDEO_TYPES: Record<VideoType, VideoTypeSpec> = {
-  mp4: { label: 'MP4', codecLabel: 'H.264', codec: 'avc', extension: 'mp4', mime: 'video/mp4', bitsPerPixel: 0.15 },
-  webm: { label: 'WebM', codecLabel: 'VP9', codec: 'vp9', extension: 'webm', mime: 'video/webm', bitsPerPixel: 0.1 },
+  mp4: { label: 'MP4', use: 'for social', codec: 'avc', extension: 'mp4', mime: 'video/mp4', bitsPerPixel: 0.15 },
+  webm: { label: 'WebM', use: 'for websites', codec: 'vp9', extension: 'webm', mime: 'video/webm', bitsPerPixel: 0.1 },
 }
 
 export const DEFAULT_VIDEO_TYPE: VideoType = 'mp4'
@@ -46,14 +47,15 @@ interface ImageTypeSpec {
   label: string
   extension: string
   mime: 'image/png' | 'image/webp'
-  /** For `canvas.toBlob`. PNG has none. */
+  /** 0 to 1. PNG has none. */
   quality?: number
 }
 
 /**
  * PNG is lossless and opens everywhere. WebP is for a website: at this quality a poster is a
- * quarter of the PNG and shows no difference on flat logo artwork. (Chrome's WebP at quality 1 is
- * larger than the PNG.) No AVIF: no browser encodes it from a canvas.
+ * fraction of the PNG and shows no difference on flat logo artwork. The canvas writes the PNG; the
+ * WebP is encoded from it by `toWebp` in `./webp`, the same in every browser. No AVIF: its encoder
+ * is a download of megabytes, where WebP's is about 130 KB.
  */
 export const IMAGE_TYPES: Record<ImageType, ImageTypeSpec> = {
   png: { label: 'PNG', extension: 'png', mime: 'image/png' },
@@ -61,18 +63,6 @@ export const IMAGE_TYPES: Record<ImageType, ImageTypeSpec> = {
 }
 
 export const DEFAULT_IMAGE_TYPE: ImageType = 'png'
-
-/**
- * Whether this browser's canvas encodes the type. A canvas asked for a type it does not know
- * answers with a PNG and no error, which is what Safari does with WebP.
- */
-export function canEncodeImageType(type: ImageType): boolean {
-  if (type === 'png') return true
-  if (typeof document === 'undefined') return false
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 1
-  return canvas.toDataURL(IMAGE_TYPES[type].mime).startsWith(`data:${IMAGE_TYPES[type].mime}`)
-}
 
 /** The type an encoded image really has, whatever was asked for. */
 export function imageTypeOf(blob: Blob): ImageType {
@@ -106,10 +96,10 @@ export async function encodeVideo(
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  const { codec, codecLabel, mime } = VIDEO_TYPES[type]
+  const { codec, label, mime } = VIDEO_TYPES[type]
   const quality = qualityOf(type, width, height)
   if (!(await canEncodeVideo(codec, { width, height, quality, frameRate: FPS }))) {
-    throw new Error(`This browser cannot encode ${codecLabel} video. Try the latest Chrome or Edge.`)
+    throw new Error(`This browser cannot encode ${label} video. Try the latest Chrome or Edge.`)
   }
 
   const target = new BufferTarget()

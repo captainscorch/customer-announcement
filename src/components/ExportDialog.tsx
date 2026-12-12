@@ -139,7 +139,7 @@ export function ExportDialog({
           })}
         </ul>
         <p className="ca-muted ca-export__note">
-          {LOOP_SECONDS} s loop · {FPS} fps · {VIDEO_TYPES[video].codecLabel} {VIDEO_TYPES[video].label}
+          {LOOP_SECONDS} s loop · {FPS} fps · {VIDEO_TYPES[video].label}
           {poster ? ` · ${IMAGE_TYPES[image].label} poster of the finished logo per format` : ''}
         </p>
       </TldrawUiDialogBody>

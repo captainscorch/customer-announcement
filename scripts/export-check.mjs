@@ -44,6 +44,8 @@ try {
       console.log('  [page]', message.text().slice(0, 300))
     }
   })
+  // Every format has its switch only with "More options" on.
+  await page.evaluateOnNewDocument(() => localStorage.setItem('customer-announcement-more-options-v1', 'on'))
   const cdp = await browser.target().createCDPSession()
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: outDir })
 
@@ -61,7 +63,7 @@ try {
   await page.waitForSelector('.ca-dashboard')
   await clickText('.ca-dashboard__bar .ca-solid', 'New video')
   await page.waitForSelector('[role="dialog"] input')
-  // The title is the customer's name in the video until one is typed in.
+  // The title names the card and the exported files. The customer's name in the video follows the logo.
   await page.keyboard.type(logo)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.ca-editor')

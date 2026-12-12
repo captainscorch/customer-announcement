@@ -182,7 +182,6 @@ export function MenuPicker<T extends string>({
   onChange,
   side = 'bottom',
   align = 'end',
-  chevron = true,
   className,
 }: {
   /** Names the menu among tldraw's open menus. */
@@ -193,8 +192,6 @@ export function MenuPicker<T extends string>({
   onChange: (value: T) => void
   side?: 'top' | 'bottom'
   align?: 'start' | 'center' | 'end'
-  /** A chevron after the value. tldraw's zoom button has none. */
-  chevron?: boolean
   className?: string
 }) {
   const current = items.find((item) => item.value === value) ?? items[0]
@@ -207,7 +204,8 @@ export function MenuPicker<T extends string>({
           title={`${title} — ${current.label}`}
         >
           <TldrawUiButtonLabel>{current.label}</TldrawUiButtonLabel>
-          {chevron && <TldrawUiButtonIcon icon="chevron-down" small />}
+          {/* What says "this opens a list". tldraw's zoom button has none and reads as a plain button. */}
+          <TldrawUiButtonIcon icon="chevron-down" small />
         </TldrawUiButton>
       </TldrawUiDropdownMenuTrigger>
       <TldrawUiDropdownMenuContent className="ca-menu ca-menu--picker" side={side} align={align} alignOffset={4} sideOffset={side === 'top' ? 8 : 0}>

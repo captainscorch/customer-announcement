@@ -14,7 +14,6 @@ import {
 import {
   canExport,
   canvasColor,
-  exportableImageTypes,
   exportableVideoTypes,
   IMAGE_TYPES,
   renderedTheme,
@@ -27,7 +26,7 @@ import { useMoreOptions } from '../app/AppShell'
 import { sceneUses, showsNames } from '../app/sceneControls'
 import { hexToRgb } from '../lib/color'
 import { ACCEPTED_TYPES, lowContrastShare, type PreparedLogo } from '../lib/logo'
-import { SAMPLE_LOGOS } from '../lib/samples'
+import { customerOfLogo, SAMPLE_LOGOS } from '../lib/samples'
 import {
   DEFAULT_SETTINGS,
   LOGO_SCALE_MARKS,
@@ -67,18 +66,18 @@ type Update = <K extends keyof Settings>(key: K, value: Settings[K]) => void
 /** Above this share of hard-to-see pixels the logo counts as low in contrast. */
 const LOW_CONTRAST = 0.2
 
-/** MP4 for uploading to a platform, WebM for a website. */
+/** "MP4 · for social" and "WebM · for websites": the file type and what it is for, not its codec. */
 const VIDEO_TYPE_ITEMS: MenuPickerItem<VideoType>[] = (Object.keys(VIDEO_TYPES) as VideoType[]).map((type) => ({
   value: type,
   label: VIDEO_TYPES[type].label,
-  detail: type === 'webm' ? `${VIDEO_TYPES[type].codecLabel}, for the web` : VIDEO_TYPES[type].codecLabel,
+  detail: VIDEO_TYPES[type].use,
 }))
 
-/** PNG for a post's thumbnail, WebP for a website. Only the types this browser's canvas writes: Safari has no WebP. */
-const IMAGE_TYPE_ITEMS: MenuPickerItem<ImageType>[] = exportableImageTypes().map((type) => ({
+/** PNG for a post's thumbnail, WebP for a website. Both in every browser: the app brings the WebP encoder. */
+const IMAGE_TYPE_ITEMS: MenuPickerItem<ImageType>[] = (Object.keys(IMAGE_TYPES) as ImageType[]).map((type) => ({
   value: type,
   label: IMAGE_TYPES[type].label,
-  detail: type === 'webp' ? 'smaller, for the web' : undefined,
+  detail: type === 'webp' ? 'smaller, for websites' : undefined,
 }))
 
 // The icons are the ones tldraw's style panel shows for the same values.
@@ -145,7 +144,7 @@ export function Sidebar({
   onExport,
 }: {
   header: ReactNode
-  /** The video's title, which is the customer's name until one is typed in. */
+  /** The video's title, which is the customer's name where neither a logo nor the user gives one. */
   title: string
   settings: Settings
   update: Update
@@ -179,9 +178,11 @@ export function Sidebar({
     return changed ? () => onReset(keys) : undefined
   }
 
-  // On rails unless "More options" is on: the video's theme, the dash style and the extra large
-  // stroke are put away. One that a video already uses stays, so no setting is out of reach.
+  // On rails unless "More options" is on: the video's theme, the dash style, the extra large
+  // stroke and the two extra formats are put away. One that a video already uses stays, so no
+  // setting is out of reach.
   const { moreOptions } = useMoreOptions()
+  const listedFormats = FORMATS.filter((format) => moreOptions || !format.more || settings.formats.includes(format.id))
   const showTheme = moreOptions || settings.theme !== DEFAULT_SETTINGS.theme
   const showDash = uses('dash') && (moreOptions || settings.dash !== DEFAULT_SETTINGS.dash)
   const strokeItems = moreOptions || settings.strokeSize === 'xl' ? STROKE_ITEMS : STROKE_ITEMS.filter((item) => item.value !== 'xl')
@@ -375,7 +376,7 @@ export function Sidebar({
           aside={count === 1 ? '1 selected' : `${count} selected`}
           onReset={resetFor('formats')}
         >
-          {FORMATS.map((format) => (
+          {listedFormats.map((format) => (
             <Toggle
               key={format.id}
               leading={
@@ -407,14 +408,13 @@ export function Sidebar({
           <MenuPicker id="export-video" title="Export as" value={videoType} items={videoItems} onChange={onVideoType} side="top" />
         </Row>
         <Toggle
-          // Where the browser writes PNG only, there is no choice below and the toggle names the type.
-          label={IMAGE_TYPE_ITEMS.length > 1 ? 'Include posters' : 'Include PNG posters'}
+          label="Include posters"
           // One still per format; 4:5 and 9:16 bring a cover for Instagram's grid.
           detail={needsCover(settings.formats) ? 'One per format, plus a 3:4 cover' : 'One per format'}
           checked={withPoster}
           onChange={onWithPoster}
         />
-        {withPoster && IMAGE_TYPE_ITEMS.length > 1 && (
+        {withPoster && (
           <Row label="Posters as">
             <MenuPicker id="export-image" title="Posters as" value={imageType} items={IMAGE_TYPE_ITEMS} onChange={onImageType} side="top" />
           </Row>
@@ -455,6 +455,11 @@ function LogoSection({
   const input = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
   const sample = logo ? SAMPLE_LOGOS.find((s) => s.fileName === logoSample) : undefined
+  // The name the video shows while none is typed in: the logo's, or else the title.
+  const automaticName = customerNameFor({ ...settings, customerName: '' }, title, customerOfLogo(logoName, logoSample))
+  // True from the moment the field is emptied until it is left, so the automatic name does not
+  // jump back in under the cursor.
+  const [nameEmptied, setNameEmptied] = useState(false)
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -516,11 +521,18 @@ function LogoSection({
           <TextField
             className="ca-field--row"
             ariaLabel="Customer name"
-            // Until a name is typed in, the video shows its title.
-            placeholder={customerNameFor({ ...settings, customerName: '' }, title) || 'Name'}
-            value={settings.customerName}
+            // The field shows the name in use. Until one is typed in that is the logo's, and it
+            // changes with the logo; an edit makes it the user's, and emptying the field hands
+            // it back to the logo.
+            placeholder={automaticName || 'Name'}
+            value={nameEmptied ? '' : settings.customerName || automaticName}
             maxLength={MAX_CUSTOMER_NAME_LENGTH}
-            onChange={(v) => update('customerName', cleanCustomerName(v).trimStart())}
+            onChange={(v) => {
+              const name = cleanCustomerName(v).trimStart()
+              setNameEmptied(!name)
+              update('customerName', name)
+            }}
+            onBlur={() => setNameEmptied(false)}
           />
         </Row>
       )}

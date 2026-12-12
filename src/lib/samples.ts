@@ -1,3 +1,5 @@
+import { nameFromLogoFile } from './settings'
+
 const urls = import.meta.glob<string>('../../sample-logos/*.{svg,png}', {
   query: '?url',
   import: 'default',
@@ -16,6 +18,15 @@ function displayName(fileName: string): string {
     .split('-')
     .map((word) => (word === 'ai' ? 'AI' : word[0].toUpperCase() + word.slice(1)))
     .join(' ')
+}
+
+/**
+ * The customer a logo stands for: the sample's name, or what an uploaded file is called. Empty
+ * without a logo and for a file name that names nobody.
+ */
+export function customerOfLogo(logoName: string | null, logoSample?: string | null): string {
+  const sample = logoSample ? SAMPLE_LOGOS.find((s) => s.fileName === logoSample) : undefined
+  return sample?.name ?? nameFromLogoFile(logoName)
 }
 
 export const SAMPLE_LOGOS: SampleLogo[] = Object.entries(urls)

@@ -28,8 +28,17 @@ import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
 import { isAcceptedFile, prepareLogo, type PreparedLogo } from '../lib/logo'
-import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
-import { DEFAULT_SETTINGS, UNTITLED, clampLogoScale, withCustomerName, type SceneId, type Settings } from '../lib/settings'
+import { customerOfLogo, loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
+import {
+  DEFAULT_SETTINGS,
+  LOGO_SCALE_MAX,
+  LOGO_SCALE_MIN,
+  UNTITLED,
+  magneticLogoScale,
+  withCustomerName,
+  type SceneId,
+  type Settings,
+} from '../lib/settings'
 import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
 
 type SaveState = 'saved' | 'saving' | 'error'
@@ -95,8 +104,12 @@ export function Editor() {
     }
   }, [id])
 
-  // What the engine renders: the settings with the customer's name, which is the title until one is typed in.
-  const videoSettings = useMemo(() => (settings ? withCustomerName(settings, name) : null), [settings, name])
+  // What the engine renders: the settings with the customer's name. It follows the logo, a sample's
+  // name or what the file is called, and so changes with the logo, until one is typed in by hand.
+  const videoSettings = useMemo(
+    () => (settings ? withCustomerName(settings, name, customerOfLogo(logoName, logoSample)) : null),
+    [settings, name, logoName, logoSample],
+  )
 
   // ── Autosave ──
   // Only after a real change, so opening a video does not bump its "edited" time.
@@ -180,9 +193,27 @@ export function Editor() {
     })
   }, [])
 
-  const scaleLogo = useCallback((delta: number) => {
-    setSettings((s) => (s ? { ...s, logoScale: clampLogoScale(s.logoScale + delta) } : s))
-  }, [])
+  // Scrolling over the preview moves a position of its own, finer than the size's steps, so slow
+  // scrolling adds up instead of being rounded away. The size follows it and is held on S, M and L
+  // while the position is near one. A size set elsewhere, by the slider or a reset, is where the
+  // next scroll starts from.
+  const logoScale = useRef<number | null>(null)
+  logoScale.current = settings?.logoScale ?? null
+  const scrolled = useRef({ position: 1, size: Number.NaN })
+  const scaleLogo = useCallback(
+    (delta: number) => {
+      const current = logoScale.current
+      if (current === null) return
+      const scroll = scrolled.current
+      if (scroll.size !== current) scroll.position = current
+      scroll.position = Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, scroll.position + delta))
+      scroll.size = magneticLogoScale(scroll.position)
+      if (scroll.size === current) return
+      logoScale.current = scroll.size
+      update('logoScale', scroll.size)
+    },
+    [update],
+  )
 
   /** Ticking a format shows it; unticking the one on show moves on to the next. */
   const toggleFormat = useCallback(

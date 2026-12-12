@@ -21,6 +21,9 @@ const GAP = 24
 /** Height of the caption under each frame in the overview. */
 const LABEL = 28
 
+/** The most one wheel event changes the logo's size by. */
+const MAX_SCROLL_STEP = 0.05
+
 /** How large the preview is shown: as large as fits, or at a share of the video's pixels. */
 type Zoom = 'fit' | '25' | '50' | '100'
 
@@ -75,8 +78,9 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  // Scroll or pinch over the viewport to resize the logo. A preview that is larger than the
-  // viewport scrolls instead, and only a pinch resizes.
+  // Scroll or pinch over the viewport to resize the logo: one percent for every 5 px of scroll,
+  // and no more than 5 % at once, so one notch of a mouse wheel is a step and not a leap. A
+  // preview that is larger than the viewport scrolls instead, and only a pinch resizes.
   const hasLogo = !!logo
   useEffect(() => {
     const el = viewportRef.current
@@ -86,7 +90,10 @@ export function Stage({
       const scrolls = !!scroller && (scroller.scrollWidth > scroller.clientWidth || scroller.scrollHeight > scroller.clientHeight)
       if (scrolls && !e.ctrlKey) return
       e.preventDefault()
-      onScaleLogo(-e.deltaY * (e.ctrlKey ? 0.02 : 0.004))
+      // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
+      const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
+      const delta = -pixels * (e.ctrlKey ? 0.02 : 0.002)
+      onScaleLogo(Math.max(-MAX_SCROLL_STEP, Math.min(MAX_SCROLL_STEP, delta)))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -286,7 +293,7 @@ export function Stage({
               </span>
             </div>
             <div className="ca-panel ca-zoom">
-              <MenuPicker id="preview-size" title="Preview size" value={zoom} items={ZOOM_ITEMS} onChange={setZoom} side="top" chevron={false} />
+              <MenuPicker id="preview-size" title="Preview size" value={zoom} items={ZOOM_ITEMS} onChange={setZoom} side="top" />
             </div>
           </>
         )}

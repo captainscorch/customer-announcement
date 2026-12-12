@@ -52,7 +52,7 @@ const MoreOptionsContext = createContext<MoreOptionsValue | null>(null)
 /**
  * Whether the editor shows every control. Off by default: the editor is on rails, with the
  * options that most easily take a video off brand put away (the video's theme, the dash style,
- * the extra large stroke). Nothing is removed; "More options" in the menu brings them back. Kept
+ * the extra large stroke), and with them the two formats few posts need. Nothing is removed; "More options" in the menu brings them back. Kept
  * for the browser, like the interface theme.
  */
 export function useMoreOptions() {
