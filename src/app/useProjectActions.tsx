@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppDialogs } from '../components/dialogs'
-import { createProject, deleteProject, duplicateProject, putLogo, renameProject, updateProject } from '../lib/db'
+import { createProject, duplicateProject, putLogo, renameProject, updateProject } from '../lib/db'
 import { prepareLogo } from '../lib/logo'
 import { loadSampleLogo, type SampleLogo } from '../lib/samples'
 import { withCustomerName, type SceneId } from '../lib/settings'
 import { getFormat } from '../lib/types'
+import { useDeletions } from './deletions'
 import { renderedTheme, renderPoster } from './engineAdapter'
 import type { AppTheme } from './AppShell'
 import type { ProjectRecord } from '../lib/types'
@@ -16,6 +17,7 @@ type ProjectRef = Pick<ProjectRecord, 'id' | 'name'>
 export function useProjectActions() {
   const navigate = useNavigate()
   const { askName } = useAppDialogs()
+  const { remove } = useDeletions()
 
   return useMemo(
     () => ({
@@ -71,12 +73,15 @@ export function useProjectActions() {
         return duplicateProject(project.id)
       },
 
-      /** Deletes at once. The question is asked where this is called: the menu item has to be held. */
+      /**
+       * Deletes at once, with a toast that takes it back. The question is asked where this is
+       * called: the menu item has to be held.
+       */
       async remove(project: ProjectRef, onDone: () => void) {
-        await deleteProject(project.id)
+        await remove(project)
         onDone()
       },
     }),
-    [askName, navigate],
+    [askName, navigate, remove],
   )
 }

@@ -3,7 +3,7 @@ import type { PreparedLogo } from '../../../lib/logo'
 import type { Settings } from '../../../lib/settings'
 import { fitLogo } from '../../fit'
 import { getFrame } from '../../frame'
-import { easeInOut, easeOut, lerp, lerpPt, partialLoop, pointOnLoop, span } from '../../motion'
+import { driftBetween, easeInOut, easeOut, lerp, lerpPt, partialLoop, pointOnLoop, span } from '../../motion'
 import { strokeColor } from '../../palette'
 import {
   captionShape,
@@ -32,8 +32,9 @@ import { cutLogo, type Box } from './parts'
  * Together: three collaborators come onto an empty tldraw canvas and build the
  * logo, each with a different real action. One draws a part with the draw
  * tool, one drags a part in, one pastes a part and pulls it to size. A
- * selection over everything makes it one crisp image, which holds, until one
- * of them selects it, deletes it, and all three drift off.
+ * selection over everything makes it one crisp image, which holds while the
+ * three cursors beside it drift a little, until one of them selects it,
+ * deletes it, and all three leave.
  *
  * Everything on screen is tldraw. The three are presence records, as a sync
  * client delivers them, so arrow, name tag, selection outline, brush and the
@@ -42,8 +43,8 @@ import { cutLogo, type Box } from './parts'
  * viewer is a fourth person who only watches.
  *
  * The three stay in the room for the whole loop. Between rounds their cursors
- * are outside the picture, where tldraw points at them with its hint at the
- * edge; so the people menu never changes and the loop has no seam.
+ * are outside the picture, so the people menu never changes and the loop has
+ * no seam. tldraw's hint at the edge for them is switched off (`chrome.ts`).
  *
  * The logo is cut where it has gaps (see `cutLogo`). A single mark is not
  * sliced: one draws it small, one moves it into place, one pulls it to size.
@@ -90,7 +91,7 @@ const EXIT = {
   ],
 }
 
-/** How far outside the picture a cursor waits between rounds. tldraw shows its hint at the edge for it. */
+/** How far outside the picture a cursor waits between rounds. */
 const OFFSTAGE = 36
 
 /** A part arrives smaller than it should be, so that pulling it to size is worth a gesture. */
@@ -156,6 +157,9 @@ export const together: Scene = {
           const finisher = who === build.finisher
           // Step aside from where the build ended.
           cursor = finisher ? glide(build.ends[who], rest, span(t, merge + SETTLE.deselect, merge + SETTLE.parked)) : rest
+          // While the logo holds, a waiting hand drifts a little. The logo itself does not move.
+          const sway = driftBetween(t, who, merge + SETTLE.parked, who === RESIZES ? EXIT.approach : exit.from)
+          cursor = { x: cursor.x + sway.x, y: cursor.y + sway.y }
           if (finisher && t < merge + SETTLE.deselect) selectedShapeIds = [LOGO_SHAPE_ID]
           if (who === RESIZES && t >= EXIT.approach) {
             cursor = glide(rest, target, span(t, EXIT.approach, EXIT.reach))

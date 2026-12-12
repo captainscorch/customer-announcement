@@ -101,7 +101,7 @@ export type ExportProgress =
 export interface ExportOptions {
   /**
    * Also hand out the first frame of every video, the finished logo, as a PNG, and a 3:4 cover
-   * with them if a vertical feed format is among the videos.
+   * with them if 4:5 or 9:16 is among the videos.
    */
   poster?: boolean
   signal?: AbortSignal

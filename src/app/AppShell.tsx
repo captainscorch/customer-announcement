@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ContainerProvider, DefaultDialogs, TldrawUiContextProvider, type TLUiAssetUrlOverrides } from 'tldraw'
 import pauseIcon from '../assets/icons/pause.svg?no-inline'
 import playIcon from '../assets/icons/play.svg?no-inline'
+import { DeletionsProvider } from './deletions'
 
 export type AppTheme = 'light' | 'dark'
 /** What the user picked: one of the two themes, or whatever the system shows. */
@@ -55,8 +56,8 @@ const systemDark = () => window.matchMedia('(prefers-color-scheme: dark)')
 /**
  * Lets tldraw's UI components run without an editor. They need three things a `<Tldraw>` normally
  * gives them: a `.tl-container` element that carries the theme tokens and hosts menus and dialogs,
- * that element in `ContainerProvider`, and `TldrawUiContextProvider` for icons, tooltips, dialogs
- * and translations.
+ * that element in `ContainerProvider`, and `TldrawUiContextProvider` for icons, tooltips, dialogs,
+ * toasts and translations.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
@@ -112,7 +113,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <ContainerProvider container={container}>
           <TldrawUiContextProvider assetUrls={assetUrls} locale="en">
             <AppThemeContext.Provider value={themeContext}>
-              {children}
+              <DeletionsProvider>{children}</DeletionsProvider>
               <DefaultDialogs />
             </AppThemeContext.Provider>
           </TldrawUiContextProvider>

@@ -166,6 +166,11 @@ body {
   white-space: nowrap;
 }
 
+/* The element the app asks whether a toast is pointed at or focused. It takes no room of its own. */
+.ca-toasts {
+  display: contents;
+}
+
 .ca-menu--scroll {
   max-height: min(372px, var(--radix-dropdown-menu-content-available-height));
 }

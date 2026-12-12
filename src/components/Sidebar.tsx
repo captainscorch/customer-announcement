@@ -349,7 +349,7 @@ export function Sidebar({
         </header>
         <Toggle
           label="Include PNG posters"
-          // One still per format; the vertical feed formats bring a cover for Instagram's grid.
+          // One still per format; 4:5 and 9:16 bring a cover for Instagram's grid.
           detail={needsCover(settings.formats) ? 'One per format, plus a 3:4 cover' : 'One per format'}
           checked={withPoster}
           onChange={onWithPoster}

@@ -17,9 +17,9 @@ import type { Pt } from '../trace'
  * same matrix into a canvas that lies under the editor. Everything on them is
  * tldraw.
  *
- * tldraw's interface tilts with the plane: its layout layer takes the tilt
- * without the travel, so the toolbar lies on the board while the camera is up
- * and sits exactly where tldraw puts it while the picture is flat.
+ * tldraw's interface is not part of the plane. The toolbar belongs to the
+ * viewport, as in the app: it stays flat and where tldraw puts it while the
+ * canvas tilts and travels under it.
  *
  * Both capture paths show it: Chrome's HTML-in-canvas paints the transformed
  * layer as it is; the hybrid fallback draws tldraw's SVG export through the
@@ -110,8 +110,6 @@ interface Plane {
   /** The stage in the editor's coordinates: tldraw's UI may leave room above and below it. */
   stage: Rect
   matrix: Affine | null
-  /** The tilt of tldraw's interface, or null while it is flat. */
-  ui: Affine | null
   /** What the tile canvas shows, so a resting camera costs no repaint. */
   painted: string
   release: () => void
@@ -142,7 +140,6 @@ function measureStage(container: HTMLElement) {
  * - the shapes layer takes the scene's matrix instead of tldraw's camera transform
  * - shapes outside tldraw's viewport stay displayed: a tilted view looks past its edges
  * - the canvas neither clips nor paints a background: the tiles lie under it
- * - the interface takes the plane's tilt while there is one
  */
 const CSS = `
 .tl-container[data-canvas-plane] { overflow: visible !important; background: none !important; }
@@ -150,7 +147,6 @@ const CSS = `
 .tl-container[data-canvas-plane] .tl-background { background: none !important; }
 .tl-container[data-canvas-plane] .tl-shapes { transform: var(--canvas-plane) !important; transform-origin: 0 0 !important; }
 .tl-container[data-canvas-plane] .tl-shape { display: block !important; }
-.tl-container[data-canvas-plane] .tlui-layout { transform: var(--canvas-plane-ui, none) !important; transform-origin: 0 0 !important; }
 .canvas-plane-tiles { position: absolute; display: block; pointer-events: none; }
 `
 
@@ -188,7 +184,6 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
     tiles,
     stage: rect,
     matrix: null,
-    ui: null,
     painted: '',
     release() {
       stop()
@@ -196,7 +191,6 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
       tiles.remove()
       container.removeAttribute('data-canvas-plane')
       container.style.removeProperty('--canvas-plane')
-      container.style.removeProperty('--canvas-plane-ui')
       planes.delete(editor)
     },
   }
@@ -211,16 +205,12 @@ const css = (m: Affine) => `matrix(${n(m.a)},${n(m.b)},${n(m.c)},${n(m.d)},${n(m
  * Show the page through `matrix` and paint `tiles` (page rectangles) under it.
  *
  * @param tilt 0 – 1, how much of a tile's thickness and of the shadow's drop shows.
- * @param ui The matrix for tldraw's interface, in the editor's coordinates. Null leaves it flat.
  */
-export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number, ui: Affine | null = null) {
+export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number) {
   const plane = ensurePlane(editor, anchor)
   plane.matrix = matrix
-  plane.ui = ui
   const value = css(matrix)
   if (plane.container.style.getPropertyValue('--canvas-plane') !== value) plane.container.style.setProperty('--canvas-plane', value)
-  const uiValue = ui ? css(ui) : 'none'
-  if (plane.container.style.getPropertyValue('--canvas-plane-ui') !== uiValue) plane.container.style.setProperty('--canvas-plane-ui', uiValue)
 
   // As sharp as the picture: the tiles are painted at its pixel size, which a preview may change.
   const { pixelRatio } = getFrame(editor)
@@ -243,7 +233,7 @@ export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tile
  * as a canvas over the whole stage, the matrix to draw tldraw's export of the
  * shapes through, and the part of the page that shows through it.
  */
-export function capturePlane(editor: Editor): { tiles: HTMLCanvasElement; stage: Rect; matrix: Affine; ui: Affine | null; page: Rect } | null {
+export function capturePlane(editor: Editor): { tiles: HTMLCanvasElement; stage: Rect; matrix: Affine; page: Rect } | null {
   const plane = planes.get(editor)
   if (!plane?.matrix) return null
   const m = plane.matrix
@@ -259,7 +249,7 @@ export function capturePlane(editor: Editor): { tiles: HTMLCanvasElement; stage:
   const minY = Math.floor(Math.min(...corners.map((p) => p.y)))
   const maxX = Math.ceil(Math.max(...corners.map((p) => p.x)))
   const maxY = Math.ceil(Math.max(...corners.map((p) => p.y)))
-  return { tiles: plane.tiles, stage: plane.stage, matrix: m, ui: plane.ui, page: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } }
+  return { tiles: plane.tiles, stage: plane.stage, matrix: m, page: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } }
 }
 
 function paintTiles(plane: Plane, m: Affine, tiles: Tile[], look: TileLook, tilt: number) {

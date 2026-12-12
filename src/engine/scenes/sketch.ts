@@ -3,7 +3,7 @@ import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { fitLogo } from '../fit'
 import { getFrame, logoSize, type Frame } from '../frame'
-import { easeInOut, lerpPt, partialLoop, pointOnLoop, span } from '../motion'
+import { driftBetween, easeInOut, lerpPt, partialLoop, pointOnLoop, span } from '../motion'
 import {
   captionShape,
   drawProps,
@@ -39,7 +39,7 @@ import type { Scene } from '../types'
  * decides what the store holds at loop position t.
  */
 
-/** Beats as loop positions. The logo stands finished and still from `holdFrom` to `grabFrom`. */
+/** Beats as loop positions. The logo stands finished and still from `holdFrom` to `grabFrom`; only the resting pointer drifts. */
 interface Beats {
   drawFrom: number
   drawTo: number
@@ -146,6 +146,9 @@ export const sketch: Scene = {
     else if (t >= beats.drawTo && t < beats.handFrom) {
       const last = strokes[count - 1]
       pointer = lerpPt(toPage(last.contour.points[0]), layout.rest, easeInOut(span(t, beats.drawTo, beats.drawTo + 0.05)))
+      // While the logo holds, the resting hand drifts a little. The logo itself does not move.
+      const sway = driftBetween(t, 0, Math.max(beats.holdFrom, beats.drawTo + 0.05), beats.handFrom)
+      pointer = { x: pointer.x + sway.x, y: pointer.y + sway.y }
     } else if (t >= beats.handFrom && t < beats.grabFrom) {
       pointer = lerpPt(layout.rest, layout.grab, easeInOut(span(t, beats.handFrom, beats.grabFrom)))
     } else if (grabbing) {

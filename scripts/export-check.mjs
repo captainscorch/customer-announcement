@@ -2,7 +2,7 @@
 // and a style, plays the live preview, ticks the formats and exports. The
 // downloads land in <out-dir>. Exits with 1 if the page logged an error.
 //
-//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,portrait,vertical]
+//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,portrait,square]
 //                                 [--play=8]
 //
 // Check the files with:
@@ -18,9 +18,9 @@ const logo = option('logo', 'Google')
 const style = option('style', 'Sketch')
 // One whole loop by default: most of a loop is the logo standing still.
 const playSeconds = Number(option('play', '8'))
-const formats = option('formats', 'landscape,portrait,vertical').split(',')
+const formats = option('formats', 'landscape,portrait,square').split(',')
 // The order of FORMATS in src/lib/types.ts, which is the order of the switches.
-const FORMAT_IDS = ['landscape', 'portrait', 'vertical', 'square', 'classic', 'landscape-hd', 'link']
+const FORMAT_IDS = ['landscape', 'portrait', 'square', 'vertical', 'classic', 'landscape-hd', 'link']
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const exported = () => fs.readdirSync(outDir).filter((f) => f.endsWith('.mp4') || f.endsWith('-poster.png'))
 

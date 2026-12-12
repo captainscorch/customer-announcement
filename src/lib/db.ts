@@ -1,4 +1,4 @@
-import { openDB, type DBSchema } from 'idb'
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { DEFAULT_SETTINGS, UNTITLED, isLegacySettings, normalizeSettings, type Settings } from './settings'
 import type { ProjectRecord } from './types'
 
@@ -16,6 +16,10 @@ const dbPromise = openDB<Schema>('logo-loops', 1, {
     db.createObjectStore('logos')
   },
 })
+
+/** The open database, for the one write that cannot wait for a promise: see `deleteProjectsOnExit`. */
+let opened: IDBPDatabase<Schema> | null = null
+void dbPromise.then((db) => (opened = db))
 
 function fromStore(stored: StoredProject): ProjectRecord {
   return { ...stored, settings: normalizeSettings(stored.settings) }
@@ -36,7 +40,7 @@ async function migrateLegacy(stored: StoredProject[]): Promise<void> {
 
 export async function listProjects(): Promise<ProjectRecord[]> {
   const db = await dbPromise
-  const all = await db.getAll('projects')
+  const all = (await db.getAll('projects')).filter((p) => !p.deletedAt)
   await migrateLegacy(all)
   return all.map(fromStore).sort((a, b) => b.updatedAt - a.updatedAt)
 }
@@ -44,7 +48,7 @@ export async function listProjects(): Promise<ProjectRecord[]> {
 export async function getProject(id: string): Promise<ProjectRecord | undefined> {
   const db = await dbPromise
   const p = await db.get('projects', id)
-  if (!p) return undefined
+  if (!p || p.deletedAt) return undefined
   await migrateLegacy([p])
   return fromStore(p)
 }
@@ -81,12 +85,65 @@ export async function renameProject(id: string, name: string): Promise<void> {
   await updateProject(id, { name: name.trim() || UNTITLED })
 }
 
+/** Sets or clears the deleted mark without touching the "edited" time. False if the video is gone. */
+async function markDeleted(id: string, deletedAt: number | undefined): Promise<boolean> {
+  const db = await dbPromise
+  const tx = db.transaction('projects', 'readwrite')
+  const existing = await tx.store.get(id)
+  if (existing) await tx.store.put({ ...existing, deletedAt })
+  await tx.done
+  return !!existing
+}
+
+/** Hides a video everywhere. It stays in the database until `deleteProject` or `purgeDeletedProjects`. */
+export async function softDeleteProject(id: string): Promise<void> {
+  await markDeleted(id, Date.now())
+}
+
+/** Brings a soft-deleted video back as it was. False if it has been removed for good meanwhile. */
+export async function restoreProject(id: string): Promise<boolean> {
+  return markDeleted(id, undefined)
+}
+
+/**
+ * Removes for good what was soft-deleted before `before`. For the videos whose undo ran out
+ * without this page seeing it: the tab was closed, or it crashed.
+ */
+export async function purgeDeletedProjects(before: number): Promise<void> {
+  const db = await dbPromise
+  const tx = db.transaction(['projects', 'logos'], 'readwrite')
+  const projects = tx.objectStore('projects')
+  for (const p of await projects.getAll()) {
+    if (!p.deletedAt || p.deletedAt >= before) continue
+    await projects.delete(p.id)
+    await tx.objectStore('logos').delete(p.id)
+  }
+  await tx.done
+}
+
+/** Removes a video and its logo for good. */
 export async function deleteProject(id: string): Promise<void> {
   const db = await dbPromise
   const tx = db.transaction(['projects', 'logos'], 'readwrite')
   await tx.objectStore('projects').delete(id)
   await tx.objectStore('logos').delete(id)
   await tx.done
+}
+
+/**
+ * The same for a page that is going away. Nothing here waits: the deletes are queued and the
+ * commit is asked for in the same turn, because a page that unloads runs no later one. The browser
+ * may still drop it; `purgeDeletedProjects` picks up what is left at the next start.
+ */
+export function deleteProjectsOnExit(ids: string[]): void {
+  if (!opened || !ids.length) return
+  const tx = opened.transaction(['projects', 'logos'], 'readwrite')
+  tx.done.catch(() => {})
+  for (const id of ids) {
+    void tx.objectStore('projects').delete(id)
+    void tx.objectStore('logos').delete(id)
+  }
+  tx.commit()
 }
 
 export async function duplicateProject(id: string): Promise<ProjectRecord | undefined> {

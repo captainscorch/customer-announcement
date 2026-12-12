@@ -225,6 +225,25 @@ export function setScribbles(editor: Editor, scribbles: TLScribble[]) {
   editor.updateInstanceState({ scribbles })
 }
 
+/**
+ * The trail tldraw's eraser leaves behind the pointer, with the values its eraser
+ * tool gives its scribble. Always `active`: a `stopping` scribble would be
+ * shortened by the manager in real time.
+ */
+export function eraserScribble(id: string, points: Pt[]): TLScribble {
+  return {
+    id,
+    points: points.map((p) => ({ x: round1(p.x), y: round1(p.y), z: 0.5 })),
+    size: 12,
+    color: 'muted-1',
+    opacity: 0.8,
+    state: 'active',
+    delay: 0,
+    shrink: 0.1,
+    taper: true,
+  }
+}
+
 /** What one collaborator is doing in a frame, in the terms of tldraw's presence record. */
 export interface Collaborator {
   id: string
@@ -246,8 +265,9 @@ export const UNNAMED = 'New User'
 /**
  * Make the store hold exactly these collaborators. They arrive the way a sync
  * client delivers them, as presence records, and tldraw renders arrow, name
- * tag, chat bubble, selection outline, brush, the hint at the edge and the
- * people menu itself. The one writer of presence for every scene.
+ * tag, chat bubble, selection outline, brush and the people menu itself. Its
+ * hint at the edge for somebody outside the picture is switched off, see
+ * `chrome.ts`. The one writer of presence for every scene.
  */
 export function setCollaborators(editor: Editor, collaborators: Collaborator[]) {
   const { w, h } = editor.getViewportScreenBounds()

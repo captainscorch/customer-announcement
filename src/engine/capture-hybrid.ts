@@ -1,5 +1,5 @@
 import { domToCanvas } from 'modern-screenshot'
-import { Box } from 'tldraw'
+import { Box, type TLShapeId } from 'tldraw'
 import { capturePlane } from './scenes/canvas-plane'
 import type { Painter, StageParts } from './stage'
 
@@ -13,9 +13,11 @@ import type { Painter, StageParts } from './stage'
  * 4. the tldraw badge and the local cursor image
  *
  * It is slower than the HTML-in-canvas path and not pixel-identical to it:
- * the SVG export does not know the eraser's dimming, and pattern fills
- * rasterise slightly differently.
+ * pattern fills rasterise slightly differently.
  */
+
+/** How far tldraw's editor dims a shape that is being erased. Its SVG export does not, so this path does. */
+const ERASING_OPACITY = 0.32
 
 // tldraw draws its UI icons as CSS masks on an SVG sprite. A DOM rasteriser
 // cannot load that file from inside its SVG, so this path hands tldraw the same
@@ -68,20 +70,27 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
     const plane = capturePlane(editor)
     if (plane) fctx.drawImage(plane.tiles, editorBox.x + plane.stage.x, editorBox.y + plane.stage.y, plane.stage.w, plane.stage.h)
 
-    const ids = [...editor.getCurrentPageShapeIds()]
-    if (ids.length) {
+    const drawShapes = async (ids: TLShapeId[], alpha: number) => {
+      if (!ids.length) return
       const page = plane ? new Box(plane.page.x, plane.page.y, plane.page.w, plane.page.h) : editor.getViewportPageBounds()
       const result = await editor.getSvgString(ids, { bounds: page, padding: 0, scale: 1, background: false })
-      if (result && plane) {
+      if (!result) return
+      fctx.save()
+      fctx.globalAlpha = alpha
+      if (plane) {
         const m = plane.matrix
-        fctx.save()
         fctx.transform(m.a, m.b, m.c, m.d, m.e + editorBox.x, m.f + editorBox.y)
         fctx.drawImage(await decodeSvg(result.svg), page.x, page.y, page.w, page.h)
-        fctx.restore()
-      } else if (result) {
+      } else {
         fctx.drawImage(await decodeSvg(result.svg), editorBox.x, editorBox.y, editorBox.w, editorBox.h)
       }
+      fctx.restore()
     }
+    // An export knows no "erasing": the shapes under the eraser are drawn apart, dimmed as the editor dims them.
+    const erasing = new Set(editor.getErasingShapeIds())
+    const ids = [...editor.getCurrentPageShapeIds()]
+    await drawShapes(ids.filter((id) => !erasing.has(id)), 1)
+    await drawShapes(ids.filter((id) => erasing.has(id)), ERASING_OPACITY)
 
     const overlays = container.querySelector<HTMLCanvasElement>('canvas.tl-canvas-overlays')
     if (overlays?.width) fctx.drawImage(overlays, editorBox.x, editorBox.y, editorBox.w, editorBox.h)
@@ -90,13 +99,9 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
     if (uiLayer) {
       const key = `${scale}:${uiLayer.innerHTML}`
       if (ui?.key !== key) {
-        // The raster is flat; a tilt the Canvas scene gives the interface is applied when it is drawn.
-        ui = { key, image: await domToCanvas(uiLayer, { width: editorBox.w, height: editorBox.h, scale, style: { transform: 'none' } }) }
+        ui = { key, image: await domToCanvas(uiLayer, { width: editorBox.w, height: editorBox.h, scale }) }
       }
-      fctx.save()
-      if (plane?.ui) fctx.transform(plane.ui.a, plane.ui.b, plane.ui.c, plane.ui.d, plane.ui.e + editorBox.x, plane.ui.f + editorBox.y)
-      fctx.drawImage(ui.image, plane?.ui ? 0 : editorBox.x, plane?.ui ? 0 : editorBox.y, editorBox.w, editorBox.h)
-      fctx.restore()
+      fctx.drawImage(ui.image, editorBox.x, editorBox.y, editorBox.w, editorBox.h)
     }
 
     // The SDK's license notice is part of the picture, as in the other capture path.

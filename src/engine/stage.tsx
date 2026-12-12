@@ -133,8 +133,9 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 
   const editorHost = document.createElement('div')
   editorHost.className = 'engine-editor'
-  // Read by engine.css, which moves tldraw's UI in from the edges by this much.
-  for (const side of ['top', 'right', 'bottom'] as const) editorHost.style.setProperty(`--engine-inset-${side}`, `${layout.inset[side]}px`)
+  // Read by engine.css: the toolbar moves up by what a story or reel covers, the people menu into the safe zone.
+  editorHost.style.setProperty('--engine-inset-bottom', `${layout.inset.bottom}px`)
+  for (const side of ['top', 'right'] as const) editorHost.style.setProperty(`--engine-safe-${side}`, `${layout.safe[side]}px`)
 
   const cursor = document.createElement('img')
   cursor.className = 'engine-cursor'

@@ -1,15 +1,16 @@
-import { createShapeId, type Editor, type TLDefaultColorStyle, type TLShapePartial } from 'tldraw'
+import { createShapeId, type Editor, type TLDefaultColorStyle, type TLScribble, type TLShapeId, type TLShapePartial } from 'tldraw'
 import { contrastRatio, hexToRgb, luminance, mix, saturation } from '../../lib/color'
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { fitLogo } from '../fit'
 import { getFrame, isTall, logoSize } from '../frame'
-import { easeInOut, lerpPt, partialLoop, pointOnLoop, span } from '../motion'
+import { drift, easeInOut, lerpPt, partialLoop, pointOnLoop, pointOnPath, span } from '../motion'
 import { cursorReach } from '../nametag'
 import { logoColorKey, strokeColor } from '../palette'
 import {
   captionShape,
   drawProps,
+  eraserScribble,
   logoImageShape,
   orderKey,
   setCamera,
@@ -35,10 +36,13 @@ import { tileShapes } from './canvas-tiles'
  * its own colours; the sketch resolves into the real logo as the camera
  * settles flat on it.
  *
- * Only one logo reads at a time. The finished one fades from the tile behind
- * as the camera lifts off, before the first stroke lands on the tile ahead:
- * two logos side by side would be the customer's mark twice, one of them
- * half drawn. The tile behind is then as blank as every tile of that row.
+ * Only one logo reads at a time. As the camera lifts off, one of the team
+ * takes the eraser to the finished logo on the tile behind: the cursor sweeps
+ * over it with the eraser's trail, the logo dims the way shapes do under
+ * tldraw's eraser, and it is gone when the sweep ends, as the first stroke
+ * lands on the tile ahead. Two logos side by side would be the customer's
+ * mark twice, one of them half drawn. The tile behind is then as blank as
+ * every tile of that row. Without a team the logo fades by itself.
  *
  * The tile the camera lands on is the one it started from, one period later,
  * and `t → 1` shows what `t = 0` shows.
@@ -79,8 +83,12 @@ const MOVE = {
   /** The plane is fully tilted between these two. */
   tilted: [0.42, 0.56],
   travel: [0.03, 0.9],
-  /** The logo on the tile behind fades out, and is gone when the first stroke starts. */
+  /** Without a team: the logo on the tile behind fades out, and is gone when the first stroke starts. */
   fade: [0.04, 0.17],
+  /** With one: the eraser is down on the tile behind between these two. Pointer up removes what it touched. */
+  erase: [0.03, 0.22],
+  /** The one who erased is back with the others, on the way to the next tile. */
+  rejoin: 0.38,
   draw: [0.17, 0.7],
   /** The sketch becomes the real logo. */
   resolve: [0.7, 0.87],
@@ -88,6 +96,13 @@ const MOVE = {
 
 /** tldraw's own user colours, as on its website: red, teal, violet. */
 const TEAM_COLORS = ['#F2555A', '#11B3A3', '#9D5BD2']
+
+/** The one who erases leaves their corner this much of the loop before the camera does. */
+const ERASE_LEAD = 0.04
+/** One tick of tldraw's scribble manager, as a share of the 8 second loop. */
+const TICK = 1 / (8 * 60)
+/** The eraser's trail keeps this many ticks of pointer positions. */
+const TRAIL = 8
 
 /**
  * The one logo of the scene: on the tile behind until it has faded, on the
@@ -121,10 +136,7 @@ export const canvas: Scene = {
 
     /** Progress of the move; below 0 and above 1 the camera rests. */
     const p = (t - beats.from) / (beats.to - beats.from)
-    const moving = p > 0 && p < 1
     const { tilt, matrix } = viewAt(layout, p)
-    // tldraw's interface lies on the board while it is tilted: the same tilt around the same point, without the travel.
-    const ui = moving && tilt > 0 ? viewMatrix({ focus: layout.anchor, anchor: layout.anchor, tilt, zoom: layout.tiltedZoom }) : null
 
     const here = layout.logo
     const next = { ...here, x: here.x + layout.period.x }
@@ -165,7 +177,19 @@ export const canvas: Scene = {
     const caption = settings.caption.trim()
     const captionStyle = { color: contrast ? logoColorKey(0) : ('black' as const), size: layout.caption?.size ?? 'm' }
     const ahead = p >= MOVE.resolve[0]
-    const logoOpacity = p >= 1 ? 1 : ahead ? easeInOut(span(resolve, 0, 0.7)) : 1 - easeInOut(span(p, MOVE.fade[0], MOVE.fade[1]))
+    // ── The eraser on the tile behind: the last of the team, if there is one ──
+    const wiper = layout.team.length - 1
+    // A sweep of the hand: soft at both ends, never a dash in the middle.
+    const sweptAt = (q: number) => easeSine(span(q, MOVE.erase[0], MOVE.erase[1]))
+    const wipeAt = (q: number) => pointOnPath(layout.wipe.path, sweptAt(q))
+    const wiping = wiper >= 0 && p >= MOVE.erase[0] && p < MOVE.erase[1]
+    // tldraw's eraser takes a shape the moment its trail touches it and removes all of them on pointer up.
+    const swept = sweptAt(p)
+    const erasing: TLShapeId[] = []
+    if (wiping && swept >= layout.wipe.logoAt) erasing.push(LOGO_ID)
+    if (wiping && layout.caption && swept >= layout.wipe.captionAt) erasing.push(CAPTION_ID)
+    const behind = wiper >= 0 ? (p < MOVE.erase[1] ? 1 : 0) : 1 - easeInOut(span(p, MOVE.fade[0], MOVE.fade[1]))
+    const logoOpacity = p >= 1 ? 1 : ahead ? easeInOut(span(resolve, 0, 0.7)) : behind
     // Below 1 % it is left out, like the strokes.
     if (logoOpacity >= 0.01) {
       shapes.push({ ...logoImageShape(editor, logo, ahead ? next : here, logoOpacity, orderKey(LOGO_LAYER)), id: LOGO_ID })
@@ -175,19 +199,19 @@ export const canvas: Scene = {
       }
     }
 
-    // ── Cursors: the customer draws, the team comes along ──
+    // ── Cursors: the customer draws, the team comes along, and the last of them erases on the way ──
     const people: Collaborator[] = []
-    if (settings.showCursors) {
-      const onward = { x: layout.period.x, y: 0 }
-      const frame = getFrame(editor)
-      const add = (id: string, name: string, color: string, page: Pt) => {
-        // A cursor rides on the plane but stays upright: it is placed where its page point shows.
-        const cursor = project(matrix, page)
-        // Outside the editor tldraw would draw an edge hint for it.
-        if (cursor.x < 2 || cursor.y < 2 || cursor.x > frame.width - 14 || cursor.y > frame.height - 18) return
-        people.push({ id, name, color, cursor })
-      }
+    const onward = { x: layout.period.x, y: 0 }
+    const frame = getFrame(editor)
+    const add = (id: string, name: string, color: string, page: Pt, scribbles: TLScribble[] = []) => {
+      // A cursor rides on the plane but stays upright: it is placed where its page point shows.
+      const at = project(matrix, page)
+      // Outside the editor, or half across its edge, a cursor is left out.
+      const shown = settings.showCursors && !(at.x < 2 || at.y < 2 || at.x > frame.width - 14 || at.y > frame.height - 18)
+      if (shown || scribbles.length) people.push({ id, name, color, cursor: shown ? at : null, scribbles })
+    }
 
+    if (settings.showCursors) {
       let customer = pen
       if (!customer) {
         const last = strokes[count - 1]
@@ -195,19 +219,43 @@ export const canvas: Scene = {
         customer = shift(p <= 0 ? layout.rest : leaving, drift(t, 0))
       }
       add('customer', settings.customerName.trim(), customerColor(logo, settings), customer)
-
-      layout.team.forEach((member, i) => {
-        // Each follows in its own time, and all have arrived when the camera settles.
-        const follow = p <= 0 ? 0 : easeInOut(span(p, 0.08 + i * 0.09, 0.74 + i * 0.09))
-        add(`team-${i}`, member.name, TEAM_COLORS[i % TEAM_COLORS.length], shift(shift(member.home, drift(t, i + 1)), { x: follow * onward.x, y: 0 }))
-      })
     }
+
+    // One tick of the scribble manager, as a share of the move.
+    const tick = TICK / (beats.to - beats.from)
+    layout.team.forEach((member, i) => {
+      // Each follows in its own time, and all have arrived when the camera settles.
+      const follow = p <= 0 ? 0 : easeInOut(span(p, 0.08 + i * 0.09, 0.74 + i * 0.09))
+      let page = shift(shift(member.home, drift(t, i + 1)), { x: follow * onward.x, y: 0 })
+      const scribbles: TLScribble[] = []
+      if (i === wiper) {
+        // Out of the corner a moment before the camera lifts off, at the loop's end or at its start: the same picture, one tile apart.
+        const leaveAt = beats.from - ERASE_LEAD
+        const since = (((t - leaveAt) % 1) + 1) % 1
+        const reach = ERASE_LEAD + MOVE.erase[0] * (beats.to - beats.from)
+        if (since < reach) page = lerpPt(page, shift(layout.wipe.path[0], p >= 1 ? onward : { x: 0, y: 0 }), easeInOut(since / reach))
+        else if (wiping) page = wipeAt(p)
+        else if (p >= MOVE.erase[1] && p < MOVE.rejoin) page = lerpPt(wipeAt(1), page, easeInOut(span(p, MOVE.erase[1], MOVE.rejoin)))
+
+        // tldraw's own trail, sampled the way its scribble manager ticks. After pointer up it loses a point per tick.
+        const trail: Pt[] = []
+        const gone = p >= MOVE.erase[1] ? Math.floor((p - MOVE.erase[1]) / tick) + 1 : 0
+        const end = Math.min(p, MOVE.erase[1])
+        if (p >= MOVE.erase[0] && gone < TRAIL) {
+          for (let j = TRAIL - gone; j >= 0; j--) if (end - j * tick >= MOVE.erase[0]) trail.push(wipeAt(end - j * tick))
+        }
+        // The overlay is drawn in the editor's own coordinates, so the trail is placed where the plane shows it.
+        if (trail.length > 1) scribbles.push(eraserScribble('canvas-eraser', trail.map((point) => project(matrix, point))))
+      }
+      add(`team-${i}`, member.name, TEAM_COLORS[i % TEAM_COLORS.length], page, scribbles)
+    })
 
     writeFrame(editor, () => {
       // tldraw's camera never moves here: the scene's camera is the plane's matrix.
       setCamera(editor, { x: 0, y: 0 })
       setShapes(editor, shapes)
-      editor.setErasingShapes([])
+      // tldraw dims a shape that is being erased. The state is the viewer's own; tldraw has none for a collaborator's eraser.
+      editor.setErasingShapes(erasing)
       // The hand: this canvas is being looked at and moved, the drawing is the customer's.
       setTool(editor, 'hand')
       setScribbles(editor, [])
@@ -217,7 +265,7 @@ export const canvas: Scene = {
     setCollaborators(editor, people)
     const tiles: Tile[] = contrast ? layout.tiles.map((tile) => (tile.y === layout.rowY ? { ...tile, ...contrast } : tile)) : layout.tiles
     // The plane comes down when a shape only this scene creates leaves the store: what lies on the tiles.
-    setPlane(editor, content[0]?.id ?? LOGO_ID, matrix, tiles, look, tilt, ui)
+    setPlane(editor, content[0]?.id ?? LOGO_ID, matrix, tiles, look, tilt)
   },
 }
 
@@ -237,12 +285,6 @@ function viewAt(layout: Layout, p: number) {
 }
 const even = (v: number) => Math.round(v / 2) * 2
 const shift = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y })
-
-/** A resting hand is never quite still. Whole cycles per loop, so the drift has no seam. */
-function drift(t: number, who: number): Pt {
-  const a = Math.PI * 2 * t
-  return { x: Math.sin(a * 2 + who * 1.9) * 2.5 + Math.sin(a * 3 + who) * 1.5, y: Math.cos(a * 2 + who * 2.7) * 2 + Math.sin(a + who * 0.6) * 1.5 }
-}
 
 interface Layout {
   /** Where the camera's focus sits in the editor: the centre of the tile it rests on. */
@@ -269,6 +311,11 @@ interface Layout {
   /** Where the customer's cursor waits, on the tile the loop starts on. */
   rest: Pt
   team: { name: string; home: Pt }[]
+  /**
+   * The eraser's way over the logo on the tile the loop starts on, and how far
+   * along it (0 – 1) the trail first touches the logo and the caption.
+   */
+  wipe: { path: Pt[]; logoAt: number; captionAt: number }
 }
 
 /**
@@ -351,6 +398,23 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings): La
     .slice(0, spots.length)
     .map((name, i) => ({ name, home: shift(home, clear(spots[i])) }))
 
+  // Two strokes across the logo and, if there is a caption, a third through it: tldraw's eraser takes what its trail touches.
+  const sweep = Math.min(logoW * 0.36, 150)
+  const rise = Math.min(logoH * 0.3, 44)
+  const middle = logoBox.y + logoH / 2
+  const path: Pt[] = [
+    { x: home.x - sweep, y: middle - rise },
+    { x: home.x + sweep, y: middle - rise * 0.2 },
+    { x: home.x - sweep * 0.85, y: middle + rise },
+  ]
+  if (text) path.push({ x: home.x + sweep * 0.5, y: logoBox.y + logoH + captionGap + captionHeight / 2 })
+  const within = (point: Pt, box: Rect) => point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h
+  const firstTouch = (box: Rect) => {
+    for (let step = 0; step <= 60; step++) if (within(pointOnPath(path, step / 60), box)) return step / 60
+    return 1
+  }
+  const captionBox = { x: home.x - captionWidth / 2, y: logoBox.y + logoH + captionGap, w: captionWidth, h: captionHeight }
+
   return {
     anchor,
     home,
@@ -364,6 +428,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings): La
     caption: text ? { x: Math.round(home.x - captionWidth / 2), y: Math.round(logoBox.y + logoH + captionGap), w: captionWidth, size: captionSize } : null,
     rest,
     team,
+    wipe: { path, logoAt: firstTouch(logoBox), captionAt: text ? firstTouch(captionBox) : 1 },
   }
 }
 

@@ -12,6 +12,7 @@ import {
   TldrawUiIcon,
 } from 'tldraw'
 import { useAppTheme } from '../app/AppShell'
+import { useDeletions } from '../app/deletions'
 import { getScene, renderedTheme, renderPoster, ScenePreview, scenes } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { HoldMenuItem } from '../components/HoldMenuItem'
@@ -28,12 +29,14 @@ export function Dashboard() {
   const [projects, setProjects] = useState<ProjectRecord[] | null>(null)
   const [query, setQuery] = useState('')
   const actions = useProjectActions()
+  const { restored } = useDeletions()
 
   const refresh = useCallback(() => {
     listProjects().then(setProjects)
   }, [])
 
-  useEffect(refresh, [refresh])
+  // Read again when a deleted video is brought back.
+  useEffect(refresh, [refresh, restored])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

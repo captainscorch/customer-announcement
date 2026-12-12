@@ -49,14 +49,15 @@ export interface StageLayout {
   height: number
   /** Export pixels per CSS pixel. */
   scale: number
-  /** The safe zone in CSS pixels. The tldraw badge stays inside it in every format. */
+  /** The safe zone in CSS pixels. The tldraw badge and the people menu stay inside it in every format. */
   safe: Margins
   /**
-   * How far tldraw's own UI moves in from the edges, in CSS pixels. Nothing in
-   * most formats: toolbar and people menu sit where they sit in the app. On a
-   * 9:16 clip a story or reel covers the top and the bottom strip, so there
-   * the UI is laid out inside the safe zone, and logo, caption and cursors
-   * stay between the two strips as well.
+   * What a platform's interface covers from each edge, in CSS pixels. Nothing
+   * in most formats: the toolbar sits where it sits in the app. On a 9:16 clip
+   * a story or reel covers the top and the bottom strip, so there the toolbar
+   * is laid out inside the safe zone, and logo, caption and cursors stay
+   * between the two strips as well. The people menu keeps to `safe` in every
+   * format.
    */
   inset: Margins
 }
