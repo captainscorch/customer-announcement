@@ -1,7 +1,7 @@
 import type { PreparedLogo } from '../../../lib/logo'
 import type { Settings } from '../../../lib/settings'
 import { logoSize, type Frame } from '../../frame'
-import { UNNAMED } from '../../store'
+import { cursorReach, NAME_TAG } from '../../nametag'
 import type { Pt } from '../../trace'
 import type { Box } from './parts'
 
@@ -13,10 +13,12 @@ export interface Layout {
   bottom: number
   /** Where the three wait while the logo holds, in cast order: draws, moves, resizes. */
   park: [Pt, Pt, Pt]
+  /** How far each cursor reaches to the right of its tip, name tag included. */
+  reach: [number, number, number]
 }
 
-/** tldraw hangs the name tag below right of the arrow's tip (editor.css, `.tl-nametag`). */
-const TAG = { left: 13, bottom: 38 }
+/** How far a cursor with a name tag reaches below its tip. */
+const TAG = { bottom: NAME_TAG.top + NAME_TAG.height }
 /** Clear space between a parked cursor and the logo. */
 const CLEAR = 14
 /** The frame's safe area keeps 16 px from tldraw's UI. A name tag may use most of that. */
@@ -41,19 +43,16 @@ export function compose(frame: Frame, logo: PreparedLogo, settings: Settings, na
   const captionWidth = Math.min(frame.width - 48, 560)
   const box = { x, y, w, h }
   const bottom = y + h + gap + captionHeight
+  const reach = names.map((name) => cursorReach(name).right) as [number, number, number]
 
   return {
     frame,
     logo: box,
     caption: text ? { x: Math.round(frame.width / 2 - captionWidth / 2), y: Math.round(y + h + gap), w: captionWidth, size: captionSize } : null,
     bottom,
-    park: parkingSpots(frame, box, bottom, names),
+    park: parkingSpots(frame, box, bottom, reach),
+    reach,
   }
-}
-
-/** Width of tldraw's name tag: 12 px Inter with 6 px padding, capped by its CSS. */
-function tagWidth(name: string): number {
-  return name === UNNAMED ? 0 : Math.min(120, 12 + name.length * 6.8)
 }
 
 type Slot = 'above' | 'belowLeft' | 'belowRight' | 'rightUpper' | 'rightLower' | 'rightOuter' | 'leftUpper' | 'leftLower' | 'leftOuter'
@@ -65,11 +64,9 @@ type Slot = 'above' | 'belowLeft' | 'belowRight' | 'rightUpper' | 'rightLower' |
  * takes the first of its places that has room for arrow and name tag. In a
  * flat frame with a small logo, a second cursor stands further out on a side.
  */
-function parkingSpots(frame: Frame, logo: Box, bottom: number, names: string[]): [Pt, Pt, Pt] {
+function parkingSpots(frame: Frame, logo: Box, bottom: number, reach: number[]): [Pt, Pt, Pt] {
   const { safe } = frame
   const right = logo.x + logo.w
-  // How far a cursor reaches to the right of its tip.
-  const reach = names.map((name) => TAG.left + tagWidth(name))
   const room = {
     above: logo.y - safe.y,
     below: safe.y + safe.h - bottom,

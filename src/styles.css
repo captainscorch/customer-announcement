@@ -179,6 +179,11 @@ body {
   width: 200px;
 }
 
+/* A field as the control of a row, beside its label. */
+.ca-field--row {
+  width: 148px;
+}
+
 .ca-dashboard__main {
   padding: var(--tl-space-3) var(--tl-space-7) var(--tl-space-9);
 }
@@ -726,24 +731,6 @@ body {
   .ca-style:hover .ca-style__poster {
     box-shadow: 0 0 0 1px var(--tl-color-text-disabled);
   }
-}
-
-.ca-style:disabled {
-  color: var(--tl-color-text-disabled);
-  cursor: default;
-}
-
-.ca-style:disabled .ca-style__poster {
-  box-shadow: 0 0 0 1px var(--tl-color-divider);
-}
-
-.ca-style__soon {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  color: var(--tl-color-text-3);
 }
 
 .ca-style[aria-checked='true'] {

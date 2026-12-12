@@ -109,7 +109,7 @@ interface Plane {
 const planes = new WeakMap<Editor, Plane>()
 const stages = new WeakMap<Editor, Rect>()
 
-/** The whole picture in the editor's coordinates. Larger than the editor where a format keeps safe zones. */
+/** The whole picture in the editor's coordinates: the editor's own box, unless a stage gives the editor only a part of it. */
 export function stageRect(editor: Editor): Rect {
   let rect = stages.get(editor)
   if (!rect) stages.set(editor, (rect = measureStage(editor.getContainer()).rect))
@@ -130,8 +130,7 @@ function measureStage(container: HTMLElement) {
  * tldraw's own rules, switched off while the plane is up:
  * - the shapes layer takes the scene's matrix instead of tldraw's camera transform
  * - shapes outside tldraw's viewport stay displayed: a tilted view looks past its edges
- * - the canvas neither clips nor paints a background: the tiles lie under it and reach
- *   into the safe zones of a 9:16 frame
+ * - the canvas neither clips nor paints a background: the tiles lie under it
  */
 const CSS = `
 .tl-container[data-canvas-plane] { overflow: visible !important; background: none !important; }

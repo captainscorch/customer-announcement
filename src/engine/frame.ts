@@ -6,7 +6,11 @@ export interface Frame {
   height: number
   /** Export pixels per CSS pixel, for a scene that paints a bitmap of its own. */
   pixelRatio: number
-  /** The part of the canvas that tldraw's own UI (menus, toolbar, style panel) leaves free. */
+  /**
+   * Where a scene puts what must be seen: the part of the canvas that tldraw's
+   * own UI (menus, toolbar, style panel) and, on a 9:16 clip, the interface of
+   * a story or reel leave free.
+   */
   safe: { x: number; y: number; w: number; h: number }
 }
 
@@ -29,8 +33,9 @@ export function getFrame(editor: Editor): Frame {
  * style panel is on screen if this layout has one.
  *
  * @param pixelRatio Export pixels per CSS pixel of the stage.
+ * @param covered What a platform's interface covers at the top and at the bottom, in CSS pixels.
  */
-export function measureFrame(editor: Editor, pixelRatio: number): Frame {
+export function measureFrame(editor: Editor, pixelRatio: number, covered = { top: 0, bottom: 0 }): Frame {
   const container = editor.getContainer()
   const box = container.getBoundingClientRect()
   const width = container.offsetWidth
@@ -46,8 +51,8 @@ export function measureFrame(editor: Editor, pixelRatio: number): Frame {
   }
 
   const margin = 16
-  let top = margin
-  let bottom = height - margin
+  let top = Math.max(margin, covered.top)
+  let bottom = Math.min(height - margin, height - covered.bottom)
   let right = width - margin
 
   const menu = rectOf('.tlui-menu-zone')

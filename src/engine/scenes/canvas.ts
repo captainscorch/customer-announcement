@@ -5,6 +5,7 @@ import type { Settings } from '../../lib/settings'
 import { fitLogo } from '../fit'
 import { getFrame, logoSize } from '../frame'
 import { easeInOut, lerpPt, partialLoop, pointOnLoop, span } from '../motion'
+import { cursorReach } from '../nametag'
 import { logoColorKey, strokeColor } from '../palette'
 import {
   captionShape,
@@ -48,9 +49,6 @@ import { tileShapes } from './canvas-tiles'
  * that repeats tile by tile, shows the same doodle three times in one frame.
  */
 
-/** The customer's name is not part of `Settings` yet; the scene reads it if it is there. */
-type CanvasSettings = Settings & { customerName?: string }
-
 /** The camera moves between `from` and `to`; for the rest of the loop it rests flat on the finished logo. */
 interface Beats {
   from: number
@@ -92,7 +90,7 @@ export const canvas: Scene = {
   name: 'Canvas',
   posterT: 0.9,
 
-  apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: CanvasSettings) {
+  apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
     const t = ((tRaw % 1) + 1) % 1
     const beats = BEATS[settings.speed]
     const layout = composition(editor, logo, settings)
@@ -183,7 +181,7 @@ export const canvas: Scene = {
         const leaving = lerpPt(onNext(last.contour.points[0]), shift(layout.rest, ahead), easeInOut(span(p, last.drawTo, last.drawTo + 0.2)))
         customer = shift(p <= 0 ? layout.rest : leaving, drift(t, 0))
       }
-      add('customer', settings.customerName?.trim() ?? '', customerColor(logo, settings), customer)
+      add('customer', settings.customerName.trim(), customerColor(logo, settings), customer)
 
       layout.team.forEach((member, i) => {
         // Each follows in its own time, and all have arrived when the camera settles.
@@ -249,7 +247,7 @@ interface Layout {
  * format; the logo is sized like in every scene (`logoSize`) and only made
  * smaller where the tile leaves less room than the frame.
  */
-function composition(editor: Editor, logo: PreparedLogo, settings: CanvasSettings): Layout {
+function composition(editor: Editor, logo: PreparedLogo, settings: Settings): Layout {
   const frame = getFrame(editor)
   const stage = stageRect(editor)
   const anchor = { x: Math.round(frame.width / 2), y: Math.round(frame.height / 2) }
@@ -301,7 +299,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: CanvasSetting
   const reachX = Math.min(w / 2 - 44, safe.x + safe.w - anchor.x - 70)
   const reachY = Math.min(h / 2 - 30, freeH / 2 - 8)
   // The customer's cursor waits below the logo's right end, its name tag inside the tile and above the tldraw badge.
-  const tag = 22 + (settings.customerName?.trim().length ?? 0) * 6.6
+  const tag = cursorReach(settings.customerName.trim()).right
   const rest = {
     x: Math.min(home.x + logoW / 2 + 14, home.x + w / 2 - 20 - tag),
     y: Math.min(home.y + block / 2 + 20, home.y + reachY - 44),
@@ -341,8 +339,8 @@ function composition(editor: Editor, logo: PreparedLogo, settings: CanvasSetting
 const tileCache = new WeakMap<Editor, { key: string; shapes: TLShapePartial[] }>()
 
 /** The shapes on the neighbour tiles. They only change with the layout and a few settings. */
-function tileContent(editor: Editor, layout: Layout, logo: PreparedLogo, settings: CanvasSettings): TLShapePartial[] {
-  const customer = settings.customerName?.trim() ?? ''
+function tileContent(editor: Editor, layout: Layout, logo: PreparedLogo, settings: Settings): TLShapePartial[] {
+  const customer = settings.customerName.trim()
   const colors = doodleColors(logo, settings)
   const key = [layout.home.x, layout.home.y, layout.period.x, layout.period.y, layout.contentScale, customer, colors.join(), settings.theme].join('|')
   const cached = tileCache.get(editor)

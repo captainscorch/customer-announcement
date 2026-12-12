@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -13,7 +13,7 @@ import {
   useDialogs,
 } from 'tldraw'
 import { useAppTheme } from '../app/AppShell'
-import { availableSceneId, renderPoster, renderedTheme, scenes } from '../app/engineAdapter'
+import { renderPoster, renderedTheme, scenes } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { ExportDialog } from '../components/ExportDialog'
 import { Sidebar, TextField } from '../components/Sidebar'
@@ -21,7 +21,7 @@ import { Stage } from '../components/Stage'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
 import { isAcceptedFile, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
-import { DEFAULT_SETTINGS, clampLogoScale, type SceneId, type Settings } from '../lib/settings'
+import { DEFAULT_SETTINGS, UNTITLED, clampLogoScale, withCustomerName, type SceneId, type Settings } from '../lib/settings'
 import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
 
 type SaveState = 'saved' | 'saving' | 'error'
@@ -73,8 +73,7 @@ export function Editor() {
       if (cancelled) return
       setProject(p)
       setLogo(prepared)
-      // A style the engine does not render yet falls back to one it does.
-      setSettings({ ...p.settings, sceneId: availableSceneId(p.settings.sceneId) })
+      setSettings(p.settings)
       setName(p.name)
       setLogoName(p.logoName)
       setActiveFormatId(p.settings.formats[0] ?? null)
@@ -84,13 +83,16 @@ export function Editor() {
     }
   }, [id])
 
+  // What the engine renders: the settings with the customer's name, which is the title until one is typed in.
+  const videoSettings = useMemo(() => (settings ? withCustomerName(settings, name) : null), [settings, name])
+
   // ── Autosave ──
   // Only after a real change, so opening a video does not bump its "edited" time.
   const [logoVersion, setLogoVersion] = useState(0)
   const lastSaved = useRef<string | null>(null)
   const pendingSave = useRef<(() => void) | null>(null)
   useEffect(() => {
-    if (!id || !settings) return
+    if (!id || !settings || !videoSettings) return
     const key = JSON.stringify([settings, name, logoName, logoVersion])
     if (lastSaved.current === null) lastSaved.current = key
     if (lastSaved.current === key) return
@@ -100,8 +102,8 @@ export function Editor() {
       pendingSave.current = null
       try {
         // Without a logo the dashboard says so instead of showing an empty canvas.
-        const thumbnail = logo ? await renderPoster({ logo, settings, format: POSTER_FORMAT, width: 640 }) : null
-        await updateProject(id, { settings, name: name.trim() || 'Untitled', logoName, thumbnail })
+        const thumbnail = logo ? await renderPoster({ logo, settings: videoSettings, format: POSTER_FORMAT, width: 640 }) : null
+        await updateProject(id, { settings, name: name.trim() || UNTITLED, logoName, thumbnail })
         setSaveState('saved')
       } catch {
         setSaveState('error')
@@ -110,7 +112,7 @@ export function Editor() {
     pendingSave.current = save
     const timer = setTimeout(save, 600)
     return () => clearTimeout(timer)
-  }, [id, settings, name, logo, logoName, logoVersion])
+  }, [id, settings, videoSettings, name, logo, logoName, logoVersion])
 
   // Flush an unsaved change when leaving the editor.
   useEffect(() => () => pendingSave.current?.(), [])
@@ -118,9 +120,9 @@ export function Editor() {
   // ── Style posters ──
   // The same logo and settings in each scene, so the three cards compare like for like.
   const [stylePosters, setStylePosters] = useState<Partial<Record<SceneId, string>>>({})
-  const posterKey = settings ? JSON.stringify({ ...settings, sceneId: null, formats: null }) : null
-  const posterInput = useRef({ settings, logo })
-  posterInput.current = { settings, logo }
+  const posterKey = videoSettings ? JSON.stringify({ ...videoSettings, sceneId: null, formats: null }) : null
+  const posterInput = useRef({ settings: videoSettings, logo })
+  posterInput.current = { settings: videoSettings, logo }
   useEffect(() => {
     if (!posterKey) return
     let cancelled = false
@@ -128,17 +130,15 @@ export function Editor() {
       const { settings, logo } = posterInput.current
       if (!settings) return
       const entries = await Promise.all(
-        scenes
-          .filter((scene) => scene.available)
-          .map(async (scene) => {
-            const blob = await renderPoster({
-              logo,
-              settings: { ...settings, sceneId: scene.id },
-              format: POSTER_FORMAT,
-              width: 256,
-            }).catch(() => null)
-            return [scene.id, blob ? URL.createObjectURL(blob) : undefined] as const
-          }),
+        scenes.map(async (scene) => {
+          const blob = await renderPoster({
+            logo,
+            settings: { ...settings, sceneId: scene.id },
+            format: POSTER_FORMAT,
+            width: 256,
+          }).catch(() => null)
+          return [scene.id, blob ? URL.createObjectURL(blob) : undefined] as const
+        }),
       )
       if (cancelled) {
         for (const [, url] of entries) if (url) URL.revokeObjectURL(url)
@@ -233,18 +233,18 @@ export function Editor() {
       </div>
     )
   }
-  if (!project || !settings) return null
+  if (!project || !settings || !videoSettings) return null
 
   const formats = FORMATS.filter((f) => settings.formats.includes(f.id))
   const activeFormat = formats.find((f) => f.id === activeFormatId) ?? formats[0] ?? getFormat('landscape')
-  const current = { id: project.id, name: name.trim() || 'Untitled' }
+  const current = { id: project.id, name: name.trim() || UNTITLED }
 
   const startExport = () => {
     addDialog({
       preventBackgroundClose: true,
       component: ({ onClose }) => (
         <ExportDialog
-          project={{ name: current.name, settings, logo }}
+          project={{ name: current.name, settings: videoSettings, logo }}
           formats={formats}
           poster={withPoster}
           onClose={onClose}
@@ -312,6 +312,7 @@ export function Editor() {
     <div className="ca-editor">
       <Sidebar
         header={header}
+        title={name}
         settings={settings}
         update={update}
         onReset={reset}
@@ -330,7 +331,7 @@ export function Editor() {
         onExport={startExport}
       />
       <Stage
-        settings={settings}
+        settings={videoSettings}
         logo={logo}
         formats={formats}
         activeFormat={activeFormat}

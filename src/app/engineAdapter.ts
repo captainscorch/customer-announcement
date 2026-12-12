@@ -16,26 +16,16 @@ import type { Format } from '../lib/types'
 export interface SceneOption {
   id: SceneId
   name: string
-  /** False for a style the app knows about but the engine does not render yet. */
-  available: boolean
 }
 
-/** Names for styles that are planned; a registered scene brings its own. */
-const PLANNED_NAMES: Record<SceneId, string> = { sketch: 'Sketch', together: 'Together', canvas: 'Canvas' }
-
-/** Every style the app offers, in order. A scene becomes available by being registered in the engine. */
-export const scenes: SceneOption[] = SCENE_IDS.map((id) => {
+/** Every style the app offers, in the order of `SCENE_IDS`. The engine brings the names. */
+export const scenes: SceneOption[] = SCENE_IDS.flatMap((id) => {
   const scene = engine.scenes.find((s) => s.id === id)
-  return { id, name: scene?.name ?? PLANNED_NAMES[id], available: !!scene }
+  return scene ? [{ id, name: scene.name }] : []
 })
 
 export function getScene(id: SceneId): SceneOption {
   return scenes.find((s) => s.id === id) ?? scenes[0]
-}
-
-/** The scene a project renders with: its own, or the first available one if the engine does not have it. */
-export function availableSceneId(id: SceneId): SceneId {
-  return getScene(id).available ? id : (scenes.find((s) => s.available)?.id ?? id)
 }
 
 // ── Colours ──

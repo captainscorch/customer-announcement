@@ -37,6 +37,12 @@ export const TILE_SHADOWS = ['off', 'soft', 'strong'] as const
 export interface Settings {
   /** Which scene from the engine's registry renders the video. */
   sceneId: SceneId
+  /**
+   * The customer's name as the video shows it: on the name tag of the cursor that draws the logo,
+   * on a sticky note, in tldraw's people menu. Stored empty while it follows the video's title;
+   * the editor fills the title in before the engine reads it, see `withCustomerName`.
+   */
+  customerName: string
   /** 0.6 – 1.4. At 1 the logo is fitted automatically by its area. */
   logoScale: number
   /** Draw in the logo's own colours, or in one colour of tldraw's palette. */
@@ -63,6 +69,8 @@ export interface Settings {
 }
 
 export const MAX_CAPTION_LENGTH = 40
+/** A name tag in tldraw is at most 120 px wide; a longer name would be cut off with an ellipsis. */
+export const MAX_CUSTOMER_NAME_LENGTH = 18
 export const MAX_COLLABORATORS = 3
 export const MAX_COLLABORATOR_NAME_LENGTH = 16
 export const LOGO_SCALE_MIN = 0.6
@@ -71,6 +79,7 @@ export const LOGO_SCALE_STEP = 0.05
 
 export const DEFAULT_SETTINGS: Settings = {
   sceneId: 'sketch',
+  customerName: '',
   logoScale: 1,
   colorSource: 'logo',
   paletteColor: 'black',
@@ -96,6 +105,28 @@ export function clampLogoScale(value: number): number {
 /** Keeps a caption on one line and inside the limit. */
 export function cleanCaption(value: string): string {
   return value.replace(/\s*[\r\n]+\s*/g, ' ').slice(0, MAX_CAPTION_LENGTH)
+}
+
+/** Keeps a name on one line and inside the limit. */
+export function cleanCustomerName(value: string): string {
+  return value.replace(/\s*[\r\n]+\s*/g, ' ').slice(0, MAX_CUSTOMER_NAME_LENGTH)
+}
+
+/** The title a video has before it is given one. It is nobody's name. */
+export const UNTITLED = 'Untitled'
+
+/** The customer's name a video shows: the one typed in, or else the video's title. */
+export function customerNameFor(settings: Settings, title: string): string {
+  const typed = settings.customerName.trim()
+  if (typed) return typed
+  const fromTitle = title.trim()
+  return fromTitle === UNTITLED ? '' : cleanCustomerName(fromTitle).trim()
+}
+
+/** The settings as the engine reads them: with the customer's name filled in. */
+export function withCustomerName(settings: Settings, title: string): Settings {
+  const customerName = customerNameFor(settings, title)
+  return customerName === settings.customerName ? settings : { ...settings, customerName }
 }
 
 /** The prototype stored the logo size as a share of the frame's short side, 0.34 by default. */
@@ -140,6 +171,7 @@ export function normalizeSettings(raw: unknown): Settings {
 
   return {
     sceneId: oneOf(r.sceneId, SCENE_IDS, d.sceneId),
+    customerName: typeof r.customerName === 'string' ? cleanCustomerName(r.customerName) : d.customerName,
     logoScale: clampLogoScale(logoScale),
     colorSource: oneOf(r.colorSource, COLOR_SOURCES, d.colorSource),
     paletteColor: oneOf(r.paletteColor, PALETTE_COLORS, d.paletteColor),

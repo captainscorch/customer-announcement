@@ -18,12 +18,14 @@ export interface StageLayout {
   /** Export pixels per CSS pixel. */
   scale: number
   /**
-   * Space kept free above and below the editor, in CSS pixels. Stories and
-   * Reels cover the top and bottom of a 9:16 clip with their own interface,
-   * so tldraw's UI moves inside that zone. The stage is filled with the
-   * canvas colour, so the inset is invisible.
+   * What a platform covers with its own interface, in CSS pixels from the top
+   * and from the bottom: the account bar and the caption of a story or reel
+   * on a 9:16 clip. Logo, caption and cursors stay between the two. tldraw's
+   * toolbar does not: it sits at the bottom of the picture as it does in the
+   * app, where a stage that ends at the safe zone left it floating at three
+   * quarters of the height.
    */
-  inset: { top: number; bottom: number }
+  covered: { top: number; bottom: number }
 }
 
 export function stageLayout(format: Format): StageLayout {
@@ -35,6 +37,6 @@ export function stageLayout(format: Format): StageLayout {
     width,
     height,
     scale,
-    inset: isStory ? { top: Math.round(height * 0.14), bottom: Math.round(height * 0.2) } : { top: 0, bottom: 0 },
+    covered: isStory ? { top: Math.round(height * 0.14), bottom: Math.round(height * 0.2) } : { top: 0, bottom: 0 },
   }
 }

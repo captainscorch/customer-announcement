@@ -46,6 +46,13 @@ import { cutLogo, type Box } from './parts'
  *
  * The logo is cut where it has gaps (see `cutLogo`). A single mark is not
  * sliced: one draws it small, one moves it into place, one pulls it to size.
+ *
+ * tldraw hangs a name tag to the right of its cursor. Where a logo leaves
+ * less room than that beside it, which is every wide logo in 9:16 and 1:1,
+ * nobody works at its right end: the part is pulled to size by its bottom left
+ * corner instead and the selection stops short, so arrows and tags stay in
+ * the picture. People still come in and leave across the edge, as they do in
+ * a real viewport.
  */
 
 /** The cast, in the order of `settings.collaborators`. Colours from tldraw's own user colours. */
@@ -90,8 +97,8 @@ const PASTED_SCALE = 0.5
 const CARRIED_SCALE = 0.62
 const DRAFT_SCALE = 0.7
 
-/** Room a cursor needs to its right for arrow and name tag. */
-const TAG_ROOM = 64
+/** Clear space between a name tag and the edge of the picture. */
+const EDGE = 6
 
 const CAPTION_ID = createShapeId('caption')
 const partId = (index: number) => createShapeId(`together-part-${index}`)
@@ -271,30 +278,37 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings, 
   const firstPoint = toPage(strokes[0].contour.points[0])
   const lastPoint = toPage(strokes[strokes.length - 1].contour.points[0])
 
-  // ── The carried part: comes in from the nearer side, held by the cursor ──
-  const carry = parts[carried].page
-  const carriedScale = three ? 1 : CARRIED_SCALE
-  const carrySide: -1 | 1 = carry.x + carry.w / 2 < frame.width / 2 ? -1 : 1
-  const carryFrom = {
-    x: carrySide < 0 ? -carry.w * carriedScale - OFFSTAGE : frame.width + OFFSTAGE,
-    y: Math.max(4, carry.y - Math.min(48, frame.height * 0.08)),
-  }
-  const grab = { x: carry.w * carriedScale * 0.6, y: carry.h * carriedScale * 0.55 }
-  const carriedAt = (t: number) => lerpPt(carryFrom, carry, easeOut(span(t, b(DRAG[0]), b(DRAG[1]))))
-
-  // ── The part that is pulled to size by its bottom right corner; its top left corner stays ──
+  // ── The part that is pulled to size by a bottom corner; the corner across from it stays ──
   const pull = parts[resized].page
   const smallScale = three ? PASTED_SCALE : CARRIED_SCALE
+  // By the right corner, unless the name tag would leave the picture there.
+  const pullLeft = frame.width - (pull.x + pull.w) < layout.reach[RESIZES] + EDGE
+  const pulledBox = (scale: number): Box => ({ x: pullLeft ? pull.x + pull.w * (1 - scale) : pull.x, y: pull.y, w: pull.w * scale, h: pull.h * scale })
   const scaleAt = (t: number) => lerp(smallScale, 1, easeInOut(span(t, b(RESIZE[0]), b(RESIZE[1]))))
-  const cornerAt = (t: number) => ({ x: pull.x + pull.w * scaleAt(t), y: pull.y + pull.h * scaleAt(t) })
+  const cornerAt = (t: number) => {
+    const box = pulledBox(scaleAt(t))
+    return { x: pullLeft ? box.x : box.x + box.w, y: box.y + box.h }
+  }
   const smallCorner = cornerAt(0)
   // A paste lands centred on the cursor.
-  const pastePoint = { x: pull.x + (pull.w * smallScale) / 2, y: pull.y + (pull.h * smallScale) / 2 }
+  const small = pulledBox(smallScale)
+  const pastePoint = { x: small.x + small.w / 2, y: small.y + small.h / 2 }
+
+  // ── The carried part: comes in from the nearer side, held by the cursor ──
+  // With two parts it comes in small and is set down where pulling it to size will finish it.
+  const carry = three ? parts[carried].page : small
+  const carrySide: -1 | 1 = carry.x + carry.w / 2 < frame.width / 2 ? -1 : 1
+  const carryFrom = {
+    x: carrySide < 0 ? -carry.w - OFFSTAGE : frame.width + OFFSTAGE,
+    y: Math.max(4, carry.y - Math.min(48, frame.height * 0.08)),
+  }
+  const grab = { x: carry.w * 0.6, y: carry.h * 0.55 }
+  const carriedAt = (t: number) => lerpPt(carryFrom, carry, easeOut(span(t, b(DRAG[0]), b(DRAG[1]))))
 
   // ── The selection that makes one image of it: a brush from top left to bottom right ──
   // tldraw's brush takes what it touches, so in a narrow frame it may stop short of the edge to keep the name tag in the picture.
   const brushFrom = { x: Math.max(6, layout.logo.x - 18), y: Math.max(6, layout.logo.y - 18) }
-  const brushTo = { x: Math.min(frame.width - TAG_ROOM, layout.logo.x + layout.logo.w + 16), y: layout.logo.y + layout.logo.h + 14 }
+  const brushTo = { x: Math.min(frame.width - layout.reach[MOVES] - EDGE, layout.logo.x + layout.logo.w + 16), y: layout.logo.y + layout.logo.h + 14 }
 
   // ── Cursor paths ──
   const drawerSide: -1 | 1 = firstPoint.x < frame.width / 2 ? -1 : 1
@@ -345,12 +359,11 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings, 
       const crisp = easeInOut(span(resolve, 0, 0.7))
       if (crisp >= 0.01) shapes.push(crop(drawn, parts[drawn].page, crisp))
 
-      // The carried part, from the moment it is picked up off stage.
-      const carriedSize = three ? 1 : scaleAt(t)
-      if (t >= b(DRAG[0])) shapes.push(crop(carried, { ...carriedAt(t), w: carry.w * carriedSize, h: carry.h * carriedSize }, 1))
+      // The carried part, from the moment it is picked up off stage. With two parts it is the one pulled to size later.
+      if (t >= b(DRAG[0])) shapes.push(crop(carried, three || t < b(RESIZE[0]) ? { ...carriedAt(t), w: carry.w, h: carry.h } : pulledBox(scaleAt(t)), 1))
 
-      // The pasted part appears small, then grows from its top left corner.
-      if (three && t >= b(PASTE)) shapes.push(crop(pasted, { x: pull.x, y: pull.y, w: pull.w * scaleAt(t), h: pull.h * scaleAt(t) }, 1))
+      // The pasted part appears small, then grows from the corner it is pulled by.
+      if (three && t >= b(PASTE)) shapes.push(crop(pasted, pulledBox(scaleAt(t)), 1))
 
       // Who is where, and what they hold.
       const drawer: Act = {
@@ -400,11 +413,22 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings,
   const strokes = planStrokes(fitted, settings, { from: b(DRAW[0]), to: b(DRAW[1]) })
   const layers = fitted.contours.length * 4
 
-  // The draft sits toward the bottom right of the logo's box and is moved up to its top left corner.
-  const draft = { x: box.x + box.w * (1 - DRAFT_SCALE) * 0.85, y: box.y + box.h * (1 - DRAFT_SCALE) * 0.7 }
-  const originAt = (t: number) => lerpPt(draft, box, easeInOut(span(t, b(MOVE[0]), b(MOVE[1]))))
+  // Pulled to size by its bottom right corner, unless the name tag would leave the picture there.
+  const pullLeft = layout.frame.width - (box.x + box.w) < layout.reach[RESIZES] + EDGE
+  const slack = { x: box.w * (1 - DRAFT_SCALE), y: box.h * (1 - DRAFT_SCALE) }
+  // The draft sits low in the logo's box, toward the side it will be pulled to, and is moved up into the corner across from it.
+  const draft = { x: box.x + slack.x * (pullLeft ? 0.15 : 0.85), y: box.y + slack.y * 0.7 }
+  const placed = { x: pullLeft ? box.x + slack.x : box.x, y: box.y }
   const growAt = (t: number) => lerp(1, 1 / DRAFT_SCALE, easeInOut(span(t, b(RESIZE[0]), b(RESIZE[1]))))
-  const cornerAt = (t: number) => ({ x: box.x + box.w * DRAFT_SCALE * growAt(t), y: box.y + box.h * DRAFT_SCALE * growAt(t) })
+  const originAt = (t: number) => {
+    const moved = lerpPt(draft, placed, easeInOut(span(t, b(MOVE[0]), b(MOVE[1]))))
+    // Pulled by its left corner, the drawing grows to the left: its right edge stays.
+    return pullLeft ? { x: moved.x - box.w * DRAFT_SCALE * (growAt(t) - 1), y: moved.y } : moved
+  }
+  const cornerAt = (t: number) => {
+    const w = box.w * DRAFT_SCALE * growAt(t)
+    return { x: pullLeft ? box.x + box.w - w : box.x + w, y: box.y + box.h * DRAFT_SCALE * growAt(t) }
+  }
 
   // A logo of nothing but specks has no contours: then there is nothing to draw and the image simply resolves.
   const first = strokes[0]?.contour.points[0] ?? { x: 0, y: 0 }
@@ -429,11 +453,11 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings,
     { t: b(GRIP - 0.005), p: { x: draft.x + grab.x, y: draft.y + grab.y } },
   ]
   const moverOut: Key[] = [
-    { t: b(HANDOVER), p: { x: box.x + grab.x, y: box.y + grab.y } },
+    { t: b(HANDOVER), p: { x: placed.x + grab.x, y: placed.y + grab.y } },
     { t: b(0.93), p: layout.park[MOVES] },
   ]
   const resizerIn: Key[] = [
-    { t: b(0.45), p: offstage(layout, cornerAt(0), 1, 30) },
+    { t: b(0.45), p: offstage(layout, cornerAt(0), pullLeft ? -1 : 1, 30) },
     { t: b(0.78), p: cornerAt(0) },
   ]
 

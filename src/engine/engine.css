@@ -21,8 +21,7 @@
 
 .engine-editor {
   position: absolute;
-  left: 0;
-  right: 0;
+  inset: 0;
 }
 
 .engine-mark {

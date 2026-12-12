@@ -1,5 +1,5 @@
 import { openDB, type DBSchema } from 'idb'
-import { DEFAULT_SETTINGS, isLegacySettings, normalizeSettings, type Settings } from './settings'
+import { DEFAULT_SETTINGS, UNTITLED, isLegacySettings, normalizeSettings, type Settings } from './settings'
 import type { ProjectRecord } from './types'
 
 /** A project as it sits in the database: its settings may still have the prototype's shape. */
@@ -53,7 +53,7 @@ export async function createProject(name: string): Promise<ProjectRecord> {
   const now = Date.now()
   const project: ProjectRecord = {
     id: crypto.randomUUID(),
-    name: name.trim() || 'Untitled',
+    name: name.trim() || UNTITLED,
     createdAt: now,
     updatedAt: now,
     settings: structuredClone(DEFAULT_SETTINGS),
@@ -78,7 +78,7 @@ export async function updateProject(
 }
 
 export async function renameProject(id: string, name: string): Promise<void> {
-  await updateProject(id, { name: name.trim() || 'Untitled' })
+  await updateProject(id, { name: name.trim() || UNTITLED })
 }
 
 export async function deleteProject(id: string): Promise<void> {

@@ -1,7 +1,9 @@
-// Drives the real app in headless Chrome: creates a video, picks a sample logo,
-// ticks the formats and exports. The downloads land in <out-dir>.
+// Drives the real app in headless Chrome: creates a video, picks a sample logo
+// and a style, plays the live preview, ticks the formats and exports. The
+// downloads land in <out-dir>. Exits with 1 if the page logged an error.
 //
-//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--formats=square,vertical,landscape]
+//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=square,vertical,landscape]
+//                                 [--play=8]
 //
 // Check the files with:
 //   ffprobe -v error -show_entries stream=width,height,r_frame_rate,nb_frames,duration <file>
@@ -13,6 +15,9 @@ const args = process.argv.slice(2)
 const outDir = path.resolve(args.find((a) => !a.startsWith('--')) ?? 'export-check')
 const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback
 const logo = option('logo', 'Google')
+const style = option('style', 'Sketch')
+// One whole loop by default: most of a loop is the logo standing still.
+const playSeconds = Number(option('play', '8'))
 const formats = option('formats', 'square,vertical,landscape').split(',')
 // The order of FORMATS in src/lib/types.ts, which is the order of the switches.
 const FORMAT_IDS = ['square', 'portrait', 'vertical', 'landscape', 'landscape-hd', 'link', 'classic']
@@ -23,9 +28,14 @@ fs.mkdirSync(outDir, { recursive: true })
 const browser = await launch({ width: 1600, height: 1000 })
 try {
   const page = await browser.newPage()
-  page.on('pageerror', (error) => console.log('  [pageerror]', error.message))
+  const errors = []
+  page.on('pageerror', (error) => {
+    errors.push(error.message)
+    console.log('  [pageerror]', error.message)
+  })
   page.on('console', (message) => {
     if (message.type() === 'error' || message.text().includes('[engine]')) {
+      errors.push(message.text())
       console.log('  [page]', message.text().slice(0, 300))
     }
   })
@@ -46,13 +56,16 @@ try {
   await page.waitForSelector('.ca-dashboard')
   await clickText('.ca-dashboard__bar .ca-solid', 'New video')
   await page.waitForSelector('[role="dialog"] input')
-  await page.keyboard.type('Export check')
+  // The title is the customer's name in the video until one is typed in.
+  await page.keyboard.type(logo)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.ca-editor')
   await clickText('.ca-menu-trigger', 'Use a sample logo')
   await page.waitForSelector('[role="menuitem"]')
   await clickText('[role="menuitem"]', logo)
   await page.waitForSelector('.engine-preview canvas')
+  await clickText('.ca-style', style)
+  await page.waitForFunction((style) => document.querySelector('.ca-style[aria-checked="true"]')?.textContent.trim() === style, {}, style)
 
   const switches = () =>
     page.evaluateHandle(() => {
@@ -79,6 +92,37 @@ try {
   await wait(2500)
   await page.screenshot({ path: path.join(outDir, 'editor.png') })
 
+  // The live preview has to advance: the clock runs and the picture changes.
+  if (playSeconds > 0) {
+    const sample = () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector('.engine-preview canvas')
+        const probe = document.createElement('canvas')
+        probe.width = 96
+        probe.height = Math.round((96 * canvas.height) / canvas.width)
+        const ctx = probe.getContext('2d')
+        ctx.drawImage(canvas, 0, 0, probe.width, probe.height)
+        const { data } = ctx.getImageData(0, 0, probe.width, probe.height)
+        let hash = 2166136261
+        for (let i = 0; i < data.length; i += 4) hash = Math.imul(hash ^ data[i] ^ (data[i + 1] << 8) ^ (data[i + 2] << 16), 16777619)
+        return { hash: hash >>> 0, time: document.querySelector('.ca-transport__time')?.textContent.trim() }
+      })
+    // A video opens playing; start it if this one is paused.
+    if ((await page.$eval('.ca-transport__play', (el) => el.textContent.trim())) === 'Play') await clickText('.ca-transport__play', 'Play')
+    const seen = new Set()
+    const times = []
+    const steps = Math.max(2, Math.round(playSeconds * 4))
+    for (let i = 0; i < steps; i++) {
+      await wait(250)
+      const { hash, time } = await sample()
+      seen.add(hash)
+      times.push(time)
+    }
+    await page.screenshot({ path: path.join(outDir, 'editor-playing.png') })
+    console.log(`preview: ${times[0]} → ${times[times.length - 1]}, ${seen.size} different pictures in ${steps} samples`)
+    if (seen.size < 3 || times[0] === times[times.length - 1]) throw new Error('The live preview does not advance.')
+  }
+
   const started = Date.now()
   await clickText('.ca-sidebar__footer .ca-solid', 'Export')
   await page.waitForFunction(() => /Exported \d+ of \d+/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''), {
@@ -93,6 +137,10 @@ try {
   await wait(1000)
   for (const file of exported().sort()) console.log(' ', file, fs.statSync(path.join(outDir, file)).size)
   if (exported().length < formats.length * 2) throw new Error('Not every file was downloaded.')
+  if (errors.length) {
+    console.log(`${errors.length} error(s) on the page`)
+    process.exitCode = 1
+  }
 } finally {
   await browser.close()
 }

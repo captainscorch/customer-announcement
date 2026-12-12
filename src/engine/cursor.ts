@@ -36,7 +36,7 @@ function cursorImage(editor: Editor): CursorImage | null {
  * cursor belongs to the operating system and is in no capture, so the stage
  * shows the image tldraw would have asked the browser for.
  */
-export function syncLocalCursor(editor: Editor, el: HTMLImageElement, offset: { x: number; y: number }, visible: boolean) {
+export function syncLocalCursor(editor: Editor, el: HTMLImageElement, visible: boolean) {
   const pointer = editor.store.get(TLPOINTER_ID)
   const image = visible && pointer ? cursorImage(editor) : null
   if (!image || !pointer) {
@@ -51,5 +51,5 @@ export function syncLocalCursor(editor: Editor, el: HTMLImageElement, offset: { 
   }
   const point = editor.pageToViewport(pointer)
   el.style.display = ''
-  el.style.transform = `translate(${point.x + offset.x}px, ${point.y + offset.y}px)`
+  el.style.transform = `translate(${point.x}px, ${point.y}px)`
 }

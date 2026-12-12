@@ -34,10 +34,9 @@ export function createMark(): HTMLCanvasElement {
  * leaves the mark hidden, if the license shows tldraw's own watermark: then the
  * badge is in the picture already.
  *
- * @param offset Where the editor sits inside the stage.
  * @param scale Bitmap pixels per CSS pixel.
  */
-export async function placeMark(editor: Editor, el: HTMLCanvasElement, offset: { x: number; y: number }, scale: number) {
+export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: number) {
   const container = editor.getContainer()
   if (container.querySelector('[data-testid="tl-watermark-licensed"]')) return false
 
@@ -71,6 +70,6 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, offset: {
     top = hit.top - MARK.margin - MARK.height
   }
 
-  el.style.transform = `translate(${Math.round(left + offset.x)}px, ${Math.round(top + offset.y)}px)`
+  el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`
   return true
 }

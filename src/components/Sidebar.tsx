@@ -24,7 +24,10 @@ import {
   MAX_CAPTION_LENGTH,
   MAX_COLLABORATOR_NAME_LENGTH,
   MAX_COLLABORATORS,
+  MAX_CUSTOMER_NAME_LENGTH,
   cleanCaption,
+  cleanCustomerName,
+  customerNameFor,
   type SceneId,
   type Settings,
 } from '../lib/settings'
@@ -88,6 +91,7 @@ const SHADOW_ITEMS: PickerItem<Settings['tileShadow']>[] = [
 
 export function Sidebar({
   header,
+  title,
   settings,
   update,
   onReset,
@@ -106,6 +110,8 @@ export function Sidebar({
   onExport,
 }: {
   header: ReactNode
+  /** The video's title, which is the customer's name until one is typed in. */
+  title: string
   settings: Settings
   update: Update
   /** Puts the given settings back to their defaults. */
@@ -154,6 +160,7 @@ export function Sidebar({
 
       <div className="ca-sidebar__scroll">
         <LogoSection
+          title={title}
           settings={settings}
           update={update}
           logo={logo}
@@ -173,13 +180,10 @@ export function Sidebar({
                   className="ca-style"
                   role="radio"
                   aria-checked={active}
-                  disabled={!scene.available}
-                  title={scene.available ? undefined : `${scene.name} is not available yet`}
                   onClick={() => update('sceneId', scene.id)}
                 >
                   <span className="ca-style__poster">
                     {stylePosters[scene.id] && <img src={stylePosters[scene.id]} alt="" draggable={false} />}
-                    {!scene.available && <span className="ca-style__soon">Coming</span>}
                   </span>
                   <span className="ca-style__name">{scene.name}</span>
                 </button>
@@ -349,6 +353,7 @@ export function Sidebar({
 }
 
 function LogoSection({
+  title,
   settings,
   update,
   logo,
@@ -357,6 +362,7 @@ function LogoSection({
   onFile,
   onSample,
 }: {
+  title: string
   settings: Settings
   update: Update
   logo: PreparedLogo | null
@@ -422,6 +428,20 @@ function LogoSection({
           </button>
         )}
       </div>
+
+      {sceneUses(settings.sceneId, 'customerName') && (
+        <Row label="Customer name">
+          <TextField
+            className="ca-field--row"
+            ariaLabel="Customer name"
+            // Until a name is typed in, the video shows its title.
+            placeholder={customerNameFor({ ...settings, customerName: '' }, title) || 'Name'}
+            value={settings.customerName}
+            maxLength={MAX_CUSTOMER_NAME_LENGTH}
+            onChange={(v) => update('customerName', cleanCustomerName(v).trimStart())}
+          />
+        </Row>
+      )}
 
       {logo && (
         <Row label="Brand colors">

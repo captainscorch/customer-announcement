@@ -3,7 +3,7 @@ import '@fontsource/inter/500.css'
 import '@fontsource/inter/600.css'
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { createRoot } from 'react-dom/client'
-import { DefaultFontFaces, Tldraw, useTldrawCurrentUser, type Editor, type TLUiAssetUrlOverrides } from 'tldraw'
+import { atom, DefaultFontFaces, Tldraw, useTldrawCurrentUser, type Atom, type Editor, type TLUiAssetUrlOverrides, type TLUserPreferences } from 'tldraw'
 import 'tldraw/tldraw.css'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
@@ -113,8 +113,6 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 
   const editorHost = document.createElement('div')
   editorHost.className = 'engine-editor'
-  editorHost.style.top = `${layout.inset.top}px`
-  editorHost.style.bottom = `${layout.inset.bottom}px`
 
   const cursor = document.createElement('img')
   cursor.className = 'engine-cursor'
@@ -150,6 +148,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   const hybrid = mode === 'hybrid' ? await import('./capture-hybrid') : null
   const assetUrls: TLUiAssetUrlOverrides = hybrid ? { ...baseAssetUrls, icons: hybrid.inlineIconUrls } : baseAssetUrls
 
+  const viewer = atom('viewer', viewerPreferences(settings))
   const root = createRoot(editorHost)
   const editor = await new Promise<Editor>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('tldraw did not start.')), 20_000)
@@ -157,6 +156,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       <StageEditor
         logo={logo}
         settings={settings}
+        viewer={viewer}
         mode={mode}
         assetUrls={assetUrls}
         onMount={(mounted) => {
@@ -179,9 +179,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   setTool(editor, 'draw')
   await nextFrame()
   await nextFrame()
-  setFrame(editor, measureFrame(editor, layout.scale))
-  const editorOffset = { x: 0, y: layout.inset.top }
-  const hasMark = await placeMark(editor, mark, editorOffset, canvas.width / layout.width)
+  setFrame(editor, measureFrame(editor, layout.scale, layout.covered))
+  const hasMark = await placeMark(editor, mark, canvas.width / layout.width)
 
   const parts: StageParts = { editor, canvas, stage, cursor, mark, layout, background }
   const painter: Painter = hybrid ? hybrid.createHybridPainter(parts) : createElementPainter(parts, source!)
@@ -194,7 +193,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
     setPeopleMenu(editor, !!logo && !!scene.peopleMenu)
     if (logo) scene.apply(editor, t, logo, settings)
     else clearScene(editor)
-    syncLocalCursor(editor, cursor, editorOffset, settings.showCursors)
+    syncLocalCursor(editor, cursor, settings.showCursors)
     mark.style.display = hasMark && settings.showTldrawMark ? '' : 'none'
   }
 
@@ -220,7 +219,10 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
     mode,
     update(next) {
       if (next.scene) scene = next.scene
-      if (next.settings) settings = { ...next.settings, theme }
+      if (next.settings) {
+        settings = { ...next.settings, theme }
+        if (viewer.get().name !== viewerPreferences(settings).name) viewer.set(viewerPreferences(settings))
+      }
     },
     show(t) {
       if (disposed) return
@@ -253,25 +255,39 @@ async function waitFor(condition: () => boolean, timeoutMs: number) {
   while (!condition() && performance.now() < deadline) await nextFrame()
 }
 
+/**
+ * The local user: whoever watches the canvas. That is the customer, so tldraw's
+ * people menu lists them under their own name. Preferences live in memory, so
+ * the stage neither reads nor writes the visitor's tldraw settings.
+ */
+function viewerPreferences(settings: Settings): TLUserPreferences {
+  return {
+    id: 'local',
+    name: settings.customerName.trim() || 'You',
+    // A fixed colour: tldraw would roll one per page load, and it shows in the people menu.
+    color: '#FF802B',
+    locale: 'en',
+    animationSpeed: 0,
+    colorScheme: settings.theme,
+  }
+}
+
 function StageEditor({
   logo,
   settings,
+  viewer,
   mode,
   assetUrls,
   onMount,
 }: {
   logo: PreparedLogo | null
   settings: Settings
+  viewer: Atom<TLUserPreferences>
   mode: CaptureMode
   assetUrls: TLUiAssetUrlOverrides
   onMount: (editor: Editor) => void
 }) {
-  // Preferences live in memory, so the stage neither reads nor writes the visitor's tldraw settings.
-  const user = useTldrawCurrentUser({
-    // A fixed colour: tldraw would roll one per page load, and it shows in the people menu.
-    userPreferences: { id: 'local', name: 'You', color: '#FF802B', locale: 'en', animationSpeed: 0, colorScheme: settings.theme },
-    setUserPreferences: () => {},
-  })
+  const user = useTldrawCurrentUser({ userPreferences: viewer, setUserPreferences: () => {} })
   return (
     <Tldraw
       // Without a key the SDK shows its "Get a license for production" button; with one it does not.
