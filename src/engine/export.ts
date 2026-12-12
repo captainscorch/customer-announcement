@@ -97,10 +97,21 @@ export interface PosterOptions {
   quality?: number
 }
 
-// Posters are rendered one at a time, and the stage is kept for a moment:
-// a thumbnail after every edit should not mount a new editor each time.
+// Posters are rendered one at a time, on stages that are kept for a moment: a
+// thumbnail after every edit, or stills of all formats side by side, should
+// not mount a new editor each time. One stage serves every size of one format.
+const POSTER_STAGES = 8
+const POSTER_STAGE_IDLE_MS = 10_000
 let posterQueue: Promise<unknown> = Promise.resolve()
-let posterStage: { key: string; stage: Stage; release: ReturnType<typeof setTimeout> | null } | null = null
+const posterStages = new Map<string, { stage: Stage; idle: ReturnType<typeof setTimeout> | null }>()
+
+function releasePosterStage(key: string) {
+  const entry = posterStages.get(key)
+  if (!entry) return
+  if (entry.idle) clearTimeout(entry.idle)
+  entry.stage.dispose()
+  posterStages.delete(key)
+}
 
 /** The scene's poster frame (the finished logo) as an image, for thumbnails and previews. Without a logo it is the empty canvas. */
 export function renderPoster(
@@ -110,30 +121,38 @@ export function renderPoster(
 ): Promise<Blob> {
   const job = posterQueue.then(async () => {
     const scene = getScene(project.settings.sceneId)
-    const width = options.width ?? format.width
-    const key = `${stageKey(format, project.logo, project.settings)}|${width}`
-    if (posterStage && posterStage.key !== key) {
-      posterStage.stage.dispose()
-      posterStage = null
+    const key = stageKey(format, project.logo, project.settings)
+    let entry = posterStages.get(key)
+    if (entry) {
+      if (entry.idle) clearTimeout(entry.idle)
+      posterStages.delete(key)
+    } else {
+      // The stage that was used longest ago makes room.
+      if (posterStages.size >= POSTER_STAGES) releasePosterStage(posterStages.keys().next().value!)
+      const stage = await mountStage(document.createElement('div'), { format, scene, logo: project.logo, settings: project.settings })
+      entry = { stage, idle: null }
     }
-    if (posterStage?.release) clearTimeout(posterStage.release)
-    posterStage ??= {
-      key,
-      stage: await mountStage(document.createElement('div'), { format, scene, logo: project.logo, settings: project.settings, pixelWidth: width }),
-      release: null,
-    }
-    const current = posterStage
-    current.stage.update({ scene, settings: project.settings })
-    await current.stage.render(scene.posterT)
-    const blob = await canvasBlob(current.stage.canvas, options.type ?? 'image/png', options.quality)
-    current.release = setTimeout(() => {
-      current.stage.dispose()
-      if (posterStage === current) posterStage = null
-    }, 10_000)
+    posterStages.set(key, entry)
+    entry.stage.update({ scene, settings: project.settings })
+    await entry.stage.render(scene.posterT)
+    const blob = await canvasBlob(scaledTo(entry.stage.canvas, options.width), options.type ?? 'image/png', options.quality)
+    entry.idle = setTimeout(() => releasePosterStage(key), POSTER_STAGE_IDLE_MS)
     return blob
   })
   posterQueue = job.catch(() => {})
   return job
+}
+
+/** The frame at another width; the frame itself if no smaller one is asked for. */
+function scaledTo(frame: HTMLCanvasElement, width?: number): HTMLCanvasElement {
+  if (!width || width >= frame.width) return frame
+  const scaled = document.createElement('canvas')
+  scaled.width = Math.round(width)
+  scaled.height = Math.round((width * frame.height) / frame.width)
+  const ctx = scaled.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(frame, 0, 0, scaled.width, scaled.height)
+  return scaled
 }
 
 function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {

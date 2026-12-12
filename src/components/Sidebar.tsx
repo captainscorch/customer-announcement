@@ -11,7 +11,7 @@ import {
   TldrawUiIcon,
   type TLUiIconType,
 } from 'tldraw'
-import { backgroundColor, canExport, scenes } from '../app/engineAdapter'
+import { canExport, canvasColor, renderedTheme, scenes } from '../app/engineAdapter'
 import { sceneUses } from '../app/sceneControls'
 import { hexToRgb } from '../lib/color'
 import { ACCEPTED_TYPES, lowContrastShare, type PreparedLogo } from '../lib/logo'
@@ -375,14 +375,10 @@ function LogoSection({
     if (file) onFile(file)
   }
 
-  // Offer the other theme only when it actually shows more of the logo.
-  let contrast: { other: Settings['theme'] | null } | null = null
-  if (logo) {
-    const other = settings.theme === 'light' ? 'dark' : 'light'
-    const here = lowContrastShare(logo, hexToRgb(backgroundColor(settings)))
-    const there = lowContrastShare(logo, hexToRgb(backgroundColor({ ...settings, theme: other })))
-    if (here > LOW_CONTRAST) contrast = { other: there < here ? other : null }
-  }
+  // The engine moves a logo that would be lost on the chosen canvas to the other one.
+  const shownTheme = renderedTheme(settings, logo)
+  const moved = shownTheme !== settings.theme
+  const lowContrast = !!logo && !moved && lowContrastShare(logo, hexToRgb(canvasColor(shownTheme))) > LOW_CONTRAST
 
   return (
     <Section title="Logo">
@@ -408,7 +404,7 @@ function LogoSection({
         />
         {logo ? (
           <div className="ca-logo__file">
-            <span className="ca-logo__thumb" style={{ background: backgroundColor(settings) }}>
+            <span className="ca-logo__thumb" style={{ background: canvasColor(shownTheme) }}>
               <LogoThumb logo={logo} />
             </span>
             <span className="ca-logo__name" title={logoName ?? undefined}>
@@ -464,20 +460,22 @@ function LogoSection({
       )}
 
       {logoError && <Notice tone="danger">{logoError}</Notice>}
-      {logo?.isOpaque && (
-        <Notice tone="warning">This image has a solid background. A transparent PNG or an SVG will look much better.</Notice>
+      {logo?.isTile && (
+        <Notice tone="warning">
+          This image has no transparent background, so it is shown as a tile. A transparent PNG or an SVG will look
+          better.
+        </Notice>
       )}
-      {contrast && (
+      {moved && (
         <Notice
           tone="warning"
-          action={
-            contrast.other
-              ? { label: `Use the ${contrast.other} theme`, onClick: () => update('theme', contrast.other!) }
-              : undefined
-          }
+          action={{ label: `Set the theme to ${shownTheme}`, onClick: () => update('theme', shownTheme) }}
         >
-          Low contrast: parts of this logo are hard to see on the {settings.theme} canvas.
+          This logo would be lost on the {settings.theme} canvas, so the video uses the {shownTheme} one.
         </Notice>
+      )}
+      {lowContrast && (
+        <Notice tone="warning">Low contrast: parts of this logo are hard to see on either canvas.</Notice>
       )}
     </Section>
   )

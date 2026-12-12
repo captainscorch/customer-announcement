@@ -1,6 +1,6 @@
 import { DEFAULT_THEME, type TLDefaultColorStyle, type TLThemes } from 'tldraw'
-import { mix } from '../lib/color'
-import type { PreparedLogo } from '../lib/logo'
+import { hexToRgb, mix } from '../lib/color'
+import { lowContrastShare, type PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 
 /**
@@ -55,4 +55,25 @@ export function logoThemes(logo: PreparedLogo | null): Partial<TLThemes> {
 /** The canvas colour of a theme, for the parts of the stage the editor does not cover. */
 export function canvasColor(theme: Settings['theme']): string {
   return DEFAULT_THEME.colors[theme].background
+}
+
+/** Above this share of hard-to-see pixels a logo counts as lost on a canvas. */
+const LOST = 0.2
+
+/**
+ * The theme a video is rendered in. A logo keeps its own colours, so a black
+ * wordmark would vanish on the dark canvas and a white one on the light: when
+ * more than a fifth of the logo is lost on the chosen theme and the other one
+ * shows more of it, the video uses the other one.
+ *
+ * Not a light tile behind the logo: a tile turns every dark logo into a badge,
+ * it would be the one shape on the canvas that no scene draws, and the strokes
+ * that sketch the logo before it appears would still be black on black.
+ */
+export function legibleTheme(theme: Settings['theme'], logo: PreparedLogo | null): Settings['theme'] {
+  if (!logo) return theme
+  const other = theme === 'light' ? 'dark' : 'light'
+  const here = lowContrastShare(logo, hexToRgb(canvasColor(theme)))
+  if (here <= LOST) return theme
+  return lowContrastShare(logo, hexToRgb(canvasColor(other))) < here ? other : theme
 }

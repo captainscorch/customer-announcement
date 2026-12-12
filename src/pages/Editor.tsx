@@ -13,14 +13,13 @@ import {
   useDialogs,
 } from 'tldraw'
 import { useAppTheme } from '../app/AppShell'
-import { availableSceneId, backgroundColor, renderPoster, scenes } from '../app/engineAdapter'
+import { availableSceneId, renderPoster, renderedTheme, scenes } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { ExportDialog } from '../components/ExportDialog'
 import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
-import { hexToRgb } from '../lib/color'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
-import { isAcceptedFile, lowContrastShare, prepareLogo, type PreparedLogo } from '../lib/logo'
+import { isAcceptedFile, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { DEFAULT_SETTINGS, clampLogoScale, type SceneId, type Settings } from '../lib/settings'
 import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
@@ -100,7 +99,8 @@ export function Editor() {
     const save = async () => {
       pendingSave.current = null
       try {
-        const thumbnail = await renderPoster({ logo, settings, format: POSTER_FORMAT, width: 640 })
+        // Without a logo the dashboard says so instead of showing an empty canvas.
+        const thumbnail = logo ? await renderPoster({ logo, settings, format: POSTER_FORMAT, width: 640 }) : null
         await updateProject(id, { settings, name: name.trim() || 'Untitled', logoName, thumbnail })
         setSaveState('saved')
       } catch {
@@ -201,7 +201,8 @@ export function Editor() {
         setLogo(prepared)
         setLogoName(file.name)
         setLogoVersion((v) => v + 1)
-        setSettings((s) => (s ? { ...s, theme: readableTheme(s, prepared) } : s))
+        // The setting follows what the engine will show: a white logo moves to the dark canvas.
+        setSettings((s) => (s ? { ...s, theme: renderedTheme(s, prepared) } : s))
       } catch (e) {
         setLogoError((e as Error).message)
       }
@@ -340,15 +341,4 @@ export function Editor() {
       />
     </div>
   )
-}
-
-/**
- * The theme a freshly uploaded logo reads best on: the current one, unless a good part of the logo
- * disappears on it and the other theme shows more (a white logo gets the dark canvas).
- */
-function readableTheme(settings: Settings, logo: PreparedLogo): Settings['theme'] {
-  const other = settings.theme === 'light' ? 'dark' : 'light'
-  const here = lowContrastShare(logo, hexToRgb(backgroundColor(settings)))
-  const there = lowContrastShare(logo, hexToRgb(backgroundColor({ ...settings, theme: other })))
-  return here > 0.2 && there < here ? other : settings.theme
 }

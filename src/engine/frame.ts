@@ -58,3 +58,27 @@ export function measureFrame(editor: Editor): Frame {
   const side = width - right
   return { width, height, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
 }
+
+/** At scale 1 the logo covers the area of a square with this share of the frame's short side. */
+const LOGO_SIDE = 0.45
+/** The most of the free width and height a logo takes, however far it is scaled up. */
+const LOGO_MAX = { w: 0.9, h: 0.7 }
+
+/**
+ * How large the logo stands in a frame. Sized by area, so a wordmark and a
+ * square mark carry the same weight: a 3:1 to 4:1 wordmark comes to 44 to 50 %
+ * of a 16:9 frame's width, a square mark to 45 % of its height. Fitted into
+ * what tldraw's UI leaves free, so it is never cropped and stays inside the
+ * safe zone of a 9:16 clip.
+ *
+ * @param scale The user's size setting, 0.6 to 1.4.
+ * @param reserve Height kept free under the logo, for a caption.
+ */
+export function logoSize(frame: Frame, logo: { width: number; height: number }, scale: number, reserve = 0): { w: number; h: number } {
+  const aspect = logo.width / logo.height
+  const side = LOGO_SIDE * Math.min(frame.width, frame.height) * scale
+  const h = side / Math.sqrt(aspect)
+  const w = h * aspect
+  const fit = Math.min(1, (frame.safe.w * LOGO_MAX.w) / w, (frame.safe.h * LOGO_MAX.h - reserve) / h)
+  return { w: w * fit, h: h * fit }
+}

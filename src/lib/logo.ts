@@ -1,4 +1,5 @@
 import { traceLogo, type LogoTrace } from '../engine/trace'
+import { openBackground } from './background'
 import { contrastRatio, hexToRgb, luminance, rgbToHex, saturation, type RGB } from './color'
 
 /** Longest side of the rasterised logo. Large enough to stay crisp at 1920px output. */
@@ -13,8 +14,8 @@ export interface PreparedLogo {
   brandColors: string[]
   /** A sample of visible pixel colours, used for contrast checks. */
   samples: RGB[]
-  /** True when the image has no transparent pixels (e.g. a logo on a white box). */
-  isOpaque: boolean
+  /** True when the image came without transparency and is shown whole, as a tile with round corners. */
+  isTile: boolean
   /** The trimmed logo as a PNG data URL, the source of the tldraw image asset. */
   src: string
   /** Contours and exact ink colours, what the scenes draw with. */
@@ -97,6 +98,8 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
   const full = makeCanvas(nw * scale, nh * scale)
   const fctx = full.getContext('2d', { willReadFrequently: true })!
   fctx.drawImage(img, 0, 0, full.width, full.height)
+  // An image without transparency loses a plain backdrop, or becomes a tile.
+  const backdrop = openBackground(full)
 
   // Trim transparent padding so every logo is measured by its visible ink.
   const { data, width, height } = fctx.getImageData(0, 0, full.width, full.height)
@@ -104,11 +107,9 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
   let minY = height
   let maxX = -1
   let maxY = -1
-  let opaque = true
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const a = data[(y * width + x) * 4 + 3]
-      if (a < 250) opaque = false
       if (a > 8) {
         if (x < minX) minX = x
         if (x > maxX) maxX = x
@@ -132,7 +133,7 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
     height: th,
     brandColors,
     samples,
-    isOpaque: opaque,
+    isTile: backdrop === 'tile',
     src: trimmed.toDataURL('image/png'),
     trace: traceLogo(trimmed),
   }

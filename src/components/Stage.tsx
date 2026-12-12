@@ -10,7 +10,7 @@ import {
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
-import { ScenePreview } from '../app/engineAdapter'
+import { renderPoster, ScenePreview } from '../app/engineAdapter'
 import { safeZone } from '../app/safeZones'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
@@ -24,8 +24,8 @@ const GAP = 24
 const LABEL = 28
 
 /**
- * The main area: the video at the chosen format, or all chosen formats side by side, with the
- * transport below. Owns the playback clock, so the sidebar does not re-render every frame.
+ * The main area: the video at the chosen format with the transport below, or stills of all chosen
+ * formats side by side. Holds the playback state, so the sidebar does not re-render every frame.
  */
 export function Stage({
   settings,
@@ -158,15 +158,19 @@ export function Stage({
               const height = Math.floor(format.height * scale)
               const frame = (
                 <div className="ca-frame" style={{ width, height }}>
-                  <ScenePreview
-                    sceneId={settings.sceneId}
-                    logo={logo}
-                    settings={settings}
-                    format={format}
-                    t={t}
-                    playing={playing}
-                    onTime={onTime}
-                  />
+                  {showOverview ? (
+                    <Poster logo={logo} settings={settings} format={format} width={width} />
+                  ) : (
+                    <ScenePreview
+                      sceneId={settings.sceneId}
+                      logo={logo}
+                      settings={settings}
+                      format={format}
+                      t={t}
+                      playing={playing}
+                      onTime={onTime}
+                    />
+                  )}
                   {showSafeZone && <SafeZone format={format} />}
                   {!logo && !showOverview && (
                     <div className="ca-frame__empty">
@@ -205,29 +209,72 @@ export function Stage({
       </div>
 
       <div className="ca-stage__bottom">
-        <div className="ca-panel ca-transport">
-          <TldrawUiButton
-            type="normal"
-            className="ca-transport__play"
-            title={playing ? 'Pause (Space)' : 'Play (Space)'}
-            onClick={() => setPlaying(!playing)}
-          >
-            <TldrawUiButtonLabel>{playing ? 'Pause' : 'Play'}</TldrawUiButtonLabel>
-          </TldrawUiButton>
-          <TldrawUiSlider
-            title="Timeline"
-            label={`${seconds.toFixed(1)} s`}
-            steps={FRAME_COUNT}
-            value={Math.round(t * FRAME_COUNT)}
-            onValueChange={(frame) => seek(frame / FRAME_COUNT)}
-          />
-          <span className="ca-transport__time">
-            {seconds.toFixed(1)} / {LOOP_SECONDS.toFixed(1)} s
-          </span>
-        </div>
+        {showOverview ? (
+          <div className="ca-panel ca-panel--note">Stills of the finished logo. Pick a format to play it.</div>
+        ) : (
+          <div className="ca-panel ca-transport">
+            <TldrawUiButton
+              type="normal"
+              className="ca-transport__play"
+              title={playing ? 'Pause (Space)' : 'Play (Space)'}
+              onClick={() => setPlaying(!playing)}
+            >
+              <TldrawUiButtonLabel>{playing ? 'Pause' : 'Play'}</TldrawUiButtonLabel>
+            </TldrawUiButton>
+            <TldrawUiSlider
+              title="Timeline"
+              label={`${seconds.toFixed(1)} s`}
+              steps={FRAME_COUNT}
+              value={Math.round(t * FRAME_COUNT)}
+              onValueChange={(frame) => seek(frame / FRAME_COUNT)}
+            />
+            <span className="ca-transport__time">
+              {seconds.toFixed(1)} / {LOOP_SECONDS.toFixed(1)} s
+            </span>
+          </div>
+        )}
       </div>
     </main>
   )
+}
+
+/**
+ * The finished-logo frame of one format as a still. The overview shows these instead of live
+ * previews: the engine renders them one after the other on editors it reuses, where a live preview
+ * per format would keep one tldraw editor per format drawing at once.
+ */
+function Poster({ logo, settings, format, width }: { logo: PreparedLogo | null; settings: Settings; format: Format; width: number }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const shown = useRef<string | null>(null)
+  const pixelWidth = Math.round(width * (window.devicePixelRatio || 1))
+
+  useEffect(() => {
+    let cancelled = false
+    // A moment of patience, so dragging a slider does not queue a still per step.
+    const timer = setTimeout(() => {
+      renderPoster({ logo, settings, format, width: pixelWidth })
+        .then((blob) => {
+          if (cancelled) return
+          if (shown.current) URL.revokeObjectURL(shown.current)
+          shown.current = URL.createObjectURL(blob)
+          setUrl(shown.current)
+        })
+        .catch(() => {})
+    }, 120)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [logo, settings, format, pixelWidth])
+
+  useEffect(
+    () => () => {
+      if (shown.current) URL.revokeObjectURL(shown.current)
+    },
+    [],
+  )
+
+  return url ? <img className="ca-frame__poster" src={url} alt="" draggable={false} /> : null
 }
 
 /** The area that platform chrome leaves free, drawn over a frame. */

@@ -25,8 +25,10 @@ npm install
 npm run dev
 ```
 
-- **Dashboard** (`/`): past videos with thumbnails; create, duplicate, delete.
-- **Editor** (`/p/:id`): upload a logo, set its size and caption, pick export sizes, export MP4s with a PNG poster each.
+- **Dashboard** (`/`): past videos with thumbnails; create, rename, duplicate, delete.
+- **Editor** (`/p/:id`): upload a logo, pick a style, dial in size, colours, strokes, theme, speed and caption, tick the formats, export MP4s with a PNG poster each. "All formats" shows a still of every ticked format side by side.
+
+The interface is built from tldraw's own UI components and tokens (`src/app/AppShell.tsx` runs them without an editor). It meets the video engine in one file, `src/app/engineAdapter.ts`. Styles that the engine does not register yet are listed as "Coming".
 
 Everything is stored locally in IndexedDB (`logo-loops` database). Export uses WebCodecs (H.264) + `mp4-muxer`, so it needs a recent Chrome, Edge or Safari; Chrome gives the exact picture, see below.
 
@@ -34,13 +36,16 @@ Everything is stored locally in IndexedDB (`logo-loops` database). Export uses W
 
 The videos are rendered by a real tldraw editor (`tldraw` 5.7), not by a drawing of one. Toolbar, style panel, strokes, pattern fills, the eraser's trail and the cursors come from the SDK; the engine only writes to the editor's store. It lives in `src/engine/`:
 
-- **Stage** (`stage.tsx`): mounts `<Tldraw>` for one format at half the export size and paints it at 2× into a canvas. Formats are listed in `src/lib/types.ts`; 9:16 keeps the editor out of the areas that story and reel UIs cover.
+- **Stage** (`stage.tsx`, `layout.ts`): mounts `<Tldraw>` for one format and paints it into a canvas at export size. The short side of every stage is 720 CSS pixels, so tldraw's UI takes the same share of every picture and every format gets its desktop layout (the interface turns mobile below 640 px width, the SDK's watermark below 700 px). Not half the export size, as before: that put 1:1, 4:5, 9:16, 1280 × 720 and 1200 × 628 on the mobile layout. Formats are listed in `src/lib/types.ts`; 9:16 keeps the editor out of the areas that story and reel UIs cover.
+- **Chrome** (`chrome.ts`): of tldraw's interface only the toolbar is in the picture. Menus, pages, style panel, zoom and help are switched off through the SDK's `components` override; `showToolbar` off removes the toolbar too. The license notice is not a component and is never hidden.
 - **Scene** (`types.ts`): `{ id, name, posterT, apply(editor, t, logo, settings) }`. `apply` makes the store equal to the frame at loop position `t` (0 to 1 over 8 seconds). It is a pure function of `t`: the same `t` gives the same frame, and `t = 0` equals `t → 1`, so every loop is seamless. `scenes/sketch.ts` is the reference scene and the template for further ones; register a scene in `scenes/index.ts`.
-- **Logo** (`src/lib/logo.ts`, `trace.ts`, `palette.ts`): the uploaded logo is trimmed, its contours are traced, and its exact colours become real entries in tldraw's palette (the extra row in the style panel).
+- **Logo** (`src/lib/logo.ts`, `src/lib/background.ts`, `trace.ts`, `palette.ts`): the uploaded logo is trimmed, its contours are traced, and its exact colours become real entries in tldraw's palette. An image without transparency is opened up first: a plain white, black or grey backdrop is keyed out, anything else (a brand colour to the edge, a gradient, a photo) stays and gets round corners, so the logo stands on the canvas as a tile instead of being traced as a rectangle.
+- **Size** (`logoSize` in `frame.ts`): by area, so a wordmark and a square mark carry the same weight. At 100 % a 3:1 to 4:1 wordmark takes 44 to 50 % of a 16:9 frame's width, a square mark 45 % of its height; the size setting scales that from 60 to 140 %, never past what tldraw's UI and the 9:16 safe zone leave free. Every scene sizes its logo with this function.
+- **Theme** (`legibleTheme` in `palette.ts`): a logo keeps its own colours, so a black wordmark would vanish on the dark canvas and a white one on the light. When more than a fifth of the logo is lost on the chosen theme and the other one shows more of it, the video is rendered on the other one and the editor says so. Not a light tile behind the logo: it turns every dark logo into a badge, it would be a shape that no scene draws, and the strokes that sketch the logo would still be black on black.
 - **Capture**: Chrome paints the live editor into a canvas with HTML-in-canvas (`drawElementImage`). Browsers without it use a slower fallback (`capture-hybrid.ts`) built from tldraw's SVG export, its overlay canvas and a DOM raster of the UI; it is close, not pixel-identical. Before a frame is captured, `settle.ts` checks that the DOM shows what the store says.
 - **Export** (`export.ts`): 240 frames at 30 fps into WebCodecs (H.264) and `mp4-muxer`. A video starts at the scene's `posterT`, so its first frame is the finished logo, and that frame is also saved as a PNG poster.
 
-The app talks to the engine through `src/engine/index.ts`: `<ScenePreview>`, `exportVideos`, `renderPoster` and the `scenes` registry. The settings a user can dial in are typed in `src/lib/settings.ts`.
+The app talks to the engine through `src/engine/index.ts`: `<ScenePreview>`, `exportVideos`, `renderPoster`, `legibleTheme` and the `scenes` registry. `renderPoster` keeps its editors for ten seconds and reuses them, which is what makes thumbnails, the style cards and the stills of all formats cheap: the editor never runs one live `<Tldraw>` per format. The settings a user can dial in are typed in `src/lib/settings.ts`.
 
 ### tldraw license
 
@@ -54,7 +59,7 @@ On Vercel, set the same variable in the project's environment. Without a key the
 
 ### Checking the output
 
-Both scripts drive a local Chrome through `puppeteer-core` and need `npm run dev` running (`ENGINE_URL` and `CHROME_PATH` override the defaults):
+Both scripts drive a local Chrome through `puppeteer-core` and need `npm run dev` running (`ENGINE_URL` and `CHROME_PATH` override the defaults). `export-check.mjs` also reports whether ticking a format switches the preview to it:
 
 ```sh
 # Stills of a scene: poster frame, +25 % and +50 % of the loop

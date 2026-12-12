@@ -2,7 +2,7 @@ import { createShapeId, type Editor, type TLDefaultFillStyle, type TLShapePartia
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { fitLogo, type FittedContour, type FittedLogo } from '../fit'
-import { getFrame, type Frame } from '../frame'
+import { getFrame, logoSize, type Frame } from '../frame'
 import { clamp01, easeInOut, lerpPt, partialLoop, pointOnLoop, pointOnPath, span } from '../motion'
 import { strokeColor } from '../palette'
 import {
@@ -195,14 +195,7 @@ function composition(frame: Frame, logo: PreparedLogo, settings: Settings): Comp
   const captionHeight = text ? (captionSize === 's' ? 24 : 32) : 0
   const gap = text ? 20 : 0
 
-  // By area, so a wordmark and a square mark carry similar weight.
-  const aspect = logo.width / logo.height
-  const side = 0.42 * Math.min(frame.width, frame.height) * settings.logoScale
-  let h = Math.sqrt((side * side) / aspect)
-  let w = h * aspect
-  const fit = Math.min(1, (safe.w * 0.9) / w, (safe.h * 0.62 - captionHeight - gap) / h)
-  w *= fit
-  h *= fit
+  const { w, h } = logoSize(frame, logo, settings.logoScale, captionHeight + gap)
 
   const x = Math.round(frame.width / 2 - w / 2)
   const y = Math.round(safe.y + (safe.h - h - gap - captionHeight) / 2)

@@ -3,24 +3,18 @@ import '@fontsource/inter/500.css'
 import '@fontsource/inter/600.css'
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { createRoot } from 'react-dom/client'
-import {
-  CollaboratorCursorOverlayUtil,
-  DefaultFontFaces,
-  Tldraw,
-  useTldrawCurrentUser,
-  type Editor,
-  type TLUiAssetUrlOverrides,
-} from 'tldraw'
+import { DefaultFontFaces, Tldraw, useTldrawCurrentUser, type Editor, type TLUiAssetUrlOverrides } from 'tldraw'
 import 'tldraw/tldraw.css'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import type { Format } from '../lib/types'
+import { VIDEO_OPTIONS, videoChrome, videoOverlays } from './chrome'
 import { syncLocalCursor } from './cursor'
 import './engine.css'
 import { measureFrame, setFrame } from './frame'
 import { stageLayout, type StageLayout } from './layout'
 import { createMark, placeMark } from './mark'
-import { canvasColor, logoThemes } from './palette'
+import { canvasColor, legibleTheme, logoThemes } from './palette'
 import { nextFrame, settle } from './settle'
 import { clearScene, setTool } from './store'
 import type { Scene } from './types'
@@ -49,8 +43,6 @@ export interface StageOptions {
   settings: Settings
   /** Defaults to `element` where the browser supports it. */
   capture?: CaptureMode
-  /** Width of the canvas bitmap. Defaults to the format's export width; smaller for thumbnails. */
-  pixelWidth?: number
 }
 
 export interface Stage {
@@ -90,7 +82,7 @@ export interface Painter {
 
 /** Settings a running editor cannot change; a stage is built for one combination. */
 export function stageKey(format: Format, logo: PreparedLogo | null, settings: Settings): string {
-  return [format.id, logo?.src.length ?? 0, logo?.trace.colors.join() ?? '', settings.theme, settings.showToolbar].join('|')
+  return [format.id, logo?.src.length ?? 0, logo?.trace.colors.join() ?? '', legibleTheme(settings.theme, logo), settings.showToolbar].join('|')
 }
 
 /**
@@ -99,15 +91,18 @@ export function stageKey(format: Format, logo: PreparedLogo | null, settings: Se
  */
 export async function mountStage(host: HTMLElement, options: StageOptions): Promise<Stage> {
   const { format, logo } = options
-  let { scene, settings } = options
+  // Scenes and the editor see the theme the video is rendered in, which a dark or white logo may have changed.
+  const theme = legibleTheme(options.settings.theme, logo)
+  let scene = options.scene
+  let settings: Settings = { ...options.settings, theme }
   const mode: CaptureMode = options.capture ?? (supportsElementCapture() ? 'element' : 'hybrid')
   const layout = stageLayout(format)
-  const background = canvasColor(settings.theme)
+  const background = canvasColor(theme)
 
   const canvas = document.createElement('canvas')
   canvas.className = 'engine-canvas'
-  canvas.width = options.pixelWidth ?? format.width
-  canvas.height = Math.round((canvas.width * format.height) / format.width)
+  canvas.width = format.width
+  canvas.height = format.height
 
   const stage = document.createElement('div')
   stage.className = 'engine-stage'
@@ -224,7 +219,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
     mode,
     update(next) {
       if (next.scene) scene = next.scene
-      if (next.settings) settings = next.settings
+      if (next.settings) settings = { ...next.settings, theme }
     },
     show(t) {
       if (disposed) return
@@ -287,9 +282,9 @@ function StageEditor({
       cameraOptions={{ isLocked: true }}
       hideUi={!settings.showToolbar}
       autoFocus={false}
-      // The hybrid painter reads cursors from tldraw's overlay canvas instead of the DOM.
-      components={mode === 'hybrid' ? { CollaboratorCursor: null } : undefined}
-      overlayUtils={mode === 'hybrid' ? [CollaboratorCursorOverlayUtil] : undefined}
+      components={videoChrome(mode)}
+      overlayUtils={videoOverlays(mode)}
+      options={VIDEO_OPTIONS}
       onMount={onMount}
     />
   )

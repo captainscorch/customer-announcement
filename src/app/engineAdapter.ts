@@ -45,9 +45,17 @@ export function paletteColorValue(color: PaletteColor, theme: Settings['theme'])
   return getColorValue(DEFAULT_THEME.colors[theme], color, 'solid')
 }
 
-/** The colour behind the logo, for contrast checks. */
-export function backgroundColor(settings: Settings): string {
-  return DEFAULT_THEME.colors[settings.theme].background
+/**
+ * The theme the video is rendered in: the chosen one, unless the logo would be lost on it
+ * (a black wordmark on the dark canvas) and the other theme shows it.
+ */
+export function renderedTheme(settings: Settings, logo: PreparedLogo | null): Settings['theme'] {
+  return engine.legibleTheme(settings.theme, logo)
+}
+
+/** The canvas colour of a theme. */
+export function canvasColor(theme: Settings['theme']): string {
+  return DEFAULT_THEME.colors[theme].background
 }
 
 // ── Preview ──

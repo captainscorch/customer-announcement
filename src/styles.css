@@ -861,6 +861,12 @@ body {
     var(--tl-shadow-1);
 }
 
+.ca-frame__poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .ca-frame__empty {
   position: absolute;
   inset: 0;
