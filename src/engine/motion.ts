@@ -36,24 +36,4 @@ export function partialLoop(points: Pt[], p: number): Pt[] {
   return out
 }
 
-/** The point at fraction `p` (by distance) of an open polyline. */
-export function pointOnPath(points: Pt[], p: number): Pt {
-  if (points.length === 1) return points[0]
-  const lengths: number[] = []
-  let total = 0
-  for (let i = 1; i < points.length; i++) {
-    const d = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-    lengths.push(d)
-    total += d
-  }
-  let target = clamp01(p) * total
-  for (let i = 0; i < lengths.length; i++) {
-    if (target <= lengths[i] || i === lengths.length - 1) {
-      return lerpPt(points[i], points[i + 1], lengths[i] ? Math.min(1, target / lengths[i]) : 0)
-    }
-    target -= lengths[i]
-  }
-  return points[points.length - 1]
-}
-
 export const round1 = (v: number) => Math.round(v * 10) / 10

@@ -19,6 +19,8 @@ export interface TileContext {
   customer: string
   /** Fill of the diagram shapes. tldraw's tint is made for its own canvas colour, so a dark tile goes without. */
   fill: 'semi' | 'none'
+  /** Tiles that stay blank, by `column, row`. */
+  skip?(column: number, row: number): boolean
 }
 
 type Vignette = (at: Placer, context: TileContext) => Item[]
@@ -204,6 +206,7 @@ export function tileShapes(context: TileContext): TLShapePartial[] {
   fill = context.fill
   for (const [place, vignette] of Object.entries(PLACES)) {
     const [column, row] = place.split(',').map(Number)
+    if (context.skip?.(column, row)) continue
     const center = context.center(column, row)
     const k = context.scale
     const at: Placer = {

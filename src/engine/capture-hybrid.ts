@@ -32,15 +32,12 @@ export const inlineIconUrls: Record<string, string> = Object.fromEntries(
     .filter(([name]) => name !== '0_merged'),
 )
 
-export function createHybridPainter({ editor, canvas, stage, cursor, mark, layout, background }: StageParts): Painter {
+export function createHybridPainter({ editor, canvas, stage, cursor, mark, layout, background, size }: StageParts): Painter {
   const container = editor.getContainer()
   const ctx = canvas.getContext('2d')!
   // Frames are composed off screen, so the visible canvas never shows half of one.
   const frame = document.createElement('canvas')
-  frame.width = canvas.width
-  frame.height = canvas.height
   const fctx = frame.getContext('2d')!
-  const scale = canvas.width / layout.width
 
   let disposed = false
   let ui: { key: string; image: HTMLCanvasElement } | null = null
@@ -54,6 +51,13 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
 
   async function paint() {
     if (disposed) return
+    // The picture's size may change between two frames, see `Stage.resize`.
+    const { width, height } = size()
+    if (frame.width !== width || frame.height !== height) {
+      frame.width = width
+      frame.height = height
+    }
+    const scale = width / layout.width
     const editorBox = place(container)
     fctx.setTransform(1, 0, 0, 1, 0, 0)
     fctx.fillStyle = background
@@ -84,18 +88,22 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
 
     const uiLayer = container.querySelector<HTMLElement>('.tlui-layout')
     if (uiLayer) {
-      const key = uiLayer.innerHTML
+      const key = `${scale}:${uiLayer.innerHTML}`
       if (ui?.key !== key) {
-        ui = { key, image: await domToCanvas(uiLayer, { width: editorBox.w, height: editorBox.h, scale }) }
+        // The raster is flat; a tilt the Canvas scene gives the interface is applied when it is drawn.
+        ui = { key, image: await domToCanvas(uiLayer, { width: editorBox.w, height: editorBox.h, scale, style: { transform: 'none' } }) }
       }
-      fctx.drawImage(ui.image, editorBox.x, editorBox.y, editorBox.w, editorBox.h)
+      fctx.save()
+      if (plane?.ui) fctx.transform(plane.ui.a, plane.ui.b, plane.ui.c, plane.ui.d, plane.ui.e + editorBox.x, plane.ui.f + editorBox.y)
+      fctx.drawImage(ui.image, plane?.ui ? 0 : editorBox.x, plane?.ui ? 0 : editorBox.y, editorBox.w, editorBox.h)
+      fctx.restore()
     }
 
     // The SDK's license notice is part of the picture, as in the other capture path.
     const notice = container.querySelector<HTMLElement>('.tl-watermark_SEE-LICENSE')
     if (notice) {
       const box = place(notice)
-      const key = `${notice.outerHTML}:${box.w}:${box.h}`
+      const key = `${scale}:${notice.outerHTML}:${box.w}:${box.h}`
       if (watermark?.key !== key) watermark = { key, image: await domToCanvas(notice, { scale }), x: box.x, y: box.y }
       fctx.drawImage(watermark.image, watermark.x, watermark.y, box.w, box.h)
     }
@@ -113,6 +121,10 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
     }
 
     if (disposed) return
+    if (canvas.width !== frame.width || canvas.height !== frame.height) {
+      canvas.width = frame.width
+      canvas.height = frame.height
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.drawImage(frame, 0, 0)
   }

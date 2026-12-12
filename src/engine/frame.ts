@@ -18,6 +18,11 @@ export interface Frame {
    * of a story or reel on a 9:16 clip, nothing in every other format.
    */
   inset: Margins
+  /**
+   * Where the sender's badge and the SDK's license notice stand. They lie
+   * over the canvas, so a scene keeps its own content out from under them.
+   */
+  reserved: { x: number; y: number; w: number; h: number }[]
 }
 
 const NO_INSET: Margins = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -33,7 +38,7 @@ export function getFrame(editor: Editor): Frame {
   const known = frames.get(editor)
   if (known) return known
   const { w, h } = editor.getViewportScreenBounds()
-  return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h }, inset: NO_INSET }
+  return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h }, inset: NO_INSET, reserved: [] }
 }
 
 /**
@@ -42,8 +47,9 @@ export function getFrame(editor: Editor): Frame {
  *
  * @param pixelRatio Export pixels per CSS pixel of the stage.
  * @param inset What a platform's interface covers from each edge, in CSS pixels.
+ * @param reserved Where the stage's badge stands, if it shows one. The license notice is measured here.
  */
-export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins = NO_INSET): Frame {
+export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins = NO_INSET, reserved: Frame['reserved'] = []): Frame {
   const container = editor.getContainer()
   const box = container.getBoundingClientRect()
   const width = container.offsetWidth
@@ -71,9 +77,14 @@ export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins 
   // Only a panel docked to the right edge takes width; on small layouts it is a popover.
   if (panel && panel.right > width - 24 && panel.bottom - panel.top > 80) right = Math.min(right, panel.left - margin)
 
+  // tldraw's small layouts keep an empty sliver of the license notice at the edge.
+  const notices = ['.tl-watermark_SEE-LICENSE', '[data-testid="tl-watermark-licensed"]']
+    .map(rectOf)
+    .flatMap((r) => (r && r.right - r.left > 16 && r.bottom - r.top > 16 ? [{ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }] : []))
+
   // Keep the logo centred in the picture: what the panel takes on the right is left free on the left too.
   const side = width - right
-  return { width, height, pixelRatio, inset, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
+  return { width, height, pixelRatio, inset, reserved: [...reserved, ...notices], safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
 }
 
 /** At scale 1 the logo covers the area of a square with this share of the frame's short side. */
@@ -83,6 +94,11 @@ const LOGO_SIDE = 0.45
 export const isTall = (frame: Pick<Frame, 'width' | 'height'>) => frame.height / frame.width > 1.6
 /** The most of the free width and height a logo takes, however far it is scaled up. */
 const LOGO_MAX = { w: 0.9, h: 0.7 }
+/**
+ * The same for a 9:16 picture, whose free width is the safe zone itself: a
+ * wordmark that spans it stands on the lines a story or reel crops at.
+ */
+const LOGO_MAX_TALL = { w: 0.85, h: 0.7 }
 
 /**
  * How large the logo stands in a frame. Sized by area, so a wordmark and a
@@ -93,10 +109,8 @@ const LOGO_MAX = { w: 0.9, h: 0.7 }
  *
  * A 9:16 frame has 1.78 times the area its short side stands for, and a logo
  * sized by the short side alone leaves it empty. There the logo takes its
- * share of the whole picture: a third more per side, as far as the width
- * allows. The free width is the safe zone there, which keeps its own margin
- * to the edge, so a wordmark may span all of it; a square mark comes to 60 %
- * of the frame's width.
+ * share of the whole picture: a third more per side, up to 85 % of the safe
+ * zone's width, so a wordmark keeps clear air to both sides.
  *
  * @param scale The user's size setting, 0.6 to 1.4.
  * @param reserve Height kept free under the logo, for a caption.
@@ -107,6 +121,7 @@ export function logoSize(frame: Frame, logo: { width: number; height: number }, 
   const side = LOGO_SIDE * Math.min(frame.width, frame.height) * (tall ? Math.sqrt(frame.height / frame.width) : 1) * scale
   const h = side / Math.sqrt(aspect)
   const w = h * aspect
-  const fit = Math.min(1, (frame.safe.w * (tall ? 1 : LOGO_MAX.w)) / w, (frame.safe.h * LOGO_MAX.h - reserve) / h)
+  const max = tall ? LOGO_MAX_TALL : LOGO_MAX
+  const fit = Math.min(1, (frame.safe.w * max.w) / w, (frame.safe.h * max.h - reserve) / h)
   return { w: w * fit, h: h * fit }
 }

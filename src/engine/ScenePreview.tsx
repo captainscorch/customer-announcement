@@ -30,10 +30,22 @@ export interface ScenePreviewProps {
   capture?: CaptureMode
 }
 
+/** A preview is painted for at most this many device pixels per CSS pixel, and never wider than this. */
+const MAX_PIXEL_RATIO = 2
+const MAX_PIXEL_WIDTH = 4096
+
+/** How many pixels wide the preview's box is on this screen. */
+function pixelWidthOf(host: HTMLElement): number {
+  const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO)
+  return Math.min(MAX_PIXEL_WIDTH, Math.max(1, Math.round(host.clientWidth * ratio)))
+}
+
 /**
- * A live preview of one scene in one format. What it shows is the engine's
- * output canvas, the same pixels an export encodes; it fills its parent, which
- * should have the format's aspect ratio.
+ * A live preview of one scene in one format. It shows the engine's output
+ * canvas, painted by the same stage an export uses, at the size the preview
+ * has on screen: one picture pixel per device pixel, so it is sharp at "Fit"
+ * and at 100 % alike, where a canvas at export size would be scaled by the
+ * browser. It fills its parent, which should have the format's aspect ratio.
  */
 export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, capture }: ScenePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -51,17 +63,26 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
   useEffect(() => {
     let cancelled = false
     let mounted: Stage | null = null
-    void mountStage(hostRef.current!, { format, scene: live.current.scene, logo, settings, capture }).then((stage) => {
+    const host = hostRef.current!
+    void mountStage(host, { format, scene: live.current.scene, logo, settings, capture, pixelWidth: pixelWidthOf(host) }).then((stage) => {
       if (cancelled) {
         stage.dispose()
         return
       }
       mounted = stage
       stageRef.current = stage
+      stage.resize(pixelWidthOf(host))
       show()
     })
+    // The box changes with the window and the preview size, the pixel ratio with the screen the window is on.
+    const fit = () => stageRef.current?.resize(pixelWidthOf(host))
+    const observer = new ResizeObserver(fit)
+    observer.observe(host)
+    window.addEventListener('resize', fit)
     return () => {
       cancelled = true
+      observer.disconnect()
+      window.removeEventListener('resize', fit)
       mounted?.dispose()
       if (stageRef.current === mounted) stageRef.current = null
     }

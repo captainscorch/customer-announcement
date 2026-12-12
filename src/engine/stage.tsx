@@ -43,15 +43,26 @@ export interface StageOptions {
   settings: Settings
   /** Defaults to `element` where the browser supports it. */
   capture?: CaptureMode
+  /**
+   * Width of the picture in pixels. Defaults to the format's, which is what an
+   * export and a poster take. A preview passes what it covers on screen.
+   */
+  pixelWidth?: number
 }
 
 export interface Stage {
-  /** The frame, at export size. Also the element to show as a preview. */
+  /** The frame: at export size, unless the stage was given another width. Also the element to show as a preview. */
   readonly canvas: HTMLCanvasElement
   readonly editor: Editor
   readonly mode: CaptureMode
   /** Swap the scene or the settings. The logo, the format and the theme need a new stage. */
   update(next: { scene?: Scene; settings?: Settings }): void
+  /**
+   * Paint the picture at another width, in pixels. The stage is laid out as
+   * before and only painted larger or smaller, so every size is as sharp as
+   * an export. The canvas changes size with the next paint, never empty.
+   */
+  resize(pixelWidth: number): void
   /** Show loop position `t`. For playback: returns at once, the canvas follows with the next paint. */
   show(t: number): void
   /**
@@ -72,6 +83,8 @@ export interface StageParts {
   mark: HTMLCanvasElement
   layout: StageLayout
   background: string
+  /** The size the picture is to be painted at, in pixels. The painter gives the canvas that size. */
+  size(): { width: number; height: number }
 }
 
 export interface Painter {
@@ -99,10 +112,17 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   const layout = stageLayout(format)
   const background = canvasColor(theme)
 
+  // One layout, any number of pixels: the stage is laid out at `layout` and painted at `size`.
+  const sizeFor = (pixelWidth: number) => {
+    const width = Math.max(1, Math.round(pixelWidth))
+    return { width, height: Math.max(1, Math.round((width * format.height) / format.width)) }
+  }
+  let size = sizeFor(options.pixelWidth ?? format.width)
+
   const canvas = document.createElement('canvas')
   canvas.className = 'engine-canvas'
-  canvas.width = format.width
-  canvas.height = format.height
+  canvas.width = size.width
+  canvas.height = size.height
 
   const stage = document.createElement('div')
   stage.className = 'engine-stage'
@@ -130,7 +150,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   backstage.className = 'engine-backstage'
   let source: HTMLCanvasElement | null = null
   if (mode === 'element') {
-    // The canvas has the stage's layout size and a bitmap at export size.
+    // The canvas has the stage's layout size and a bitmap at the picture's size.
     source = document.createElement('canvas')
     source.width = canvas.width
     source.height = canvas.height
@@ -181,10 +201,12 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   setTool(editor, 'draw')
   await nextFrame()
   await nextFrame()
-  setFrame(editor, measureFrame(editor, layout.scale, layout.inset))
-  const hasMark = await placeMark(editor, mark, canvas.width / layout.width, layout.safe)
+  const markBox = await placeMark(editor, mark, size.width / layout.width, layout.safe)
+  const hasMark = !!markBox
+  const frame = measureFrame(editor, size.width / layout.width, layout.inset, markBox ? [markBox] : [])
+  setFrame(editor, frame)
 
-  const parts: StageParts = { editor, canvas, stage, cursor, mark, layout, background }
+  const parts: StageParts = { editor, canvas, stage, cursor, mark, layout, background, size: () => size }
   const painter: Painter = hybrid ? hybrid.createHybridPainter(parts) : createElementPainter(parts, source!)
 
   let disposed = false
@@ -225,6 +247,23 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
         settings = { ...next.settings, theme }
         if (viewer.get().name !== viewerPreferences(settings).name) viewer.set(viewerPreferences(settings))
       }
+    },
+    resize(pixelWidth) {
+      const next = sizeFor(pixelWidth)
+      if (disposed || (next.width === size.width && next.height === size.height)) return
+      size = next
+      const ratio = size.width / layout.width
+      // A scene that paints a bitmap of its own (the Canvas scene's tiles) reads the ratio from the frame.
+      setFrame(editor, { ...frame, pixelRatio: ratio })
+      if (source) {
+        source.width = size.width
+        source.height = size.height
+      }
+      // The badge is a bitmap too. Until it is drawn anew, the old one is painted scaled.
+      void placeMark(editor, mark, ratio, layout.safe).then(() => {
+        if (!disposed) paintSoon()
+      })
+      paintSoon()
     },
     show(t) {
       if (disposed) return
@@ -328,8 +367,13 @@ function createElementPainter({ canvas, stage }: StageParts, source: HTMLCanvasE
 
   host.onpaint = () => {
     ctx.reset()
-    // The bitmap is larger than the stage's layout box, which scales the whole UI up crisply.
+    // The bitmap has another size than the stage's layout box, and Chrome paints the stage for it: sharp at any size.
     ctx.drawElementImage(stage, 0, 0, host.width, host.height)
+    // A new size reaches the visible canvas together with its first picture.
+    if (canvas.width !== host.width || canvas.height !== host.height) {
+      canvas.width = host.width
+      canvas.height = host.height
+    }
     output.drawImage(host, 0, 0)
     const done = waiting
     waiting = []

@@ -11,6 +11,7 @@ import {
   logoImageShape,
   LOGO_SHAPE_ID,
   orderKey,
+  setCamera,
   setCollaborators,
   setNextStyles,
   setPointer,
@@ -120,6 +121,7 @@ export const together: Scene = {
     const people: Collaborator[] = []
 
     writeFrame(editor, () => {
+      setCamera(editor, { x: 0, y: 0 })
       // The whole logo as a real image shape; the parts are crops of the same asset.
       const image = logoImageShape(editor, logo, layout.logo, 1, orderKey(0))
       const build = buildOf(logo, layout, settings, merge)

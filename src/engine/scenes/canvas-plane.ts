@@ -12,9 +12,14 @@ import type { Pt } from '../trace'
  * where its layer sits. tldraw's camera stays at 100 % and never moves, so the
  * flat frames are exactly what tldraw would show on its own.
  *
- * The tiles under the shapes are the set, not content: white rounded surfaces
- * with a shadow, painted through the same matrix into a canvas that lies under
- * the editor. Everything on them is tldraw.
+ * The tiles under the shapes are the set, not content: white slabs with an
+ * edge and a long soft shadow, as on tldraw's website, painted through the
+ * same matrix into a canvas that lies under the editor. Everything on them is
+ * tldraw.
+ *
+ * tldraw's interface tilts with the plane: its layout layer takes the tilt
+ * without the travel, so the toolbar lies on the board while the camera is up
+ * and sits exactly where tldraw puts it while the picture is flat.
  *
  * Both capture paths show it: Chrome's HTML-in-canvas paints the transformed
  * layer as it is; the hybrid fallback draws tldraw's SVG export through the
@@ -90,8 +95,12 @@ export interface TileLook {
   radius: number
   /** Thickness of a tile in CSS pixels at full tilt. */
   depth: number
-  /** Null for no shadow. */
-  shadow: { color: string; blur: number; offset: number; contact: string } | null
+  /**
+   * Null for no shadow. `blur` and `offset` are those of the flat picture;
+   * `lift` is how many times longer the shadow falls at full tilt, when the
+   * slabs are seen from the side and float visibly above the ground.
+   */
+  shadow: { color: string; blur: number; offset: number; lift: number; contact: string } | null
 }
 
 interface Plane {
@@ -101,6 +110,8 @@ interface Plane {
   /** The stage in the editor's coordinates: tldraw's UI may leave room above and below it. */
   stage: Rect
   matrix: Affine | null
+  /** The tilt of tldraw's interface, or null while it is flat. */
+  ui: Affine | null
   /** What the tile canvas shows, so a resting camera costs no repaint. */
   painted: string
   release: () => void
@@ -131,6 +142,7 @@ function measureStage(container: HTMLElement) {
  * - the shapes layer takes the scene's matrix instead of tldraw's camera transform
  * - shapes outside tldraw's viewport stay displayed: a tilted view looks past its edges
  * - the canvas neither clips nor paints a background: the tiles lie under it
+ * - the interface takes the plane's tilt while there is one
  */
 const CSS = `
 .tl-container[data-canvas-plane] { overflow: visible !important; background: none !important; }
@@ -138,6 +150,7 @@ const CSS = `
 .tl-container[data-canvas-plane] .tl-background { background: none !important; }
 .tl-container[data-canvas-plane] .tl-shapes { transform: var(--canvas-plane) !important; transform-origin: 0 0 !important; }
 .tl-container[data-canvas-plane] .tl-shape { display: block !important; }
+.tl-container[data-canvas-plane] .tlui-layout { transform: var(--canvas-plane-ui, none) !important; transform-origin: 0 0 !important; }
 .canvas-plane-tiles { position: absolute; display: block; pointer-events: none; }
 `
 
@@ -157,10 +170,6 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
   style.textContent = CSS
   const tiles = document.createElement('canvas')
   tiles.className = 'canvas-plane-tiles'
-  // As sharp as the export: the tiles are painted at its pixel size.
-  const { pixelRatio } = getFrame(editor)
-  tiles.width = Math.round(rect.w * pixelRatio)
-  tiles.height = Math.round(rect.h * pixelRatio)
   if (stage === container) {
     tiles.style.cssText = `left:0;top:0;width:${rect.w}px;height:${rect.h}px;z-index:0`
     container.prepend(style, tiles)
@@ -179,6 +188,7 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
     tiles,
     stage: rect,
     matrix: null,
+    ui: null,
     painted: '',
     release() {
       stop()
@@ -186,6 +196,7 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
       tiles.remove()
       container.removeAttribute('data-canvas-plane')
       container.style.removeProperty('--canvas-plane')
+      container.style.removeProperty('--canvas-plane-ui')
       planes.delete(editor)
     },
   }
@@ -194,18 +205,34 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
 }
 
 const n = (v: number) => Math.round(v * 1e4) / 1e4
+const css = (m: Affine) => `matrix(${n(m.a)},${n(m.b)},${n(m.c)},${n(m.d)},${n(m.e)},${n(m.f)})`
 
 /**
  * Show the page through `matrix` and paint `tiles` (page rectangles) under it.
  *
  * @param tilt 0 – 1, how much of a tile's thickness and of the shadow's drop shows.
+ * @param ui The matrix for tldraw's interface, in the editor's coordinates. Null leaves it flat.
  */
-export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number) {
+export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number, ui: Affine | null = null) {
   const plane = ensurePlane(editor, anchor)
   plane.matrix = matrix
-  const css = `matrix(${n(matrix.a)},${n(matrix.b)},${n(matrix.c)},${n(matrix.d)},${n(matrix.e)},${n(matrix.f)})`
-  if (plane.container.style.getPropertyValue('--canvas-plane') !== css) plane.container.style.setProperty('--canvas-plane', css)
-  const painted = [css, tilt, tiles.length, tiles[0]?.x, tiles[0]?.y, tiles.find((tile) => tile.face)?.face, JSON.stringify(look)].join('|')
+  plane.ui = ui
+  const value = css(matrix)
+  if (plane.container.style.getPropertyValue('--canvas-plane') !== value) plane.container.style.setProperty('--canvas-plane', value)
+  const uiValue = ui ? css(ui) : 'none'
+  if (plane.container.style.getPropertyValue('--canvas-plane-ui') !== uiValue) plane.container.style.setProperty('--canvas-plane-ui', uiValue)
+
+  // As sharp as the picture: the tiles are painted at its pixel size, which a preview may change.
+  const { pixelRatio } = getFrame(editor)
+  const width = Math.round(plane.stage.w * pixelRatio)
+  const height = Math.round(plane.stage.h * pixelRatio)
+  if (plane.tiles.width !== width || plane.tiles.height !== height) {
+    plane.tiles.width = width
+    plane.tiles.height = height
+    plane.painted = ''
+  }
+
+  const painted = [value, tilt, tiles.length, tiles[0]?.x, tiles[0]?.y, tiles.find((tile) => tile.face)?.face, JSON.stringify(look)].join('|')
   if (plane.painted === painted) return
   plane.painted = painted
   paintTiles(plane, matrix, tiles, look, tilt)
@@ -216,7 +243,7 @@ export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tile
  * as a canvas over the whole stage, the matrix to draw tldraw's export of the
  * shapes through, and the part of the page that shows through it.
  */
-export function capturePlane(editor: Editor): { tiles: HTMLCanvasElement; stage: Rect; matrix: Affine; page: Rect } | null {
+export function capturePlane(editor: Editor): { tiles: HTMLCanvasElement; stage: Rect; matrix: Affine; ui: Affine | null; page: Rect } | null {
   const plane = planes.get(editor)
   if (!plane?.matrix) return null
   const m = plane.matrix
@@ -232,7 +259,7 @@ export function capturePlane(editor: Editor): { tiles: HTMLCanvasElement; stage:
   const minY = Math.floor(Math.min(...corners.map((p) => p.y)))
   const maxX = Math.ceil(Math.max(...corners.map((p) => p.x)))
   const maxY = Math.ceil(Math.max(...corners.map((p) => p.y)))
-  return { tiles: plane.tiles, stage: plane.stage, matrix: m, page: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } }
+  return { tiles: plane.tiles, stage: plane.stage, matrix: m, ui: plane.ui, page: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } }
 }
 
 function paintTiles(plane: Plane, m: Affine, tiles: Tile[], look: TileLook, tilt: number) {
@@ -277,9 +304,9 @@ function paintTiles(plane: Plane, m: Affine, tiles: Tile[], look: TileLook, tilt
       outline(tile, depth)
       ctx.fillStyle = tile.side ?? look.side
       ctx.shadowColor = shadow.color
-      ctx.shadowBlur = shadow.blur * (1 + tilt * 0.4) * k
+      ctx.shadowBlur = shadow.blur * (1 + tilt * (shadow.lift - 1) * 0.6) * k
       ctx.shadowOffsetX = 0
-      ctx.shadowOffsetY = shadow.offset * (1 + tilt * 1.2) * k
+      ctx.shadowOffsetY = shadow.offset * (1 + tilt * (shadow.lift - 1)) * k
       ctx.fill()
       ctx.shadowColor = shadow.contact
       ctx.shadowBlur = 3 * k

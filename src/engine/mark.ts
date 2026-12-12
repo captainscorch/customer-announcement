@@ -11,6 +11,12 @@ import { watermarkDesktopSvg } from '../../node_modules/@tldraw/editor/src/lib/w
 const MARK = { width: 96, height: 32, opacity: 0.38 }
 /** Clear space between the mark and whatever tldraw has in that corner. */
 const CLEARANCE = 8
+/**
+ * How far the mark stays inside the safe zone, the same to the right and
+ * below. The badge's outline runs to the very edge of its artwork, so on the
+ * safe zone's corner it would sit on the line a platform crops or covers at.
+ */
+const INSET = 12
 
 /** What may not be covered: the SDK's license notice above all, and tldraw's UI. */
 const OBSTACLES = [
@@ -19,6 +25,13 @@ const OBSTACLES = [
   '.tlui-main-toolbar__extras .tlui-toolbar',
   '.tlui-style-panel__wrapper',
 ].join(',')
+
+interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
 /** The mark as an element of the stage. Hidden until `placeMark` has found its spot. */
 export function createMark(): HTMLCanvasElement {
@@ -32,20 +45,22 @@ export function createMark(): HTMLCanvasElement {
 }
 
 /**
- * Draw the badge in the theme's text colour and put it in the bottom right
- * corner of the safe zone, above whatever tldraw has there. One rule for every
+ * Draw the badge in the theme's text colour and put it into the bottom right
+ * corner of the safe zone, `INSET` away from both of its edges and above
+ * whatever tldraw has there. One rule for every
  * format: a feed that rounds or crops the corners, or a reel that covers the
  * bottom strip, leaves the sender's mark in the picture. The SDK's license
  * notice is not the engine's to move and stays in the corner of the editor.
- * Resolves to false, and leaves the mark hidden, if the license shows tldraw's
- * own watermark: then the badge is in the picture already.
+ * Resolves to where the mark stands, in CSS pixels of the stage. Resolves to
+ * null, and leaves the mark hidden, if the license shows tldraw's own
+ * watermark: then the badge is in the picture already.
  *
  * @param scale Bitmap pixels per CSS pixel.
  * @param safe The safe zone's margins in CSS pixels.
  */
-export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: number, safe: Margins) {
+export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: number, safe: Margins): Promise<Box | null> {
   const container = editor.getContainer()
-  if (container.querySelector('[data-testid="tl-watermark-licensed"]')) return false
+  if (container.querySelector('[data-testid="tl-watermark-licensed"]')) return null
 
   const image = new Image()
   image.src = `data:image/svg+xml;utf8,${encodeURIComponent(watermarkDesktopSvg)}`
@@ -65,9 +80,9 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
     .filter((r) => r.width > 16 && r.height > 16)
     .map((r) => ({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top }))
 
-  const left = container.offsetWidth - safe.right - MARK.width
+  const left = container.offsetWidth - safe.right - INSET - MARK.width
   const right = left + MARK.width
-  let top = container.offsetHeight - safe.bottom - MARK.height
+  let top = container.offsetHeight - safe.bottom - INSET - MARK.height
   // Move up until nothing is in the way; every step clears one obstacle for good.
   for (let step = 0; step <= obstacles.length; step++) {
     const hit = obstacles.find(
@@ -78,5 +93,5 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   }
 
   el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`
-  return true
+  return { x: Math.round(left), y: Math.round(top), w: MARK.width, h: MARK.height }
 }

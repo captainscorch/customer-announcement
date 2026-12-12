@@ -164,6 +164,25 @@ export function setTool(editor: Editor, id: 'select' | 'draw' | 'eraser' | 'hand
   if (editor.getCurrentToolId() !== id) editor.setCurrentTool(id)
 }
 
+/**
+ * Where the camera stands: the page point in the editor's top left corner, at
+ * 100 %. Every scene sets it with every frame, so a stage that changes its
+ * scene never keeps the last one's view. The stage locks the camera against
+ * input; a scene moves it the way a user's pan would, through the camera record.
+ */
+export function setCamera(editor: Editor, origin: Pt) {
+  const x = -round1(origin.x)
+  const y = -round1(origin.y)
+  const camera = editor.getCamera()
+  if (camera.x === x && camera.y === y && camera.z === 1) return
+  editor.setCamera({ x, y, z: 1 }, { force: true, immediate: true })
+}
+
+/** The cursor a tool asks for, where a scene shows more than the tool's idle state: the hand that has grabbed the canvas. */
+export function setCursor(editor: Editor, type: 'cross' | 'grab' | 'grabbing') {
+  if (editor.getInstanceState().cursor.type !== type) editor.setCursor({ type, rotation: 0 })
+}
+
 /** What the style panel shows as active. */
 export function setNextStyles(editor: Editor, style: StrokeStyle) {
   if (editor.getStyleForNextShape(DefaultColorStyle) !== style.color) editor.setStyleForNextShapes(DefaultColorStyle, style.color)
@@ -187,7 +206,7 @@ export function setPointer(editor: Editor, point: Pt) {
 }
 
 /**
- * The scribbles on screen, for example the eraser's grey trail. tldraw's
+ * The scribbles on screen, for example an eraser's grey trail. tldraw's
  * scribble manager republishes its own sessions on every tick, so the scribbles
  * are handed to it as a session that it keeps as it is (nothing self-consumes,
  * nothing fades on the wall clock) instead of being written past it.
@@ -204,24 +223,6 @@ export function setScribbles(editor: Editor, scribbles: TLScribble[]) {
     item.scribble.state = scribble.state
   }
   editor.updateInstanceState({ scribbles })
-}
-
-/**
- * The trail tldraw's eraser leaves behind the pointer. Always `active`: a
- * `stopping` scribble would be shortened by the manager in real time.
- */
-export function eraserScribble(id: string, points: Pt[]): TLScribble {
-  return {
-    id,
-    points: points.map((p) => ({ x: round1(p.x), y: round1(p.y), z: 0.5 })),
-    size: 12,
-    color: 'muted-1',
-    opacity: 0.8,
-    state: 'active',
-    delay: 0,
-    shrink: 0.1,
-    taper: true,
-  }
 }
 
 /** What one collaborator is doing in a frame, in the terms of tldraw's presence record. */
@@ -283,6 +284,7 @@ export function setCollaborators(editor: Editor, collaborators: Collaborator[]) 
 /** An empty canvas with the select tool: the state before a logo is loaded. */
 export function clearScene(editor: Editor) {
   writeFrame(editor, () => {
+    setCamera(editor, { x: 0, y: 0 })
     setShapes(editor, [])
     setScribbles(editor, [])
     editor.setErasingShapes([])

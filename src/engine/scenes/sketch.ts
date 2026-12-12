@@ -3,15 +3,15 @@ import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { fitLogo } from '../fit'
 import { getFrame, logoSize, type Frame } from '../frame'
-import { easeInOut, lerpPt, partialLoop, pointOnLoop, pointOnPath, span } from '../motion'
+import { easeInOut, lerpPt, partialLoop, pointOnLoop, span } from '../motion'
 import {
   captionShape,
   drawProps,
-  eraserScribble,
   logoImageShape,
-  LOGO_SHAPE_ID,
   orderKey,
+  setCamera,
   setCollaborators,
+  setCursor,
   setNextStyles,
   setPointer,
   setScribbles,
@@ -26,47 +26,51 @@ import type { Scene } from '../types'
 /**
  * Sketch: on an empty tldraw canvas the draw tool traces the logo contour by
  * contour in the logo's own colours, closed shapes take tldraw's pattern fill,
- * the sketch resolves into the real logo (an image shape), holds, and the
- * eraser clears the canvas for the next round.
+ * the sketch resolves into the real logo (an image shape) and holds. Then the
+ * hand tool takes the canvas and flicks it on to an empty stretch, where the
+ * next round begins.
+ *
+ * The logo is never destroyed: it stays where it was drawn and leaves the
+ * picture with the canvas. The loop closes on the empty canvas, which looks
+ * the same before and after the pan.
  *
  * Everything on screen is tldraw: draw shapes, an image shape, the tool and
- * style state, the eraser's scribble and its "erasing" dimming. The scene only
+ * style state, the hand's cursor and the camera it moves. The scene only
  * decides what the store holds at loop position t.
  */
 
-/** Beats as loop positions. The logo stands finished and still from `holdFrom` to `eraseFrom`. */
+/** Beats as loop positions. The logo stands finished and still from `holdFrom` to `grabFrom`. */
 interface Beats {
   drawFrom: number
   drawTo: number
   holdFrom: number
-  /** The toolbar switches to the eraser and the pointer leaves its resting place. */
-  eraserFrom: number
-  /** Pointer down on the logo: it dims, as shapes do under tldraw's eraser. */
-  eraseFrom: number
-  /** Pointer up: the logo is deleted. */
-  eraseTo: number
+  /** The toolbar switches to the hand and the pointer leaves its resting place. */
+  handFrom: number
+  /** Pointer down: the hand closes and the canvas starts to move with it. */
+  grabFrom: number
+  /** Pointer up at full speed. The canvas glides on by itself, as tldraw's does after a flick. */
+  releaseAt: number
+  /** The canvas has come to rest on an empty stretch. */
+  panTo: number
   /** Back on the draw tool, ready for the next round. */
   drawToolFrom: number
 }
 
-const ERASE: Pick<Beats, 'eraserFrom' | 'eraseFrom' | 'eraseTo' | 'drawToolFrom'> = {
-  eraserFrom: 0.9,
-  eraseFrom: 0.94,
-  eraseTo: 0.978,
+const PAN: Pick<Beats, 'handFrom' | 'grabFrom' | 'releaseAt' | 'panTo' | 'drawToolFrom'> = {
+  handFrom: 0.9,
+  grabFrom: 0.915,
+  // Half way through an eased move is where it is fastest.
+  releaseAt: 0.95,
+  panTo: 0.985,
   drawToolFrom: 0.992,
 }
 
-/** A slower hand leaves less time to look at the result; the hold never drops below 60 % of the loop. */
+/** A slower hand leaves less time to look at the result. */
 const BEATS: Record<Settings['speed'], Beats> = {
-  calm: { drawFrom: 0.03, drawTo: 0.29, holdFrom: 0.34, ...ERASE },
-  normal: { drawFrom: 0.03, drawTo: 0.25, holdFrom: 0.3, ...ERASE },
-  lively: { drawFrom: 0.03, drawTo: 0.2, holdFrom: 0.245, ...ERASE },
+  calm: { drawFrom: 0.03, drawTo: 0.29, holdFrom: 0.34, ...PAN },
+  normal: { drawFrom: 0.03, drawTo: 0.25, holdFrom: 0.3, ...PAN },
+  lively: { drawFrom: 0.03, drawTo: 0.2, holdFrom: 0.245, ...PAN },
 }
-
-/** One tick of tldraw's scribble manager, as a share of the 8 second loop. */
-const TICK = 1 / (8 * 60)
-/** The eraser's trail keeps this many ticks of pointer positions. */
-const TRAIL = 8
 
 const CAPTION_ID = createShapeId('caption')
 
@@ -118,8 +122,8 @@ export const sketch: Scene = {
       })
     }
 
-    // ── The real logo, from the resolve until the eraser lets go ──
-    const logoOpacity = t < beats.eraseTo ? easeInOut(span(resolve, 0, 0.7)) : 0
+    // ── The real logo, from the resolve until the pan has carried it out of the picture ──
+    const logoOpacity = t < beats.panTo ? easeInOut(span(resolve, 0, 0.7)) : 0
     if (logoOpacity >= 0.01) {
       shapes.push(logoImageShape(editor, logo, layout.logo, logoOpacity, orderKey(count * 4)))
       if (layout.caption) {
@@ -129,46 +133,41 @@ export const sketch: Scene = {
       }
     }
 
-    // ── Pointer: rest → strokes → rest → eraser → rest ──
-    const eraserAt = (time: number) => pointOnPath(layout.erasePath, easeInOut(span(time, beats.eraseFrom, beats.eraseTo)))
+    // ── The pan: the canvas moves one stretch to the left; at the loop's seam the empty canvas is back at the start ──
+    const travel = t < beats.grabFrom ? 0 : layout.pan * easeInOut(span(t, beats.grabFrom, beats.panTo))
+    const grabbing = t >= beats.grabFrom && t < beats.releaseAt
+    // While it holds the canvas, the hand moves exactly as far as the canvas does.
+    const released = layout.pan * easeInOut(span(beats.releaseAt, beats.grabFrom, beats.panTo))
+    const handAt = (moved: number) => ({ x: layout.grab.x - moved, y: layout.grab.y })
+
+    // ── Pointer, on screen: rest → strokes → rest → grab → flick → rest ──
     let pointer = layout.rest
     if (pen) pointer = pen
-    else if (t >= beats.drawTo && t < beats.eraserFrom) {
+    else if (t >= beats.drawTo && t < beats.handFrom) {
       const last = strokes[count - 1]
       pointer = lerpPt(toPage(last.contour.points[0]), layout.rest, easeInOut(span(t, beats.drawTo, beats.drawTo + 0.05)))
-    } else if (t >= beats.eraserFrom && t < beats.eraseFrom) {
-      pointer = lerpPt(layout.rest, layout.erasePath[0], easeInOut(span(t, beats.eraserFrom, beats.eraseFrom)))
-    } else if (t >= beats.eraseFrom && t < beats.eraseTo) {
-      pointer = eraserAt(t)
-    } else if (t >= beats.eraseTo) {
-      pointer = lerpPt(layout.erasePath[layout.erasePath.length - 1], layout.rest, easeInOut(span(t, beats.eraseTo, 0.998)))
+    } else if (t >= beats.handFrom && t < beats.grabFrom) {
+      pointer = lerpPt(layout.rest, layout.grab, easeInOut(span(t, beats.handFrom, beats.grabFrom)))
+    } else if (grabbing) {
+      pointer = handAt(travel)
+    } else if (t >= beats.releaseAt) {
+      pointer = lerpPt(handAt(released), layout.rest, easeInOut(span(t, beats.releaseAt, beats.panTo)))
     }
 
-    // ── Eraser: tldraw's own trail, sampled the way its scribble manager ticks ──
-    const erasing = t >= beats.eraseFrom && t < beats.eraseTo
-    const trail: Pt[] = []
-    if (erasing) {
-      for (let j = TRAIL; j >= 0; j--) {
-        const time = t - j * TICK
-        if (time >= beats.eraseFrom) trail.push(eraserAt(time))
-      }
-    } else if (t >= beats.eraseTo) {
-      // After pointer up the trail loses one point per tick.
-      const gone = Math.floor((t - beats.eraseTo) / TICK) + 1
-      for (let j = TRAIL - gone; j >= 0; j--) trail.push(eraserAt(beats.eraseTo - j * TICK))
-    }
-
-    const usesEraser = t >= beats.eraserFrom && t < beats.drawToolFrom
+    const usesHand = t >= beats.handFrom && t < beats.drawToolFrom
     // The style panel follows the stroke in progress; after the round it is back on the first one.
     const styleOf = t >= beats.drawToolFrom ? strokes[0] : active
 
     writeFrame(editor, () => {
+      setCamera(editor, { x: travel, y: 0 })
       setShapes(editor, shapes)
-      editor.setErasingShapes(erasing ? shapes.filter((s) => s.id === LOGO_SHAPE_ID || s.id === CAPTION_ID).map((s) => s.id) : [])
-      setTool(editor, usesEraser ? 'eraser' : 'draw')
-      if (!usesEraser) setNextStyles(editor, styleOf.style)
-      setScribbles(editor, trail.length > 1 ? [eraserScribble('eraser', trail)] : [])
-      setPointer(editor, pointer)
+      editor.setErasingShapes([])
+      setTool(editor, usesHand ? 'hand' : 'draw')
+      setCursor(editor, grabbing ? 'grabbing' : usesHand ? 'grab' : 'cross')
+      if (!usesHand) setNextStyles(editor, styleOf.style)
+      setScribbles(editor, [])
+      // The pointer record is in page coordinates, which the camera has moved under the screen.
+      setPointer(editor, { x: pointer.x + travel, y: pointer.y })
     })
     // Sketch is one person's canvas.
     setCollaborators(editor, [])
@@ -180,8 +179,10 @@ interface Composition {
   caption: { x: number; y: number; w: number; size: 's' | 'm' } | null
   /** Where the pointer waits while nothing is drawn. */
   rest: Pt
-  /** The eraser's zigzag over the logo. */
-  erasePath: Pt[]
+  /** Where the hand takes hold of the canvas. */
+  grab: Pt
+  /** How far the canvas moves to the left: until logo and caption have left the picture. */
+  pan: number
 }
 
 /** Where things sit in a frame. Sized by area, fitted into what tldraw's UI leaves free, never cropped. */
@@ -204,22 +205,17 @@ function composition(frame: Frame, logo: PreparedLogo, settings: Settings): Comp
     y: Math.min(bottom + 36, safe.y + safe.h - 8),
   }
 
-  // A short rub across the middle: one touch is enough for tldraw's eraser to take a shape.
-  const cx = frame.width / 2
-  const cy = y + h / 2
-  const reach = Math.min(w * 0.36, 110)
-  const rise = Math.min(h * 0.34, 40)
-  const erasePath = [
-    { x: cx - reach, y: cy - rise },
-    { x: cx + reach * 0.9, y: cy - rise * 0.35 },
-    { x: cx - reach * 0.8, y: cy + rise * 0.35 },
-    { x: cx + reach, y: cy + rise },
-  ]
+  // Whole pixels, so the canvas rests as crisp after the pan as before it.
+  const content = text ? Math.max(w, captionWidth) : w
+  const pan = Math.round(frame.width / 2 + content / 2 + 48)
+  // The hand takes hold beside its resting place and lets go half a pan further left, still in the picture.
+  const grab = { x: Math.min(rest.x + 36, safe.x + safe.w - 8), y: rest.y - 18 }
 
   return {
     logo: { x, y, w, h },
-    caption: text ? { x: Math.round(cx - captionWidth / 2), y: Math.round(y + h + gap), w: captionWidth, size: captionSize } : null,
+    caption: text ? { x: Math.round(frame.width / 2 - captionWidth / 2), y: Math.round(y + h + gap), w: captionWidth, size: captionSize } : null,
     rest,
-    erasePath,
+    grab,
+    pan,
   }
 }
