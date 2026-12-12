@@ -224,21 +224,29 @@ export function eraserScribble(id: string, points: Pt[]): TLScribble {
   }
 }
 
+/** What one collaborator is doing in a frame, in the terms of tldraw's presence record. */
 export interface Collaborator {
   id: string
   name: string
   /** Any hex colour; tldraw's own user colours look most at home. */
   color: string
-  cursor: Pt
+  /** Null hides the arrow and the name tag; selection, brush and the people menu stay. */
+  cursor: Pt | null
   chatMessage?: string
   selectedShapeIds?: TLShapeId[]
+  /** The selection box the collaborator is dragging. */
+  brush?: { x: number; y: number; w: number; h: number } | null
   scribbles?: TLScribble[]
 }
 
+/** The name tldraw gives a user who has not picked one. Its cursor carries no name tag. */
+export const UNNAMED = 'New User'
+
 /**
- * The other people on the canvas. They arrive the way a sync client delivers
- * them, as presence records, and tldraw renders cursor, name tag, chat bubble,
- * selection and the people menu itself.
+ * Make the store hold exactly these collaborators. They arrive the way a sync
+ * client delivers them, as presence records, and tldraw renders arrow, name
+ * tag, chat bubble, selection outline, brush, the hint at the edge and the
+ * people menu itself. The one writer of presence for every scene.
  */
 export function setCollaborators(editor: Editor, collaborators: Collaborator[]) {
   const { w, h } = editor.getViewportScreenBounds()
@@ -249,12 +257,12 @@ export function setCollaborators(editor: Editor, collaborators: Collaborator[]) 
       userName: person.name,
       color: person.color,
       currentPageId: editor.getCurrentPageId(),
-      cursor: { x: round1(person.cursor.x), y: round1(person.cursor.y), type: 'default', rotation: 0 },
+      cursor: person.cursor ? { x: round1(person.cursor.x), y: round1(person.cursor.y), type: 'default', rotation: 0 } : null,
       // 0 reads as "active right now", so visibility never depends on the wall clock.
       lastActivityTimestamp: 0,
       selectedShapeIds: person.selectedShapeIds ?? [],
       chatMessage: person.chatMessage ?? '',
-      brush: null,
+      brush: person.brush ? { x: round1(person.brush.x), y: round1(person.brush.y), w: round1(person.brush.w), h: round1(person.brush.h) } : null,
       scribbles: person.scribbles ?? [],
       camera: { x: 0, y: 0, z: 1 },
       screenBounds: { x: 0, y: 0, w, h },
@@ -263,11 +271,12 @@ export function setCollaborators(editor: Editor, collaborators: Collaborator[]) 
     }),
   )
   const wanted = new Set<string>(records.map((record) => record.id))
-  const stale = editor.store.query.ids('instance_presence').get()
+  const stale = [...editor.store.query.ids('instance_presence').get()].filter((id) => !wanted.has(id))
+  const changed = records.filter((record) => JSON.stringify(editor.store.get(record.id)) !== JSON.stringify(record))
+  if (!stale.length && !changed.length) return
   editor.store.mergeRemoteChanges(() => {
-    const gone = [...stale].filter((id) => !wanted.has(id))
-    if (gone.length) editor.store.remove(gone)
-    if (records.length) editor.store.put(records)
+    if (stale.length) editor.store.remove(stale)
+    if (changed.length) editor.store.put(changed)
   })
 }
 

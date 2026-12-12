@@ -1,10 +1,9 @@
-import { createShapeId, type Editor, type TLDefaultFillStyle, type TLShapePartial } from 'tldraw'
+import { createShapeId, type Editor, type TLShapePartial } from 'tldraw'
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
-import { fitLogo, type FittedContour, type FittedLogo } from '../fit'
+import { fitLogo } from '../fit'
 import { getFrame, logoSize, type Frame } from '../frame'
-import { clamp01, easeInOut, lerpPt, partialLoop, pointOnLoop, pointOnPath, span } from '../motion'
-import { strokeColor } from '../palette'
+import { easeInOut, lerpPt, partialLoop, pointOnLoop, pointOnPath, span } from '../motion'
 import {
   captionShape,
   drawProps,
@@ -19,8 +18,8 @@ import {
   setShapes,
   setTool,
   writeFrame,
-  type StrokeStyle,
 } from '../store'
+import { planStrokes, STROKE_WIDTH } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
 
@@ -64,9 +63,6 @@ const BEATS: Record<Settings['speed'], Beats> = {
   lively: { drawFrom: 0.03, drawTo: 0.2, holdFrom: 0.245, ...ERASE },
 }
 
-/** tldraw's stroke widths in CSS pixels (theme stroke width 2 × size factor). */
-const STROKE_WIDTH: Record<Settings['strokeSize'], number> = { s: 2, m: 3.5, l: 5, xl: 10 }
-
 /** One tick of tldraw's scribble manager, as a share of the 8 second loop. */
 const TICK = 1 / (8 * 60)
 /** The eraser's trail keeps this many ticks of pointer positions. */
@@ -84,7 +80,8 @@ export const sketch: Scene = {
     const beats = BEATS[settings.speed]
     const layout = composition(getFrame(editor), logo, settings)
     const fitted = fitLogo(logo, layout.logo.w, STROKE_WIDTH[settings.strokeSize] + 1)
-    const strokes = plan(fitted, settings, beats)
+    // The pen comes from its resting place inside the first stroke's own time.
+    const strokes = planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.drawTo, approach: 'slot' })
     const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
 
     const shapes: TLShapePartial[] = []
@@ -225,89 +222,4 @@ function composition(frame: Frame, logo: PreparedLogo, settings: Settings): Comp
     rest,
     erasePath,
   }
-}
-
-interface Stroke {
-  index: number
-  contour: FittedContour
-  style: StrokeStyle
-  /** Where the pen comes from: the start of the stroke before, or null for the resting place. */
-  from: Pt | null
-  travelFrom: number
-  drawFrom: number
-  drawTo: number
-  /** How much of the contour is drawn at loop position t, 0 – 1. */
-  progress(t: number): number
-}
-
-const plans = new WeakMap<FittedLogo, Map<string, Stroke[]>>()
-
-/** Give every contour a style and a time slot. Cached: it only depends on the fitted logo and a few settings. */
-function plan(fitted: FittedLogo, settings: Settings, beats: Beats): Stroke[] {
-  const key = [settings.speed, settings.strokeSize, settings.fill, settings.dash, settings.colorSource, settings.paletteColor].join()
-  let cached = plans.get(fitted)
-  if (!cached) plans.set(fitted, (cached = new Map()))
-  const hit = cached.get(key)
-  if (hit) return hit
-
-  const { contours } = fitted
-  const fills = contourFills(contours, settings)
-  // Time follows the number of points (curves take longer), with a floor so a dot is not a single frame.
-  const weights = contours.map((contour) => Math.max(contour.points.length, 48))
-  const total = weights.reduce((sum, weight) => sum + weight, 0)
-  const window = beats.drawTo - beats.drawFrom
-
-  let cursor = beats.drawFrom
-  const strokes = contours.map((contour, index): Stroke => {
-    const duration = (weights[index] / total) * window
-    const travelFrom = cursor
-    const drawFrom = cursor + duration * 0.2
-    const drawTo = cursor + duration
-    cursor = drawTo
-    return {
-      index,
-      contour,
-      style: { color: strokeColor(settings, contour.color), fill: fills[index], dash: settings.dash, size: settings.strokeSize },
-      from: index ? contours[index - 1].points[0] : null,
-      travelFrom,
-      drawFrom,
-      drawTo,
-      // Mostly even, with a soft start and stop.
-      progress: (t) => {
-        const p = clamp01((t - drawFrom) / (drawTo - drawFrom))
-        return p * 0.6 + easeInOut(p) * 0.4
-      },
-    }
-  })
-
-  cached.set(key, strokes)
-  return strokes
-}
-
-/**
- * The fill for every contour. Ink (outlines, islands) takes the chosen fill;
- * a pattern needs room, so thin letterforms stay outlines. A counter inside a
- * filled shape takes tldraw's `semi` fill, which paints the canvas colour and
- * so cuts the hole back out, the way one would do it by hand.
- */
-function contourFills(contours: FittedContour[], settings: Settings): TLDefaultFillStyle[] {
-  const strokeWidth = STROKE_WIDTH[settings.strokeSize]
-  const fills: TLDefaultFillStyle[] = contours.map(() => 'none')
-  contours.forEach((contour, i) => {
-    if (contour.depth % 2 === 1) return
-    if (settings.fill !== 'pattern') {
-      fills[i] = settings.fill
-      return
-    }
-    const holes = contours.filter((other) => other.parent === i)
-    const ink = contour.area - holes.reduce((sum, hole) => sum + hole.area, 0)
-    const edge = contour.length + holes.reduce((sum, hole) => sum + hole.length, 0)
-    // Mean thickness of the ink; the stroke itself covers half its width on each edge.
-    const thickness = (2 * ink) / edge
-    fills[i] = thickness - strokeWidth >= 6 ? 'pattern' : 'none'
-  })
-  contours.forEach((contour, i) => {
-    if (contour.depth % 2 === 1 && contour.parent >= 0 && fills[contour.parent] !== 'none') fills[i] = 'semi'
-  })
-  return fills
 }

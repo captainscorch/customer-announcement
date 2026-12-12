@@ -4,6 +4,8 @@ import type { Editor } from 'tldraw'
 export interface Frame {
   width: number
   height: number
+  /** Export pixels per CSS pixel, for a scene that paints a bitmap of its own. */
+  pixelRatio: number
   /** The part of the canvas that tldraw's own UI (menus, toolbar, style panel) leaves free. */
   safe: { x: number; y: number; w: number; h: number }
 }
@@ -19,14 +21,16 @@ export function getFrame(editor: Editor): Frame {
   const known = frames.get(editor)
   if (known) return known
   const { w, h } = editor.getViewportScreenBounds()
-  return { width: w, height: h, safe: { x: 0, y: 0, w, h } }
+  return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h } }
 }
 
 /**
  * Measure where tldraw put its UI. Call while the draw tool is active, so the
  * style panel is on screen if this layout has one.
+ *
+ * @param pixelRatio Export pixels per CSS pixel of the stage.
  */
-export function measureFrame(editor: Editor): Frame {
+export function measureFrame(editor: Editor, pixelRatio: number): Frame {
   const container = editor.getContainer()
   const box = container.getBoundingClientRect()
   const width = container.offsetWidth
@@ -56,7 +60,7 @@ export function measureFrame(editor: Editor): Frame {
 
   // Keep the logo centred in the picture: what the panel takes on the right is left free on the left too.
   const side = width - right
-  return { width, height, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
+  return { width, height, pixelRatio, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
 }
 
 /** At scale 1 the logo covers the area of a square with this share of the frame's short side. */

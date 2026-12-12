@@ -8,7 +8,7 @@ import 'tldraw/tldraw.css'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import type { Format } from '../lib/types'
-import { VIDEO_OPTIONS, videoChrome, videoOverlays } from './chrome'
+import { setPeopleMenu, VIDEO_OPTIONS, videoChrome, videoOverlays } from './chrome'
 import { syncLocalCursor } from './cursor'
 import './engine.css'
 import { measureFrame, setFrame } from './frame'
@@ -179,7 +179,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   setTool(editor, 'draw')
   await nextFrame()
   await nextFrame()
-  setFrame(editor, measureFrame(editor))
+  setFrame(editor, measureFrame(editor, layout.scale))
   const editorOffset = { x: 0, y: layout.inset.top }
   const hasMark = await placeMark(editor, mark, editorOffset, canvas.width / layout.width)
 
@@ -191,6 +191,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   let repaint = false
 
   const apply = (t: number) => {
+    setPeopleMenu(editor, !!logo && !!scene.peopleMenu)
     if (logo) scene.apply(editor, t, logo, settings)
     else clearScene(editor)
     syncLocalCursor(editor, cursor, editorOffset, settings.showCursors)
@@ -267,7 +268,8 @@ function StageEditor({
 }) {
   // Preferences live in memory, so the stage neither reads nor writes the visitor's tldraw settings.
   const user = useTldrawCurrentUser({
-    userPreferences: { id: 'local', name: 'You', locale: 'en', animationSpeed: 0, colorScheme: settings.theme },
+    // A fixed colour: tldraw would roll one per page load, and it shows in the people menu.
+    userPreferences: { id: 'local', name: 'You', color: '#FF802B', locale: 'en', animationSpeed: 0, colorScheme: settings.theme },
     setUserPreferences: () => {},
   })
   return (

@@ -1,4 +1,6 @@
 import { domToCanvas } from 'modern-screenshot'
+import { Box } from 'tldraw'
+import { capturePlane } from './scenes/canvas-plane'
 import type { Painter, StageParts } from './stage'
 
 /**
@@ -58,15 +60,23 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
     fctx.fillRect(0, 0, frame.width, frame.height)
     fctx.setTransform(scale, 0, 0, scale, 0, 0)
 
+    // The Canvas scene shows the page through a matrix, over tiles of its own.
+    const plane = capturePlane(editor)
+    if (plane) fctx.drawImage(plane.tiles, editorBox.x + plane.stage.x, editorBox.y + plane.stage.y, plane.stage.w, plane.stage.h)
+
     const ids = [...editor.getCurrentPageShapeIds()]
     if (ids.length) {
-      const result = await editor.getSvgString(ids, {
-        bounds: editor.getViewportPageBounds(),
-        padding: 0,
-        scale: 1,
-        background: false,
-      })
-      if (result) fctx.drawImage(await decodeSvg(result.svg), editorBox.x, editorBox.y, editorBox.w, editorBox.h)
+      const page = plane ? new Box(plane.page.x, plane.page.y, plane.page.w, plane.page.h) : editor.getViewportPageBounds()
+      const result = await editor.getSvgString(ids, { bounds: page, padding: 0, scale: 1, background: false })
+      if (result && plane) {
+        const m = plane.matrix
+        fctx.save()
+        fctx.transform(m.a, m.b, m.c, m.d, m.e + editorBox.x, m.f + editorBox.y)
+        fctx.drawImage(await decodeSvg(result.svg), page.x, page.y, page.w, page.h)
+        fctx.restore()
+      } else if (result) {
+        fctx.drawImage(await decodeSvg(result.svg), editorBox.x, editorBox.y, editorBox.w, editorBox.h)
+      }
     }
 
     const overlays = container.querySelector<HTMLCanvasElement>('canvas.tl-canvas-overlays')
@@ -116,13 +126,10 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
 }
 
 async function decodeSvg(svg: string): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    return img
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  // A data URL, not a blob: tldraw exports text as HTML inside the SVG, and
+  // Chrome taints a canvas that such an SVG is drawn on from a blob URL.
+  const img = new Image()
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  await img.decode()
+  return img
 }

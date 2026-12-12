@@ -1,0 +1,447 @@
+import { createShapeId, type Editor, type TLDefaultColorStyle, type TLShapePartial } from 'tldraw'
+import { contrastRatio, hexToRgb, luminance, mix, saturation } from '../../lib/color'
+import type { PreparedLogo } from '../../lib/logo'
+import type { Settings } from '../../lib/settings'
+import { fitLogo } from '../fit'
+import { getFrame, logoSize } from '../frame'
+import { easeInOut, lerpPt, partialLoop, pointOnLoop, span } from '../motion'
+import { logoColorKey, strokeColor } from '../palette'
+import {
+  captionShape,
+  drawProps,
+  logoImageShape,
+  orderKey,
+  setCollaborators,
+  setPointer,
+  setScribbles,
+  setShapes,
+  setTool,
+  writeFrame,
+  type Collaborator,
+} from '../store'
+import { planStrokes, STROKE_WIDTH } from '../strokes'
+import type { Pt } from '../trace'
+import type { Scene } from '../types'
+import { project, setPlane, stageRect, viewMatrix, type Rect, type Tile, type TileLook } from './canvas-plane'
+import { tileShapes } from './canvas-tiles'
+
+/**
+ * Canvas: tldraw's website look. White canvas tiles float over a grey ground.
+ * The loop rests flat on one tile with the finished logo, large and still.
+ * Then the camera tilts into the isometric view and glides exactly one tile
+ * on, while the customer's cursor draws the logo onto the blank tile ahead in
+ * its own colours; the sketch resolves into the real logo as the camera
+ * settles flat on it.
+ *
+ * The tile it lands on is the one it started from, one period later: nothing
+ * is erased, and `t → 1` shows what `t = 0` shows.
+ *
+ * Everything on the tiles is tldraw: draw shapes, image shapes, notes, geo
+ * shapes, arrows, text, and collaborators that arrive as presence records.
+ * The tilt is one matrix on tldraw's shapes layer, see `canvas-plane.ts`.
+ *
+ * How the world stays varied and still loops: one loop moves the camera one
+ * tile to the right, so what the flat view shows of the neighbours (the outer
+ * strip of each) must be the same on every tile. That strip stays clear, and
+ * all content sits further in, where only the tilted view reaches. Behind the
+ * camera the tiles are dressed anew while it rests; the alternative, a world
+ * that repeats tile by tile, shows the same doodle three times in one frame.
+ */
+
+/** The customer's name is not part of `Settings` yet; the scene reads it if it is there. */
+type CanvasSettings = Settings & { customerName?: string }
+
+/** The camera moves between `from` and `to`; for the rest of the loop it rests flat on the finished logo. */
+interface Beats {
+  from: number
+  to: number
+}
+
+/** A slower hand takes longer; the rest never drops below 60 % of the loop. */
+const BEATS: Record<Settings['speed'], Beats> = {
+  calm: { from: 0.015, to: 0.405 },
+  normal: { from: 0.015, to: 0.365 },
+  lively: { from: 0.015, to: 0.315 },
+}
+
+/** Beats inside the move, as a share of it. */
+const MOVE = {
+  /** The plane is fully tilted between these two. */
+  tilted: [0.42, 0.56],
+  travel: [0.03, 0.9],
+  draw: [0.17, 0.7],
+  /** The sketch becomes the real logo. */
+  resolve: [0.7, 0.87],
+}
+
+/** tldraw's own user colours, as on its website: red, teal, violet. */
+const TEAM_COLORS = ['#F2555A', '#11B3A3', '#9D5BD2']
+
+/** The logo on the tile the loop starts on. Only this scene creates it: the plane comes down with it. */
+const HERE_ID = createShapeId('canvas-logo')
+const NEXT_ID = createShapeId('canvas-logo-next')
+const HERE_CAPTION_ID = createShapeId('canvas-caption')
+const NEXT_CAPTION_ID = createShapeId('canvas-caption-next')
+
+/** Layers: tile content, then the sketch, then the logos. */
+const STROKE_LAYER = 1000
+const LOGO_LAYER = 20000
+
+export const canvas: Scene = {
+  id: 'canvas',
+  name: 'Canvas',
+  posterT: 0.9,
+
+  apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: CanvasSettings) {
+    const t = ((tRaw % 1) + 1) % 1
+    const beats = BEATS[settings.speed]
+    const layout = composition(editor, logo, settings)
+    const look = tileLook(editor, settings, layout.radius)
+    // A logo that does not read on the tiles (black on dark, white on light) gets its row in the other tone.
+    const contrast = reads(logo, look.face) ? null : contrastTone(settings)
+    const fitted = fitLogo(logo, layout.logo.w, STROKE_WIDTH[settings.strokeSize] + 1)
+    // Times as shares of the camera's move. The way to the first stroke is the way to the next tile: the cursor leaves as the camera does.
+    const strokes = planStrokes(fitted, contrast ? { ...settings, fill: 'none' } : settings, { from: MOVE.draw[0], to: MOVE.draw[1], approach: 0 })
+    const count = strokes.length
+
+    /** Progress of the move; below 0 and above 1 the camera rests. */
+    const p = (t - beats.from) / (beats.to - beats.from)
+    const moving = p > 0 && p < 1
+    const tilt = moving ? Math.min(easeInOut(span(p, 0, MOVE.tilted[0])), 1 - easeInOut(span(p, MOVE.tilted[1], 1))) : 0
+    const travel = p <= 0 ? 0 : easeSine(span(p, MOVE.travel[0], MOVE.travel[1]))
+    const matrix = viewMatrix({
+      focus: { x: layout.home.x + travel * layout.period.x, y: layout.home.y },
+      anchor: layout.anchor,
+      tilt,
+      zoom: layout.tiltedZoom,
+    })
+
+    const here = layout.logo
+    const next = { ...here, x: here.x + layout.period.x }
+    const onNext = (point: Pt) => ({ x: next.x + point.x, y: next.y + point.y })
+    const shapes: TLShapePartial[] = [...tileContent(editor, layout, logo, settings)]
+
+    // ── The sketch on the next tile: one real draw shape per contour, grown by progress ──
+    const resolve = span(p, MOVE.resolve[0], MOVE.resolve[1])
+    const sketchOpacity = 1 - easeInOut(span(resolve, 0.4, 1))
+    let pen: Pt | null = null
+    for (const stroke of strokes) {
+      if (p >= stroke.travelFrom && p < stroke.drawTo) {
+        if (p < stroke.drawFrom) {
+          const k = easeInOut(span(p, stroke.travelFrom, stroke.drawFrom))
+          pen = lerpPt(stroke.from ? onNext(stroke.from) : layout.rest, onNext(stroke.contour.points[0]), k)
+        } else {
+          pen = onNext(pointOnLoop(stroke.contour.points, stroke.progress(p)))
+        }
+      }
+      // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
+      if (p < stroke.drawFrom || resolve >= 1 || sketchOpacity < 0.01) continue
+      const done = p >= stroke.drawTo
+      const points = done ? stroke.contour.points : partialLoop(stroke.contour.points, stroke.progress(p))
+      shapes.push({
+        id: createShapeId(`canvas-stroke-${stroke.index}`),
+        type: 'draw',
+        x: next.x,
+        y: next.y,
+        // Counters sit above every outline, islands above every counter.
+        index: orderKey(STROKE_LAYER + stroke.contour.depth * count + stroke.index),
+        opacity: sketchOpacity,
+        props: drawProps(points, stroke.style, done),
+      })
+    }
+
+    // ── The real logo: always on the tile behind, on the next one from the resolve on ──
+    const caption = settings.caption.trim()
+    const captionStyle = { color: contrast ? logoColorKey(0) : ('black' as const), size: layout.caption?.size ?? 'm' }
+    shapes.push({ ...logoImageShape(editor, logo, here, 1, orderKey(LOGO_LAYER)), id: HERE_ID })
+    if (layout.caption) shapes.push(captionShape(HERE_CAPTION_ID, caption, layout.caption, captionStyle, 1, orderKey(LOGO_LAYER + 1)))
+    const nextOpacity = p >= 1 ? 1 : easeInOut(span(resolve, 0, 0.7))
+    if (nextOpacity >= 0.01) {
+      shapes.push({ ...logoImageShape(editor, logo, next, nextOpacity, orderKey(LOGO_LAYER + 2)), id: NEXT_ID })
+      if (layout.caption) {
+        const box = { ...layout.caption, x: layout.caption.x + layout.period.x }
+        shapes.push(captionShape(NEXT_CAPTION_ID, caption, box, captionStyle, nextOpacity, orderKey(LOGO_LAYER + 3)))
+      }
+    }
+
+    // ── Cursors: the customer draws, the team comes along ──
+    const people: Collaborator[] = []
+    if (settings.showCursors) {
+      const ahead = { x: layout.period.x, y: 0 }
+      const frame = getFrame(editor)
+      const add = (id: string, name: string, color: string, page: Pt) => {
+        // A cursor rides on the plane but stays upright: it is placed where its page point shows.
+        const cursor = project(matrix, page)
+        // Outside the editor tldraw would draw an edge hint for it.
+        if (cursor.x < 2 || cursor.y < 2 || cursor.x > frame.width - 14 || cursor.y > frame.height - 18) return
+        people.push({ id, name, color, cursor })
+      }
+
+      let customer = pen
+      if (!customer) {
+        const last = strokes[count - 1]
+        const leaving = lerpPt(onNext(last.contour.points[0]), shift(layout.rest, ahead), easeInOut(span(p, last.drawTo, last.drawTo + 0.2)))
+        customer = shift(p <= 0 ? layout.rest : leaving, drift(t, 0))
+      }
+      add('customer', settings.customerName?.trim() ?? '', customerColor(logo, settings), customer)
+
+      layout.team.forEach((member, i) => {
+        // Each follows in its own time, and all have arrived when the camera settles.
+        const follow = p <= 0 ? 0 : easeInOut(span(p, 0.08 + i * 0.09, 0.74 + i * 0.09))
+        add(`team-${i}`, member.name, TEAM_COLORS[i % TEAM_COLORS.length], shift(shift(member.home, drift(t, i + 1)), { x: follow * ahead.x, y: 0 }))
+      })
+    }
+
+    writeFrame(editor, () => {
+      setShapes(editor, shapes)
+      editor.setErasingShapes([])
+      // The hand: this canvas is being looked at and moved, the drawing is the customer's.
+      setTool(editor, 'hand')
+      setScribbles(editor, [])
+      // tldraw's hand cursor would be painted at the local pointer; keep it out of the picture.
+      setPointer(editor, { x: -4000, y: -4000 })
+    })
+    setCollaborators(editor, people)
+    const tiles: Tile[] = contrast ? layout.tiles.map((tile) => (tile.y === layout.rowY ? { ...tile, ...contrast } : tile)) : layout.tiles
+    setPlane(editor, HERE_ID, matrix, tiles, look, tilt)
+  },
+}
+
+const easeSine = (v: number) => (1 - Math.cos(Math.PI * v)) / 2
+const even = (v: number) => Math.round(v / 2) * 2
+const shift = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y })
+
+/** A resting hand is never quite still. Whole cycles per loop, so the drift has no seam. */
+function drift(t: number, who: number): Pt {
+  const a = Math.PI * 2 * t
+  return { x: Math.sin(a * 2 + who * 1.9) * 2.5 + Math.sin(a * 3 + who) * 1.5, y: Math.cos(a * 2 + who * 2.7) * 2 + Math.sin(a + who * 0.6) * 1.5 }
+}
+
+interface Layout {
+  /** Where the camera's focus sits in the editor: the centre of the tile it rests on. */
+  anchor: Pt
+  /**
+   * Centre of the tile the loop starts on, on the page. Half a tile left of
+   * the editor's centre, the tile the loop ends on half a tile right of it:
+   * tldraw only loads an image that touches its own viewport, and this way both
+   * logos always do.
+   */
+  home: Pt
+  /** Distance from one tile to the next. */
+  period: Pt
+  tiles: Rect[]
+  /** Top of the tiles in the logo's row. */
+  rowY: number
+  radius: number
+  /** Size of the tilted view relative to the flat one. */
+  tiltedZoom: number
+  /** tldraw's `scale` for what lies on the neighbour tiles. */
+  contentScale: number
+  logo: Rect
+  caption: { x: number; y: number; w: number; size: 's' | 'm' } | null
+  /** Where the customer's cursor waits, on the tile the loop starts on. */
+  rest: Pt
+  team: { name: string; home: Pt }[]
+}
+
+/**
+ * Where things sit. The tile takes the frame's shape, so it is large in every
+ * format; the logo is sized like in every scene (`logoSize`) and only made
+ * smaller where the tile leaves less room than the frame.
+ */
+function composition(editor: Editor, logo: PreparedLogo, settings: CanvasSettings): Layout {
+  const frame = getFrame(editor)
+  const stage = stageRect(editor)
+  const anchor = { x: Math.round(frame.width / 2), y: Math.round(frame.height / 2) }
+
+  // Around the tile: a gap, then a strip of each neighbour.
+  const unit = Math.min(stage.w, stage.h)
+  const gap = Math.round(unit * 0.055)
+  const band = gap + unit * 0.06
+  const roomX = Math.min(anchor.x - stage.x, stage.x + stage.w - anchor.x)
+  const roomY = Math.min(anchor.y - stage.y, stage.y + stage.h - anchor.y)
+  const maxH = 2 * (roomY - band)
+  // Even numbers, so half a period is a whole pixel and the flat frames stay crisp.
+  const w = even(Math.min(2 * (roomX - band), maxH * 1.7))
+  const h = even(Math.min(maxH, w / 0.62))
+  const period = { x: w + even(gap), y: h + even(gap) }
+  const home = { x: anchor.x - period.x / 2, y: anchor.y }
+
+  const tiles: Rect[] = []
+  for (let row = -4; row <= 4; row++) {
+    for (let column = -4; column <= 6; column++) {
+      tiles.push({ x: home.x + column * period.x - w / 2, y: home.y + row * period.y - h / 2, w, h })
+    }
+  }
+
+  // What the flat view shows of a neighbour, as a share of the tile. Content keeps clear of it.
+  const stripX = Math.max(0, stage.w / 2 - w / 2 - gap) / w
+  const stripY = Math.max(0, Math.max(anchor.y - stage.y, stage.y + stage.h - anchor.y) - h / 2 - gap) / h
+  const inner = { w: w * (1 - 2 * (stripX + 0.03)), h: h * (1 - 2 * (stripY + 0.03)) }
+
+  const text = settings.caption.trim()
+  const captionSize = w < 440 ? 's' : 'm'
+  const captionHeight = text ? (captionSize === 's' ? 24 : 32) : 0
+  const captionGap = text ? 18 : 0
+
+  // The size every scene gives the logo, then fitted into the tile where the tile is the smaller room.
+  const base = logoSize(frame, logo, settings.logoScale, captionHeight + captionGap)
+  const { safe } = frame
+  const freeH = 2 * Math.min(anchor.y - safe.y, safe.y + safe.h - anchor.y)
+  // The logo may come closer to the edge than the doodles: it only has to stay out of the strip itself.
+  const clearW = w * (1 - 2 * stripX) - 16
+  const fit = Math.min(1, clearW / base.w, (Math.min(inner.h, freeH) - captionHeight - captionGap) / base.h)
+  const logoW = base.w * fit
+  const logoH = base.h * fit
+  const block = logoH + captionGap + captionHeight
+  const logoBox = { x: Math.round(home.x - logoW / 2), y: Math.round(home.y - block / 2), w: logoW, h: logoH }
+  const captionWidth = Math.min(inner.w, 560)
+
+  // The cursors wait on the tile, clear of the logo and of tldraw's UI.
+  const reachX = Math.min(w / 2 - 44, safe.x + safe.w - anchor.x - 70)
+  const reachY = Math.min(h / 2 - 30, freeH / 2 - 8)
+  // The customer's cursor waits below the logo's right end, its name tag inside the tile and above the tldraw badge.
+  const tag = 22 + (settings.customerName?.trim().length ?? 0) * 6.6
+  const rest = {
+    x: Math.min(home.x + logoW / 2 + 14, home.x + w / 2 - 20 - tag),
+    y: Math.min(home.y + block / 2 + 20, home.y + reachY - 44),
+  }
+  // The team waits in the corners. A name tag hangs below right of its cursor, so the top spots keep more distance.
+  const clear = (spot: Pt): Pt => {
+    const inLogo = Math.abs(spot.x) < logoW / 2 + 48 && spot.y > -block / 2 - 44 && spot.y < block / 2 + 12
+    return inLogo ? { x: spot.x, y: spot.y < 0 ? -block / 2 - 44 : block / 2 + 12 } : spot
+  }
+  const spots: Pt[] = [
+    { x: -reachX * 0.94, y: reachY * 0.7 },
+    { x: reachX * 0.72, y: -reachY * 0.9 },
+    { x: -reachX * 0.8, y: -reachY * 0.84 },
+  ]
+  const team = settings.collaborators
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .slice(0, spots.length)
+    .map((name, i) => ({ name, home: shift(home, clear(spots[i])) }))
+
+  return {
+    anchor,
+    home,
+    period,
+    tiles,
+    rowY: home.y - h / 2,
+    radius: Math.round(Math.min(w, h) * 0.07),
+    tiltedZoom: 0.62,
+    contentScale: Math.min(1.15, inner.w / 330, inner.h / 230),
+    logo: logoBox,
+    caption: text ? { x: Math.round(home.x - captionWidth / 2), y: Math.round(logoBox.y + logoH + captionGap), w: captionWidth, size: captionSize } : null,
+    rest,
+    team,
+  }
+}
+
+const tileCache = new WeakMap<Editor, { key: string; shapes: TLShapePartial[] }>()
+
+/** The shapes on the neighbour tiles. They only change with the layout and a few settings. */
+function tileContent(editor: Editor, layout: Layout, logo: PreparedLogo, settings: CanvasSettings): TLShapePartial[] {
+  const customer = settings.customerName?.trim() ?? ''
+  const colors = doodleColors(logo, settings)
+  const key = [layout.home.x, layout.home.y, layout.period.x, layout.period.y, layout.contentScale, customer, colors.join(), settings.theme].join('|')
+  const cached = tileCache.get(editor)
+  if (cached?.key === key) return cached.shapes
+  const shapes = tileShapes({
+    center: (column, row) => ({ x: layout.home.x + column * layout.period.x, y: layout.home.y + row * layout.period.y }),
+    scale: Math.round(layout.contentScale * 100) / 100,
+    colors,
+    customer,
+    fill: settings.theme === 'dark' ? 'none' : 'semi',
+  })
+  tileCache.set(editor, { key, shapes })
+  return shapes
+}
+
+/** Four colours for the doodles: the logo's own where it has colour, tldraw's where it does not. */
+function doodleColors(logo: PreparedLogo, settings: Settings): TLDefaultColorStyle[] {
+  const fallback: TLDefaultColorStyle[] = ['blue', 'yellow', 'light-red', 'green']
+  if (settings.colorSource === 'palette') {
+    const chosen = strokeColor(settings, 0)
+    return [chosen, ...fallback.filter((color) => color !== chosen)].slice(0, 4)
+  }
+  const own = logo.trace.colors.map((hex, i) => ({ hex, key: logoColorKey(i) }))
+  const vivid = own.filter(({ hex }) => saturation(hexToRgb(hex)) > 0.3 && luminance(hexToRgb(hex)) > 0.03)
+  const first = vivid.length ? vivid.map(({ key }) => key) : own.slice(0, 1).map(({ key }) => key)
+  return [...first, ...fallback].slice(0, 4)
+}
+
+/** The customer's cursor takes the brand's colour, unless its name tag would not read in it. */
+function customerColor(logo: PreparedLogo, settings: Settings): string {
+  const usable = (hex: string) => {
+    const l = luminance(hexToRgb(hex))
+    return l < 0.6 && (settings.theme === 'light' || l > 0.04)
+  }
+  return [...logo.trace.colors, ...logo.brandColors].find(usable) ?? (settings.theme === 'light' ? '#1d1d1d' : '#4465e9')
+}
+
+const readable = new WeakMap<PreparedLogo, Map<string, boolean>>()
+
+/** Whether most of the logo's ink stands out against `face`. */
+function reads(logo: PreparedLogo, face: string): boolean {
+  let known = readable.get(logo)
+  if (!known) readable.set(logo, (known = new Map()))
+  let result = known.get(face)
+  if (result === undefined) {
+    const ground = hexToRgb(face)
+    const clear = logo.samples.filter((sample) => contrastRatio(sample, ground) >= 1.6).length
+    result = !logo.samples.length || clear >= logo.samples.length / 2
+    known.set(face, result)
+  }
+  return result
+}
+
+/** tldraw's panel colour of the other theme, for the row of a logo that needs it. */
+function contrastTone(settings: Settings): { face: string; side: string } {
+  return settings.theme === 'dark' ? { face: '#fcfcfc', side: '#d9dbde' } : { face: '#202125', side: '#131416' }
+}
+
+const looks = new WeakMap<Editor, Map<string, TileLook>>()
+
+/** The tiles in tldraw's own tones: its panel colour on its muted grey, its soft shadow. */
+function tileLook(editor: Editor, settings: Settings, radius: number): TileLook {
+  const key = `${settings.theme}|${settings.tileShadow}|${radius}`
+  let known = looks.get(editor)
+  if (!known) looks.set(editor, (known = new Map()))
+  const hit = known.get(key)
+  if (hit) return hit
+
+  const dark = settings.theme === 'dark'
+  const token = (name: string, fallback: string) => toHex(getComputedStyle(editor.getContainer()).getPropertyValue(name).trim() || fallback)
+  const face = token('--tl-color-panel', dark ? '#202124' : '#fcfcfc')
+  const ground = dark ? token('--tl-color-background', '#101011') : token('--tl-color-low', '#eef0f2')
+  const ink = dark ? '0, 0, 0' : '30, 41, 59'
+  const strength = settings.tileShadow === 'strong' ? 1.8 : 1
+  const look: TileLook = {
+    ground,
+    face,
+    side: mix(dark ? face : ground, '#000000', dark ? 0.3 : 0.1),
+    radius,
+    depth: 5,
+    shadow:
+      settings.tileShadow === 'off'
+        ? null
+        : {
+            color: `rgba(${ink}, ${(dark ? 0.5 : 0.11) * strength})`,
+            contact: `rgba(${ink}, ${(dark ? 0.4 : 0.07) * strength})`,
+            blur: 26 * (settings.tileShadow === 'strong' ? 1.25 : 1),
+            offset: 9 * (settings.tileShadow === 'strong' ? 1.4 : 1),
+          },
+  }
+  known.set(key, look)
+  return look
+}
+
+/** Any CSS colour as `#rrggbb`. */
+function toHex(color: string): string {
+  const ctx = document.createElement('canvas').getContext('2d')!
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, 1, 1)
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')
+}
