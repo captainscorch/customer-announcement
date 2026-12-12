@@ -3,7 +3,7 @@
  * from tldraw's translations and ask the menu context what kind of menu they are in.
  */
 import { TldrawUiMenuCheckboxItem, TldrawUiMenuContextProvider, TldrawUiMenuGroup, TldrawUiMenuSubmenu, type TLUiTranslationKey } from 'tldraw'
-import { useAppTheme, type ColorScheme } from '../app/AppShell'
+import { useAppTheme, useMoreOptions, type ColorScheme } from '../app/AppShell'
 
 const COLOR_SCHEMES: { scheme: ColorScheme; label: TLUiTranslationKey }[] = [
   { scheme: 'light', label: 'theme.light' },
@@ -21,7 +21,7 @@ function ColorSchemeMenu() {
   const { colorScheme, setColorScheme } = useAppTheme()
   return (
     <TldrawUiMenuSubmenu id="color-scheme" label="menu.theme">
-      <TldrawUiMenuGroup id="theme">
+      <TldrawUiMenuGroup id="color-schemes">
         {COLOR_SCHEMES.map(({ scheme, label }) => (
           <TldrawUiMenuCheckboxItem
             key={scheme}
@@ -37,16 +37,30 @@ function ColorSchemeMenu() {
   )
 }
 
-/** tldraw's "Preferences" submenu with the app's preferences. The same in every menu of the app. */
-export function PreferencesSubmenu() {
+/**
+ * The app's preferences, the same in every menu of the app: "Theme" and "More options".
+ *
+ * Theme is an entry of the menu itself. tldraw keeps it one level down, under "Preferences", next
+ * to a dozen other preferences; this app has two, and a submenu that holds little but another
+ * submenu is a level too many.
+ *
+ * "More options" is tldraw's menu checkbox shown as a switch, as tldraw's own preferences are, so
+ * its label lines up with the items around it. See `useMoreOptions` for what it shows.
+ */
+export function PreferenceItems() {
+  const { moreOptions, setMoreOptions } = useMoreOptions()
   return (
     <TldrawUiMenuContextProvider type="menu" sourceId="main-menu">
       <TldrawUiMenuGroup id="preferences">
-        <TldrawUiMenuSubmenu id="preferences" label="menu.preferences">
-          <TldrawUiMenuGroup id="preferences-actions">
-            <ColorSchemeMenu />
-          </TldrawUiMenuGroup>
-        </TldrawUiMenuSubmenu>
+        <ColorSchemeMenu />
+        <TldrawUiMenuCheckboxItem
+          id="more-options"
+          label="More options"
+          toggle
+          checked={moreOptions}
+          readonlyOk
+          onSelect={() => setMoreOptions(!moreOptions)}
+        />
       </TldrawUiMenuGroup>
     </TldrawUiMenuContextProvider>
   )

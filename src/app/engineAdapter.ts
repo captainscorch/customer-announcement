@@ -7,7 +7,19 @@
  */
 import { DEFAULT_THEME, getColorValue } from 'tldraw'
 import * as engine from '../engine'
-import { canExportVideo, coverNameFor } from '../lib/export'
+import {
+  canEncodeImageType,
+  canEncodeVideoType,
+  canExportVideo,
+  coverNameFor,
+  DEFAULT_IMAGE_TYPE,
+  DEFAULT_VIDEO_TYPE,
+  IMAGE_TYPES,
+  imageTypeOf,
+  VIDEO_TYPES,
+  type ImageType,
+  type VideoType,
+} from '../lib/export'
 import type { PreparedLogo } from '../lib/logo'
 import { SCENE_IDS, type PaletteColor, type SceneId, type Settings } from '../lib/settings'
 import { COVER_FORMAT, needsCover, type Format } from '../lib/types'
@@ -89,6 +101,8 @@ export interface ExportProject {
 export interface ExportedFile {
   formatId: string
   kind: 'video' | 'poster'
+  /** The file type as a button says it: MP4, WebM, PNG, WebP. */
+  label: string
   fileName: string
   blob: Blob
 }
@@ -104,11 +118,29 @@ export interface ExportOptions {
    * with them if 4:5 or 9:16 is among the videos.
    */
   poster?: boolean
+  /** The file the videos are written as. MP4 unless asked otherwise. */
+  video?: VideoType
+  /** The file the posters and the cover are written as. PNG unless asked otherwise. */
+  image?: ImageType
   signal?: AbortSignal
 }
 
 export function canExport(): boolean {
   return canExportVideo()
+}
+
+export { DEFAULT_IMAGE_TYPE, DEFAULT_VIDEO_TYPE, IMAGE_TYPES, VIDEO_TYPES, type ImageType, type VideoType }
+
+/** The image types this browser's canvas can write. Safari writes PNG and no WebP. */
+export function exportableImageTypes(): ImageType[] {
+  return (Object.keys(IMAGE_TYPES) as ImageType[]).filter(canEncodeImageType)
+}
+
+/** The video types this browser can encode. Safari, for one, has H.264 and no VP9 encoder. */
+export async function exportableVideoTypes(): Promise<VideoType[]> {
+  const types = Object.keys(VIDEO_TYPES) as VideoType[]
+  const able = await Promise.all(types.map((type) => canEncodeVideoType(type)))
+  return types.filter((_, i) => able[i])
 }
 
 /** Whether an export of these formats comes with the 3:4 cover. */
@@ -117,7 +149,7 @@ export function exportsCover(formats: Format[], poster: boolean): boolean {
 }
 
 /**
- * Renders one MP4 per format, one after the other, and reports on each through `onProgress`.
+ * Renders one video per format, one after the other, and reports on each through `onProgress`.
  * A format that fails is reported and skipped; the others still export. The cover, if there is
  * one, comes last and reports under the id of `COVER_FORMAT`.
  */
@@ -127,13 +159,18 @@ export async function exportVideos(
   onProgress: (progress: ExportProgress) => void,
   options: ExportOptions = {},
 ): Promise<ExportedFile[]> {
-  const { signal, poster = true } = options
+  const { signal, poster = true, video = DEFAULT_VIDEO_TYPE, image = DEFAULT_IMAGE_TYPE } = options
   if (!project.logo) return []
 
   const filesOf = (result: engine.ExportedVideo): ExportedFile[] => {
     const formatId = result.format.id
-    const files: ExportedFile[] = [{ formatId, kind: 'video', fileName: result.videoName, blob: result.video }]
-    if (poster) files.push({ formatId, kind: 'poster', fileName: result.posterName, blob: result.poster })
+    const files: ExportedFile[] = [
+      { formatId, kind: 'video', label: VIDEO_TYPES[video].label, fileName: result.videoName, blob: result.video },
+    ]
+    if (poster) {
+      const label = IMAGE_TYPES[imageTypeOf(result.poster)].label
+      files.push({ formatId, kind: 'poster', label, fileName: result.posterName, blob: result.poster })
+    }
     return files
   }
 
@@ -147,7 +184,7 @@ export async function exportVideos(
       else if (progress.status === 'done') onProgress({ formatId, status: 'done', files: filesOf(progress.result) })
       else onProgress({ formatId, status: 'error', message: progress.message })
     },
-    signal,
+    { video, image, signal },
   )
   const files = results.flatMap(filesOf)
 
@@ -155,8 +192,12 @@ export async function exportVideos(
     const formatId = COVER_FORMAT.id
     onProgress({ formatId, status: 'rendering', fraction: 0 })
     try {
-      const blob = await engine.renderPoster({ logo: project.logo, settings: project.settings }, COVER_FORMAT)
-      const cover: ExportedFile = { formatId, kind: 'poster', fileName: coverNameFor(project.name, COVER_FORMAT), blob }
+      const { mime, quality } = IMAGE_TYPES[image]
+      const blob = await engine.renderPoster({ logo: project.logo, settings: project.settings }, COVER_FORMAT, { type: mime, quality })
+      // Named by what the browser wrote: a canvas that cannot write the type answers with a PNG.
+      const written = imageTypeOf(blob)
+      const fileName = coverNameFor(project.name, COVER_FORMAT, written)
+      const cover: ExportedFile = { formatId, kind: 'poster', label: IMAGE_TYPES[written].label, fileName, blob }
       files.push(cover)
       onProgress({ formatId, status: 'done', files: [cover] })
     } catch (e) {

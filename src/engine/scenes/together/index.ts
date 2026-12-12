@@ -37,14 +37,14 @@ import { cutLogo, type Box } from './parts'
  * deletes it, and all three leave.
  *
  * Everything on screen is tldraw. The three are presence records, as a sync
- * client delivers them, so arrow, name tag, selection outline, brush and the
- * people menu are the SDK's. The parts are crops of one image asset, the
+ * client delivers them, so arrow, name tag, selection outline and brush are
+ * the SDK's. The parts are crops of one image asset, the
  * strokes are draw shapes, resizing writes what tldraw's resize writes. The
  * viewer is a fourth person who only watches.
  *
  * The three stay in the room for the whole loop. Between rounds their cursors
- * are outside the picture, so the people menu never changes and the loop has
- * no seam. tldraw's hint at the edge for them is switched off (`chrome.ts`).
+ * are outside the picture, so nobody joins or leaves and the loop has no
+ * seam. tldraw's hint at the edge for them is switched off (`chrome.ts`).
  *
  * The logo is cut where it has gaps (see `cutLogo`). A single mark is not
  * sliced: one draws it small, one moves it into place, one pulls it to size.
@@ -110,7 +110,6 @@ export const together: Scene = {
   id: 'together',
   name: 'Together',
   posterT: 0.82,
-  peopleMenu: true,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
     const t = ((tRaw % 1) + 1) % 1

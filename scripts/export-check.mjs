@@ -3,10 +3,12 @@
 // downloads land in <out-dir>. Exits with 1 if the page logged an error.
 //
 //   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,portrait,square]
-//                                 [--play=8]
+//                                 [--play=8] [--video=MP4|WebM] [--image=PNG|WebP]
 //
 // Check the files with:
-//   ffprobe -v error -show_entries stream=width,height,r_frame_rate,nb_frames,duration <file>
+//   ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration <file>
+// A WebM does not store its frame count; count them with -count_frames and read nb_read_frames
+// and format=duration.
 import fs from 'node:fs'
 import path from 'node:path'
 import { BASE, launch } from './browser.mjs'
@@ -19,10 +21,13 @@ const style = option('style', 'Sketch')
 // One whole loop by default: most of a loop is the logo standing still.
 const playSeconds = Number(option('play', '8'))
 const formats = option('formats', 'landscape,portrait,square').split(',')
+// The file type as the "Export as" menu names it.
+const video = option('video', 'MP4')
+const image = option('image', 'PNG')
 // The order of FORMATS in src/lib/types.ts, which is the order of the switches.
 const FORMAT_IDS = ['landscape', 'portrait', 'square', 'vertical', 'classic', 'landscape-hd', 'link']
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const exported = () => fs.readdirSync(outDir).filter((f) => f.endsWith('.mp4') || f.endsWith('-poster.png'))
+const exported = () => fs.readdirSync(outDir).filter((f) => f.endsWith(`.${video.toLowerCase()}`) || f.endsWith(`-poster.${image.toLowerCase()}`))
 
 fs.mkdirSync(outDir, { recursive: true })
 const browser = await launch({ width: 1600, height: 1000 })
@@ -125,6 +130,16 @@ try {
     // Not first against last: sampling one whole loop ends on the time it began with.
     if (seen.size < 3 || new Set(times).size < 3) throw new Error('The live preview does not advance.')
   }
+
+  // The file type, from the menu beside "Export as".
+  const pick = async (title, label) => {
+    await page.click(`.ca-sidebar__footer button[aria-label^="${title} —"]`)
+    await page.waitForSelector('[role="menuitemradio"]')
+    await clickText('[role="menuitemradio"]', label)
+    await page.waitForFunction((title, label) => document.querySelector(`.ca-sidebar__footer button[aria-label="${title} — ${label}"]`), {}, title, label)
+  }
+  await pick('Export as', video)
+  if (image !== 'PNG') await pick('Posters as', image)
 
   const started = Date.now()
   await clickText('.ca-sidebar__footer .ca-solid', 'Export')

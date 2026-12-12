@@ -250,7 +250,7 @@ export interface Collaborator {
   name: string
   /** Any hex colour; tldraw's own user colours look most at home. */
   color: string
-  /** Null hides the arrow and the name tag; selection, brush and the people menu stay. */
+  /** Null hides the arrow and the name tag; selection and brush stay. */
   cursor: Pt | null
   chatMessage?: string
   selectedShapeIds?: TLShapeId[]
@@ -265,7 +265,7 @@ export const UNNAMED = 'New User'
 /**
  * Make the store hold exactly these collaborators. They arrive the way a sync
  * client delivers them, as presence records, and tldraw renders arrow, name
- * tag, chat bubble, selection outline, brush and the people menu itself. Its
+ * tag, chat bubble, selection outline and brush itself. Its
  * hint at the edge for somebody outside the picture is switched off, see
  * `chrome.ts`. The one writer of presence for every scene.
  */

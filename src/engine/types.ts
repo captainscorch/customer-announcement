@@ -11,8 +11,6 @@ export interface Scene {
   name: string
   /** Loop position (0 – 1) that shows the finished logo. Exports and previews start here. */
   posterT: number
-  /** Show tldraw's people menu while the scene has collaborators on the canvas. Off by default. */
-  peopleMenu?: boolean
   /**
    * Set the store for loop position `t` in [0, 1) of the 8 second loop.
    * Must be pure: the same `t` gives the same store whatever came before,

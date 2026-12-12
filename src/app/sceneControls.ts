@@ -15,8 +15,8 @@ const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
   // One pen draws the logo and the hand pans on to the next round. Both are the viewer's own cursor, which carries no name.
   sketch: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors'],
   // Three collaborators build the logo: one draws a part, two bring the others. The customer is
-  // the one who watches, and stands in tldraw's people menu.
-  together: ['customerName', 'strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators'],
+  // the one who watches, so their name is nowhere in the picture.
+  together: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators'],
   // The customer's cursor draws the logo onto the next tile while the camera travels there; the
   // team's cursors come along, and a sticky note greets the customer by name.
   canvas: ['customerName', 'strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
@@ -26,12 +26,7 @@ export function sceneUses(sceneId: SceneId, control: SceneControl): boolean {
   return SCENE_CONTROLS[sceneId].includes(control)
 }
 
-/**
- * Whether the collaborators' names show anywhere in the video. In Together they also stand in
- * tldraw's people menu and on what each person selects, so they count without the cursors; in
- * Canvas they are the cursors' labels and nothing else.
- */
+/** Whether the collaborators' names show anywhere in the video. They are the cursors' name tags and nothing else. */
 export function showsNames(settings: Settings): boolean {
-  if (!sceneUses(settings.sceneId, 'collaborators')) return false
-  return settings.sceneId === 'together' || settings.showCursors
+  return sceneUses(settings.sceneId, 'collaborators') && settings.showCursors
 }

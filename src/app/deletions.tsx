@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DefaultToasts, react, useToasts } from 'tldraw'
+import { Toast } from 'radix-ui'
+import { DefaultToasts, TldrawUiButton, TldrawUiButtonIcon, TldrawUiButtonLabel } from 'tldraw'
 import { deleteProject, deleteProjectsOnExit, purgeDeletedProjects, restoreProject, softDeleteProject } from '../lib/db'
 import { UNTITLED } from '../lib/settings'
 import type { ProjectRecord } from '../lib/types'
@@ -14,9 +15,10 @@ const GRACE_MS = 2000
  */
 const STALE_MS = 60_000
 
-interface Pending {
-  toastId: string
-  timer: ReturnType<typeof setTimeout>
+/** A deleted video that can still be brought back. */
+interface Offer {
+  id: string
+  name: string
 }
 
 interface Deletions {
@@ -35,49 +37,52 @@ export function useDeletions() {
 }
 
 /**
- * Deleting with a way back. A deleted video is only marked as deleted at first, and one of
- * tldraw's toasts offers "Undo" for eight seconds. When the toast goes, by its timer, by "Close"
- * or with the page, the video is removed for good. The toast is tldraw's own (Radix Toast): it is
- * announced through a live region, F8 moves the focus to it, and Ctrl or Cmd + Z takes the last
- * deletion back from anywhere outside a text field. It lives here and not on a page, because a
- * video deleted in the editor is undone on the dashboard.
+ * Deleting with a way back. A deleted video is only marked as deleted at first, and a toast offers
+ * "Undo" for eight seconds. When the toast goes, by its timer, by its close button or with the
+ * page, the video is removed for good.
+ *
+ * The toast stands in tldraw's toast viewport and is built from the same parts as tldraw's own
+ * (Radix Toast, tldraw's buttons and its panel): it is announced through a live region, F8 moves
+ * the focus to it, and Ctrl or Cmd + Z takes the last deletion back from anywhere outside a text
+ * field. It is one row, where tldraw's toast with an action has two and a "Close" button as large
+ * as the action, see `.ca-toast` in styles.css. It lives here and not on a page, because a video
+ * deleted in the editor is undone on the dashboard.
  */
 export function DeletionsProvider({ children }: { children: ReactNode }) {
-  const { addToast, removeToast, toasts } = useToasts()
   const [restored, setRestored] = useState(0)
-  const pending = useRef(new Map<string, Pending>())
+  const [offers, setOffers] = useState<Offer[]>([])
+  /** The timer of every open offer. What is in here can still be undone. */
+  const pending = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const region = useRef<HTMLDivElement>(null)
+
+  /** Ends an offer. False if it had ended already. */
+  const close = useCallback((id: string) => {
+    if (!pending.current.has(id)) return false
+    clearTimeout(pending.current.get(id))
+    pending.current.delete(id)
+    setOffers((all) => all.filter((offer) => offer.id !== id))
+    return true
+  }, [])
 
   const finalize = useCallback(
     (id: string) => {
-      const entry = pending.current.get(id)
-      if (!entry) return
-      pending.current.delete(id)
-      clearTimeout(entry.timer)
-      removeToast(entry.toastId)
-      void deleteProject(id)
+      if (close(id)) void deleteProject(id)
     },
-    [removeToast],
+    [close],
   )
 
   const undo = useCallback(
     (id: string) => {
-      const entry = pending.current.get(id)
-      if (!entry) return
-      pending.current.delete(id)
-      clearTimeout(entry.timer)
-      removeToast(entry.toastId)
-      void restoreProject(id).then(() => setRestored((count) => count + 1))
+      if (close(id)) void restoreProject(id).then(() => setRestored((count) => count + 1))
     },
-    [removeToast],
+    [close],
   )
 
   /** The timer ran out. A toast somebody points at or has the focus in waits (WCAG 2.2.1). */
   const expire = useCallback(
     (id: string) => {
-      const entry = pending.current.get(id)
-      if (!entry) return
-      if (region.current?.matches(':hover, :focus-within')) entry.timer = setTimeout(() => expire(id), GRACE_MS)
+      if (!pending.current.has(id)) return
+      if (region.current?.matches(':hover, :focus-within')) pending.current.set(id, setTimeout(() => expire(id), GRACE_MS))
       else finalize(id)
     },
     [finalize],
@@ -86,27 +91,10 @@ export function DeletionsProvider({ children }: { children: ReactNode }) {
   const remove = useCallback<Deletions['remove']>(
     async (project) => {
       await softDeleteProject(project.id)
-      const toastId = `deleted-${project.id}`
-      pending.current.set(project.id, { toastId, timer: setTimeout(() => expire(project.id), UNDO_MS) })
-      addToast({
-        id: toastId,
-        title: `Deleted “${project.name.trim() || UNTITLED}”`,
-        // tldraw's toasts close after four seconds or never. This one is closed by the timer above.
-        keepOpen: true,
-        actions: [{ type: 'primary', label: 'Undo', onClick: () => undo(project.id) }],
-      })
+      pending.current.set(project.id, setTimeout(() => expire(project.id), UNDO_MS))
+      setOffers((all) => [...all.filter((offer) => offer.id !== project.id), { id: project.id, name: project.name.trim() || UNTITLED }])
     },
-    [addToast, expire, undo],
-  )
-
-  // A toast that was closed by hand, with "Close", Escape or a swipe, ends the offer too.
-  useEffect(
-    () =>
-      react('deleted videos', () => {
-        const open = new Set(toasts.get().map((toast) => toast.id))
-        for (const [id, entry] of pending.current) if (!open.has(entry.toastId)) finalize(id)
-      }),
-    [toasts, finalize],
+    [expire],
   )
 
   // Ctrl or Cmd + Z takes the last deletion back. In a text field the shortcut belongs to the field.
@@ -128,10 +116,8 @@ export function DeletionsProvider({ children }: { children: ReactNode }) {
     const flush = () => {
       const entries = [...pending.current]
       pending.current.clear()
-      for (const [, entry] of entries) {
-        clearTimeout(entry.timer)
-        removeToast(entry.toastId)
-      }
+      for (const [, timer] of entries) clearTimeout(timer)
+      setOffers([])
       deleteProjectsOnExit(entries.map(([id]) => id))
     }
     window.addEventListener('pagehide', flush)
@@ -139,7 +125,7 @@ export function DeletionsProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('pagehide', flush)
       flush()
     }
-  }, [removeToast])
+  }, [])
 
   const value = useMemo(() => ({ remove, restored }), [remove, restored])
 
@@ -147,6 +133,29 @@ export function DeletionsProvider({ children }: { children: ReactNode }) {
     <DeletionsContext.Provider value={value}>
       {children}
       <div ref={region} className="ca-toasts">
+        {offers.map((offer) => (
+          <Toast.Root
+            key={offer.id}
+            className="tlui-toast__container ca-toast"
+            // Closed by the timer above, which waits while the toast is pointed at or focused.
+            duration={Infinity}
+            // The close button, Escape or a swipe. After "Undo" the offer is gone already.
+            onOpenChange={(open) => !open && finalize(offer.id)}
+          >
+            <Toast.Title className="tlui-toast__title ca-toast__title">Deleted “{offer.name}”</Toast.Title>
+            <Toast.Action altText="Undo" asChild onClick={() => undo(offer.id)}>
+              <TldrawUiButton type="primary" className="ca-toast__undo">
+                <TldrawUiButtonLabel>Undo</TldrawUiButtonLabel>
+              </TldrawUiButton>
+            </Toast.Action>
+            <Toast.Close asChild>
+              <TldrawUiButton type="icon" className="ca-toast__close" title="Close">
+                <TldrawUiButtonIcon icon="cross-2" small />
+              </TldrawUiButton>
+            </Toast.Close>
+          </Toast.Root>
+        ))}
+        {/* tldraw's toast viewport, which the toasts above are shown in. */}
         <DefaultToasts />
       </div>
     </DeletionsContext.Provider>

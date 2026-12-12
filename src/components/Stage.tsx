@@ -13,7 +13,7 @@ import { renderPoster, safeZone, ScenePreview } from '../app/engineAdapter'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
-import { FormatIcon, QuietSlider, TextPicker, type PickerItem } from './ui'
+import { FormatIcon, MenuPicker, QuietSlider, type MenuPickerItem } from './ui'
 
 /** Room around the frames, in CSS pixels. */
 const PADDING = 32
@@ -24,11 +24,12 @@ const LABEL = 28
 /** How large the preview is shown: as large as fits, or at a share of the video's pixels. */
 type Zoom = 'fit' | '25' | '50' | '100'
 
-const ZOOM_ITEMS: PickerItem<Zoom>[] = [
-  { value: 'fit', label: 'Fit' },
+/** Fit and 100 % have the shortcuts tldraw gives "Zoom to fit" and "Zoom to 100%". */
+const ZOOM_ITEMS: MenuPickerItem<Zoom>[] = [
+  { value: 'fit', label: 'Fit', kbd: 'shift+1' },
   { value: '25', label: '25%' },
   { value: '50', label: '50%' },
-  { value: '100', label: '100%' },
+  { value: '100', label: '100%', kbd: 'shift+0' },
 ]
 
 /**
@@ -93,6 +94,20 @@ export function Stage({
 
   const showOverview = overview && formats.length > 1
   const shown = showOverview ? formats : [activeFormat]
+
+  // tldraw's zoom shortcuts, for the preview: Shift + 1 fits it, Shift + 0 shows it at 100 %.
+  useEffect(() => {
+    if (showOverview) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || (e.code !== 'Digit1' && e.code !== 'Digit0')) return
+      if ((e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
+      e.preventDefault()
+      setZoom(e.code === 'Digit1' ? 'fit' : '100')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showOverview])
+  const highlight = useTabHighlight(`${showOverview ? '' : activeFormat.id}|${formats.map((format) => format.id).join()}`)
   const room = { w: box.w - PADDING * 2, h: box.h - PADDING * 2 }
   const fit = useMemo(() => fitScale(shown, room.w, room.h, showOverview ? LABEL : 0), [shown, room.w, room.h, showOverview])
   // The overview always fits. One format is shown as large as fits, or at a share of its pixels.
@@ -118,6 +133,14 @@ export function Stage({
           <TldrawUiToolbar label="Preview format" className="ca-panel ca-tabs">
             <TldrawUiToolbarToggleGroup type="single" value={showOverview ? '' : activeFormat.id} asChild>
               <TldrawUiRow>
+                <span
+                  ref={highlight.ref}
+                  className="ca-tabs__highlight"
+                  aria-hidden
+                  data-shown={!!highlight.box && !showOverview}
+                  data-slides={highlight.slides}
+                  style={highlight.box ? { width: highlight.box.width, transform: `translateX(${highlight.box.x}px)` } : undefined}
+                />
                 {formats.map((format) => {
                   const active = !showOverview && format.id === activeFormat.id
                   return (
@@ -248,18 +271,23 @@ export function Stage({
               >
                 <TldrawUiButtonIcon icon={playing ? 'pause' : 'play'} />
               </TldrawUiButton>
-              <QuietSlider
-                title="Timeline"
-                label={`${seconds.toFixed(1)} s`}
-                steps={FRAME_COUNT}
-                value={Math.round(t * FRAME_COUNT)}
-                onValueChange={(frame) => seek(frame / FRAME_COUNT)}
-              />
+              {/* A press on the timeline stops the loop there, also on the thumb itself, where no value changes. */}
+              <div className="ca-transport__scrub" onPointerDownCapture={() => setPlaying(false)}>
+                <QuietSlider
+                  title="Timeline"
+                  label={`${seconds.toFixed(1)} s`}
+                  steps={FRAME_COUNT}
+                  value={Math.round(t * FRAME_COUNT)}
+                  onValueChange={(frame) => seek(frame / FRAME_COUNT)}
+                />
+              </div>
               <span className="ca-transport__time">
                 {seconds.toFixed(1)} / {LOOP_SECONDS.toFixed(1)} s
               </span>
             </div>
-            <TextPicker title="Preview size" className="ca-panel ca-zoom" value={zoom} items={ZOOM_ITEMS} onChange={setZoom} />
+            <div className="ca-panel ca-zoom">
+              <MenuPicker id="preview-size" title="Preview size" value={zoom} items={ZOOM_ITEMS} onChange={setZoom} side="top" chevron={false} />
+            </div>
           </>
         )}
       </div>
@@ -324,6 +352,50 @@ function SafeZone({ format }: { format: Format }) {
   )
 }
 
+/** tldraw insets a button's highlight by this much from the button's box. */
+const HIGHLIGHT_INSET = 4
+
+/**
+ * The highlight of the selected format tab, as one shape that slides to the tab that was picked
+ * instead of one background vanishing and another appearing: the preview changes with the tab, and
+ * the eye follows the selection there. It has the shape and colour of tldraw's own highlight, takes
+ * its first place without a slide, and jumps when reduced motion is on (see styles.css).
+ *
+ * Only the format tabs have it. Every other row of choices keeps tldraw's static highlight.
+ *
+ * @param layout Changes whenever the selected tab or the row of tabs does.
+ */
+function useTabHighlight(layout: string) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [box, setBox] = useState<{ x: number; width: number } | null>(null)
+  const [slides, setSlides] = useState(false)
+
+  useLayoutEffect(() => {
+    const row = ref.current?.parentElement
+    if (!row) return
+    const measure = () => {
+      const active = row.querySelector<HTMLElement>('[data-isactive="true"]')
+      // Without a selected tab the highlight stays where it was, hidden.
+      if (!active) return
+      const next = { x: active.offsetLeft + HIGHLIGHT_INSET, width: active.offsetWidth - HIGHLIGHT_INSET * 2 }
+      setBox((current) => (current && current.x === next.x && current.width === next.width ? current : next))
+    }
+    measure()
+    // Labels change width with the fonts and with the formats that are ticked.
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [layout])
+
+  useEffect(() => {
+    if (!box || slides) return
+    const frame = requestAnimationFrame(() => setSlides(true))
+    return () => cancelAnimationFrame(frame)
+  }, [box, slides])
+
+  return { ref, box, slides }
+}
+
 /** The ratio, plus the height where two chosen formats share a ratio. */
 function tabLabel(format: Format, formats: Format[]): string {
   const shared = formats.some((other) => other.id !== format.id && other.ratio === format.ratio)
@@ -368,8 +440,9 @@ function fitScale(formats: Format[], width: number, height: number, label: numbe
 
 /**
  * The transport's state. While the loop plays, the preview owns the clock and reports it here;
- * while it is paused, the slider sets the position. Space toggles between the two. When `restart`
- * changes, the loop is back at its first frame, the scene's poster, and playing.
+ * while it is paused, the slider sets the position. A click or a drag on the timeline pauses the
+ * loop at that frame, as in a video editor, to look at it; Space or the play button plays on from
+ * there. When `restart` changes, the loop is back at its first frame, the scene's poster, and playing.
  */
 function usePlayback(restart: string) {
   const [t, setT] = useState(0)

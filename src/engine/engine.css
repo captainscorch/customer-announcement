@@ -36,14 +36,13 @@
 }
 
 /*
- * The people menu stands in the top right corner, which is where a feed rounds
- * or crops a post and where a story has its account bar. Its row starts at the
- * safe zone's top and right edge in every format, so the avatars keep to the
- * safe zone what in the app they keep to the window.
+ * tldraw keeps one tooltip for the whole page, and every <Tldraw> on it shows it. A tooltip of the
+ * app around the video would so appear a second time on the stage, in the picture, at a place
+ * that has nothing to do with the button. Nothing on the stage is pointed at, so it has none.
  */
-.engine-editor .tlui-layout__top {
-  padding-top: var(--engine-safe-top, 0px);
-  padding-right: var(--engine-safe-right, 0px);
+.engine-stage .tlui-tooltip,
+.engine-stage [data-radix-popper-content-wrapper]:has(.tlui-tooltip) {
+  display: none !important;
 }
 
 .engine-mark {

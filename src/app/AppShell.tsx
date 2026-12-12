@@ -10,6 +10,7 @@ export type AppTheme = 'light' | 'dark'
 export type ColorScheme = AppTheme | 'system'
 
 const THEME_KEY = 'customer-announcement-app-theme-v1'
+const MORE_OPTIONS_KEY = 'customer-announcement-more-options-v1'
 
 const tldrawAssetUrls = getAssetUrlsByImport()
 
@@ -41,6 +42,33 @@ export function useAppTheme() {
   return ctx
 }
 
+interface MoreOptionsValue {
+  moreOptions: boolean
+  setMoreOptions: (on: boolean) => void
+}
+
+const MoreOptionsContext = createContext<MoreOptionsValue | null>(null)
+
+/**
+ * Whether the editor shows every control. Off by default: the editor is on rails, with the
+ * options that most easily take a video off brand put away (the video's theme, the dash style,
+ * the extra large stroke). Nothing is removed; "More options" in the menu brings them back. Kept
+ * for the browser, like the interface theme.
+ */
+export function useMoreOptions() {
+  const ctx = useContext(MoreOptionsContext)
+  if (!ctx) throw new Error('useMoreOptions must be used inside <AppShell>')
+  return ctx
+}
+
+function storedMoreOptions(): boolean {
+  try {
+    return localStorage.getItem(MORE_OPTIONS_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
 /** Light unless something else was chosen, as before there was a choice of "System". */
 function storedScheme(): ColorScheme {
   try {
@@ -64,6 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [colorScheme, setScheme] = useState<ColorScheme>(storedScheme)
   const [systemIsDark, setSystemIsDark] = useState(() => systemDark().matches)
   const [keyboard, setKeyboard] = useState(false)
+  const [moreOptions, setMore] = useState(storedMoreOptions)
   const theme: AppTheme = colorScheme === 'system' ? (systemIsDark ? 'dark' : 'light') : colorScheme
 
   useEffect(() => {
@@ -82,6 +111,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const setMoreOptions = useCallback((on: boolean) => {
+    setMore(on)
+    try {
+      localStorage.setItem(MORE_OPTIONS_KEY, on ? 'on' : 'off')
+    } catch {
+      // Private mode: the choice lasts for this visit only.
+    }
+  }, [])
+
   // tldraw shows focus rings only while the keyboard is in use, as its FocusManager does.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,6 +135,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [])
 
   const themeContext = useMemo(() => ({ theme, colorScheme, setColorScheme }), [theme, colorScheme, setColorScheme])
+  const moreContext = useMemo(() => ({ moreOptions, setMoreOptions }), [moreOptions, setMoreOptions])
   const className = [
     'tl-container',
     `tl-theme__${theme}`,
@@ -113,8 +152,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <ContainerProvider container={container}>
           <TldrawUiContextProvider assetUrls={assetUrls} locale="en">
             <AppThemeContext.Provider value={themeContext}>
-              <DeletionsProvider>{children}</DeletionsProvider>
-              <DefaultDialogs />
+              <MoreOptionsContext.Provider value={moreContext}>
+                <DeletionsProvider>{children}</DeletionsProvider>
+                <DefaultDialogs />
+              </MoreOptionsContext.Provider>
             </AppThemeContext.Provider>
           </TldrawUiContextProvider>
         </ContainerProvider>

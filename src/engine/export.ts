@@ -1,4 +1,14 @@
-import { encodeVideo, fileNameFor, posterNameFor } from '../lib/export'
+import {
+  DEFAULT_IMAGE_TYPE,
+  DEFAULT_VIDEO_TYPE,
+  encodeVideo,
+  fileNameFor,
+  IMAGE_TYPES,
+  imageTypeOf,
+  posterNameFor,
+  type ImageType,
+  type VideoType,
+} from '../lib/export'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { FRAME_COUNT, type Format } from '../lib/types'
@@ -16,7 +26,7 @@ export interface ExportedVideo {
   format: Format
   video: Blob
   videoName: string
-  /** The first frame of the video as PNG, for the post's thumbnail. */
+  /** The first frame of the video as an image, for the post's thumbnail. */
   poster: Blob
   posterName: string
 }
@@ -26,8 +36,16 @@ export type ExportProgress =
   | { format: Format; status: 'done'; result: ExportedVideo }
   | { format: Format; status: 'error'; message: string }
 
+export interface ExportVideoOptions {
+  /** The file the videos are written as. MP4 unless asked otherwise. */
+  video?: VideoType
+  /** The file the posters are written as. PNG unless asked otherwise, and where the browser cannot write the other. */
+  image?: ImageType
+  signal?: AbortSignal
+}
+
 /**
- * Render one MP4 and one PNG poster per format, one format after the other.
+ * Render one video and one poster per format, one format after the other.
  * Every video starts at the scene's poster frame, so frame 1 (what a feed shows
  * before playback) is the finished logo. A failed format is reported through
  * `onProgress` and does not stop the others; aborting the signal does.
@@ -36,14 +54,15 @@ export async function exportVideos(
   project: RenderProject,
   formats: Format[],
   onProgress: (progress: ExportProgress) => void,
-  signal?: AbortSignal,
+  options: ExportVideoOptions = {},
 ): Promise<ExportedVideo[]> {
+  const { video = DEFAULT_VIDEO_TYPE, image = DEFAULT_IMAGE_TYPE, signal } = options
   const results: ExportedVideo[] = []
   for (const format of formats) {
     if (signal?.aborted) break
     try {
       onProgress({ format, status: 'rendering', progress: 0 })
-      const result = await exportVideo(project, format, (progress) => onProgress({ format, status: 'rendering', progress }), signal)
+      const result = await exportVideo(project, format, video, image, (progress) => onProgress({ format, status: 'rendering', progress }), signal)
       results.push(result)
       onProgress({ format, status: 'done', result })
     } catch (e) {
@@ -57,6 +76,8 @@ export async function exportVideos(
 async function exportVideo(
   project: RenderProject,
   format: Format,
+  type: VideoType,
+  image: ImageType,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<ExportedVideo> {
@@ -67,11 +88,12 @@ async function exportVideo(
     let poster: Blob | null = null
     let unsettled = 0
     const video = await encodeVideo(
+      type,
       format.width,
       format.height,
       async (index) => {
         if (!(await stage.render((scene.posterT + index / FRAME_COUNT) % 1))) unsettled++
-        if (index === 0) poster = await canvasBlob(stage.canvas, 'image/png')
+        if (index === 0) poster = await canvasBlob(stage.canvas, IMAGE_TYPES[image].mime, IMAGE_TYPES[image].quality)
         return stage.canvas
       },
       onProgress,
@@ -81,9 +103,10 @@ async function exportVideo(
     return {
       format,
       video,
-      videoName: fileNameFor(project.name, format),
+      videoName: fileNameFor(project.name, format, type),
       poster: poster!,
-      posterName: posterNameFor(project.name, format),
+      // Named by what the browser wrote: a canvas that cannot write the type answers with a PNG.
+      posterName: posterNameFor(project.name, format, imageTypeOf(poster!)),
     }
   } finally {
     stage.dispose()
@@ -93,7 +116,7 @@ async function exportVideo(
 export interface PosterOptions {
   /** Width in pixels. Defaults to the format's export width. */
   width?: number
-  type?: 'image/png' | 'image/jpeg'
+  type?: 'image/png' | 'image/jpeg' | 'image/webp'
   quality?: number
 }
 

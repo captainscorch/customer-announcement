@@ -11,12 +11,11 @@ import {
   TldrawUiDropdownMenuTrigger,
   TldrawUiIcon,
 } from 'tldraw'
-import { useAppTheme } from '../app/AppShell'
 import { useDeletions } from '../app/deletions'
 import { getScene, renderedTheme, renderPoster, ScenePreview, scenes } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { HoldMenuItem } from '../components/HoldMenuItem'
-import { PreferencesSubmenu } from '../components/menus'
+import { PreferenceItems } from '../components/menus'
 import { TextField } from '../components/Sidebar'
 import { SolidButton } from '../components/ui'
 import { listProjects } from '../lib/db'
@@ -55,7 +54,7 @@ export function Dashboard() {
             </TldrawUiButton>
           </TldrawUiDropdownMenuTrigger>
           <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="start" alignOffset={0} sideOffset={0}>
-            <PreferencesSubmenu />
+            <PreferenceItems />
           </TldrawUiDropdownMenuContent>
         </TldrawUiDropdownMenuRoot>
         <h1 className="ca-dashboard__title">Customer announcements</h1>
@@ -118,7 +117,6 @@ const POSTER_FORMAT = getFormat('landscape')
  */
 function EmptyDashboard({ onCreate }: { onCreate: () => void }) {
   const actions = useProjectActions()
-  const { theme } = useAppTheme()
   const [logo, setLogo] = useState<PreparedLogo | null>(null)
   const [posters, setPosters] = useState<Partial<Record<SceneId, string>>>({})
   const [playing, setPlaying] = useState<SceneId | null>(null)
@@ -126,9 +124,9 @@ function EmptyDashboard({ onCreate }: { onCreate: () => void }) {
 
   const settings = useMemo<Settings | null>(() => {
     if (!logo || !SAMPLE) return null
-    const base = { ...DEFAULT_SETTINGS, theme }
-    return withCustomerName({ ...base, theme: renderedTheme(base, logo) }, SAMPLE.name)
-  }, [logo, theme])
+    // A new video's settings, so the cards show what a click on them opens: a light video, also in the dark app.
+    return withCustomerName({ ...DEFAULT_SETTINGS, theme: renderedTheme(DEFAULT_SETTINGS, logo) }, SAMPLE.name)
+  }, [logo])
 
   useEffect(() => {
     if (!SAMPLE) return
@@ -168,7 +166,7 @@ function EmptyDashboard({ onCreate }: { onCreate: () => void }) {
     if (!SAMPLE || busy) return
     setBusy(true)
     try {
-      await actions.createFromSample(SAMPLE, sceneId, theme)
+      await actions.createFromSample(SAMPLE, sceneId)
     } finally {
       setBusy(false)
     }
@@ -195,7 +193,7 @@ function EmptyDashboard({ onCreate }: { onCreate: () => void }) {
                 onFocus={() => mayPlay(scene.id) && setPlaying(scene.id)}
                 onBlur={() => setPlaying((current) => (current === scene.id ? null : current))}
               >
-                <span className={`ca-card__thumb ca-card__thumb--${settings?.theme ?? theme}`}>
+                <span className={`ca-card__thumb ca-card__thumb--${settings?.theme ?? DEFAULT_SETTINGS.theme}`}>
                   {posters[scene.id] && <img src={posters[scene.id]} alt="" draggable={false} />}
                   {playing === scene.id && logo && settings && (
                     <span className="ca-card__live">

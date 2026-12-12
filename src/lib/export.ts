@@ -1,35 +1,122 @@
-import { BufferTarget, canEncodeVideo, Mp4OutputFormat, Output, Quality, VideoSample, VideoSampleSource } from 'mediabunny'
+import {
+  BufferTarget,
+  canEncodeVideo,
+  Mp4OutputFormat,
+  Output,
+  Quality,
+  VideoSample,
+  VideoSampleSource,
+  WebMOutputFormat,
+} from 'mediabunny'
 import { FPS, FRAME_COUNT, type Format } from './types'
 
 export function canExportVideo(): boolean {
   return typeof window !== 'undefined' && 'VideoEncoder' in window && 'VideoFrame' in window
 }
 
+/** The file a video is exported as. */
+export type VideoType = 'mp4' | 'webm'
+
+interface VideoTypeSpec {
+  label: string
+  /** The codec in the file, as people call it. */
+  codecLabel: string
+  codec: 'avc' | 'vp9'
+  extension: string
+  mime: string
+  /** Bits per pixel per frame. Crisp for flat logo artwork without bloated files. */
+  bitsPerPixel: number
+}
+
 /**
- * Encode one loop as H.264 MP4. `frameAt` puts frame `index` on a canvas and
- * returns it; where the pixels come from is up to the caller.
+ * MP4 with H.264 is what every platform takes as an upload. WebM with VP9 is for a website: about
+ * a third smaller at the same sharpness, and played by every current browser.
+ */
+export const VIDEO_TYPES: Record<VideoType, VideoTypeSpec> = {
+  mp4: { label: 'MP4', codecLabel: 'H.264', codec: 'avc', extension: 'mp4', mime: 'video/mp4', bitsPerPixel: 0.15 },
+  webm: { label: 'WebM', codecLabel: 'VP9', codec: 'vp9', extension: 'webm', mime: 'video/webm', bitsPerPixel: 0.1 },
+}
+
+export const DEFAULT_VIDEO_TYPE: VideoType = 'mp4'
+
+/** The file a poster or cover is exported as. */
+export type ImageType = 'png' | 'webp'
+
+interface ImageTypeSpec {
+  label: string
+  extension: string
+  mime: 'image/png' | 'image/webp'
+  /** For `canvas.toBlob`. PNG has none. */
+  quality?: number
+}
+
+/**
+ * PNG is lossless and opens everywhere. WebP is for a website: at this quality a poster is a
+ * quarter of the PNG and shows no difference on flat logo artwork. (Chrome's WebP at quality 1 is
+ * larger than the PNG.) No AVIF: no browser encodes it from a canvas.
+ */
+export const IMAGE_TYPES: Record<ImageType, ImageTypeSpec> = {
+  png: { label: 'PNG', extension: 'png', mime: 'image/png' },
+  webp: { label: 'WebP', extension: 'webp', mime: 'image/webp', quality: 0.9 },
+}
+
+export const DEFAULT_IMAGE_TYPE: ImageType = 'png'
+
+/**
+ * Whether this browser's canvas encodes the type. A canvas asked for a type it does not know
+ * answers with a PNG and no error, which is what Safari does with WebP.
+ */
+export function canEncodeImageType(type: ImageType): boolean {
+  if (type === 'png') return true
+  if (typeof document === 'undefined') return false
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  return canvas.toDataURL(IMAGE_TYPES[type].mime).startsWith(`data:${IMAGE_TYPES[type].mime}`)
+}
+
+/** The type an encoded image really has, whatever was asked for. */
+export function imageTypeOf(blob: Blob): ImageType {
+  return blob.type === IMAGE_TYPES.webp.mime ? 'webp' : 'png'
+}
+
+function qualityOf(type: VideoType, width: number, height: number): Quality {
+  return new Quality({ bitrate: Math.round(width * height * FPS * VIDEO_TYPES[type].bitsPerPixel) })
+}
+
+/** Whether this browser can encode the type's codec, asked for a full HD frame. */
+export async function canEncodeVideoType(type: VideoType, width = 1920, height = 1080): Promise<boolean> {
+  if (!canExportVideo()) return false
+  return canEncodeVideo(VIDEO_TYPES[type].codec, { width, height, quality: qualityOf(type, width, height), frameRate: FPS }).catch(() => false)
+}
+
+/**
+ * Encode one loop as H.264 in MP4 or as VP9 in WebM. `frameAt` puts frame
+ * `index` on a canvas and returns it; where the pixels come from is up to the
+ * caller.
  *
  * Mediabunny drives the browser's WebCodecs encoder and writes the file. It
- * picks the H.264 profile and level that fit the size, and `add` resolves only
- * when encoder and writer are ready for the next frame.
+ * picks the profile and level that fit the size, and `add` resolves only when
+ * encoder and writer are ready for the next frame.
  */
 export async function encodeVideo(
+  type: VideoType,
   width: number,
   height: number,
   frameAt: (index: number) => Promise<HTMLCanvasElement>,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  // ~0.15 bits per pixel per frame: crisp for flat logo artwork without bloated files.
-  const quality = new Quality({ bitrate: Math.round(width * height * FPS * 0.15) })
-  if (!(await canEncodeVideo('avc', { width, height, quality, frameRate: FPS }))) {
-    throw new Error('This browser cannot encode H.264 video. Try the latest Chrome or Edge.')
+  const { codec, codecLabel, mime } = VIDEO_TYPES[type]
+  const quality = qualityOf(type, width, height)
+  if (!(await canEncodeVideo(codec, { width, height, quality, frameRate: FPS }))) {
+    throw new Error(`This browser cannot encode ${codecLabel} video. Try the latest Chrome or Edge.`)
   }
 
   const target = new BufferTarget()
-  // The index sits at the start of the file, so a feed can play it while it loads.
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target })
-  const source = new VideoSampleSource({ codec: 'avc', quality, keyFrameInterval: 1 })
+  // In an MP4 the index sits at the start of the file, so a feed can play it while it loads.
+  const format = type === 'mp4' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat()
+  const output = new Output({ format, target })
+  const source = new VideoSampleSource({ codec, quality, keyFrameInterval: 1 })
   // Every timestamp is snapped to the frame rate: 240 frames are 8.000 s.
   output.addVideoTrack(source, { frameRate: FPS })
   await output.start()
@@ -55,26 +142,31 @@ export async function encodeVideo(
   }
 
   onProgress(1)
-  return new Blob([target.buffer!], { type: 'video/mp4' })
+  return new Blob([target.buffer!], { type: mime })
 }
 
-export function fileNameFor(projectName: string, format: Format): string {
+/** What every file of one format is called, before its ending. */
+function baseNameFor(projectName: string, format: Format): string {
   const slug =
     projectName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'logo-loop'
-  return `${slug}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}.mp4`
+  return `${slug}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}`
 }
 
-/** The poster frame that goes with a video: same name, PNG. */
-export function posterNameFor(projectName: string, format: Format): string {
-  return fileNameFor(projectName, format).replace(/\.mp4$/, '-poster.png')
+export function fileNameFor(projectName: string, format: Format, type: VideoType = DEFAULT_VIDEO_TYPE): string {
+  return `${baseNameFor(projectName, format)}.${VIDEO_TYPES[type].extension}`
+}
+
+/** The poster frame that goes with a video: same name, as an image. */
+export function posterNameFor(projectName: string, format: Format, type: ImageType = DEFAULT_IMAGE_TYPE): string {
+  return `${baseNameFor(projectName, format)}-poster.${IMAGE_TYPES[type].extension}`
 }
 
 /** The 3:4 cover of a project: one per export, whatever the formats. */
-export function coverNameFor(projectName: string, format: Format): string {
-  return fileNameFor(projectName, format).replace(/\.mp4$/, '-cover.png')
+export function coverNameFor(projectName: string, format: Format, type: ImageType = DEFAULT_IMAGE_TYPE): string {
+  return `${baseNameFor(projectName, format)}-cover.${IMAGE_TYPES[type].extension}`
 }
 
 export function downloadBlob(blob: Blob, fileName: string) {

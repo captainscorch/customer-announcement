@@ -11,11 +11,19 @@ import {
   TldrawUiDropdownMenuTrigger,
   useDialogs,
 } from 'tldraw'
-import { renderPoster, renderedTheme, scenes } from '../app/engineAdapter'
+import {
+  DEFAULT_IMAGE_TYPE,
+  DEFAULT_VIDEO_TYPE,
+  renderPoster,
+  renderedTheme,
+  scenes,
+  type ImageType,
+  type VideoType,
+} from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { ExportDialog } from '../components/ExportDialog'
 import { HoldMenuItem } from '../components/HoldMenuItem'
-import { PreferencesSubmenu } from '../components/menus'
+import { PreferenceItems } from '../components/menus'
 import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
@@ -49,6 +57,8 @@ export function Editor() {
   const [activeFormatId, setActiveFormatId] = useState<string | null>(null)
   const [showSafeZone, setShowSafeZone] = useState(false)
   const [withPoster, setWithPoster] = useState(true)
+  const [videoType, setVideoType] = useState<VideoType>(DEFAULT_VIDEO_TYPE)
+  const [imageType, setImageType] = useState<ImageType>(DEFAULT_IMAGE_TYPE)
 
   // ── Load ──
   useEffect(() => {
@@ -251,6 +261,8 @@ export function Editor() {
           project={{ name: current.name, settings: videoSettings, logo }}
           formats={formats}
           poster={withPoster}
+          video={videoType}
+          image={imageType}
           onClose={onClose}
         />
       ),
@@ -291,7 +303,7 @@ export function Editor() {
               </TldrawUiButton>
             </TldrawUiDropdownMenuItem>
           </TldrawUiDropdownMenuGroup>
-          <PreferencesSubmenu />
+          <PreferenceItems />
           <TldrawUiDropdownMenuGroup>
             <HoldMenuItem label="Delete" hint="Hold to delete" onConfirm={() => actions.remove(current, () => navigate('/'))} />
           </TldrawUiDropdownMenuGroup>
@@ -321,6 +333,10 @@ export function Editor() {
         onToggleFormat={toggleFormat}
         withPoster={withPoster}
         onWithPoster={setWithPoster}
+        videoType={videoType}
+        onVideoType={setVideoType}
+        imageType={imageType}
+        onImageType={setImageType}
         onExport={startExport}
       />
       <Stage

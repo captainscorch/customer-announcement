@@ -9,7 +9,16 @@ import {
   TldrawUiDialogHeader,
   TldrawUiDialogTitle,
 } from 'tldraw'
-import { exportsCover, exportVideos, type ExportedFile, type ExportProject } from '../app/engineAdapter'
+import {
+  exportsCover,
+  exportVideos,
+  IMAGE_TYPES,
+  VIDEO_TYPES,
+  type ExportedFile,
+  type ExportProject,
+  type ImageType,
+  type VideoType,
+} from '../app/engineAdapter'
 import { downloadBlob } from '../lib/export'
 import { COVER_FORMAT, FPS, LOOP_SECONDS, type Format } from '../lib/types'
 import { FormatIcon } from './ui'
@@ -25,11 +34,15 @@ export function ExportDialog({
   project,
   formats,
   poster,
+  video,
+  image,
   onClose,
 }: {
   project: ExportProject
   formats: Format[]
   poster: boolean
+  video: VideoType
+  image: ImageType
   onClose: () => void
 }) {
   // One row per video, and one for the 3:4 cover if the export comes with it.
@@ -39,11 +52,11 @@ export function ExportDialog({
   )
 
   // The project as it was when the dialog opened.
-  const source = useRef({ project, formats, poster })
+  const source = useRef({ project, formats, poster, video, image })
 
   useEffect(() => {
     const controller = new AbortController()
-    const { project, formats, poster } = source.current
+    const { project, formats, poster, video, image } = source.current
     exportVideos(
       project,
       formats,
@@ -52,7 +65,7 @@ export function ExportDialog({
         const { formatId, ...job } = progress
         setJobs((all) => ({ ...all, [formatId]: job }))
       },
-      { poster, signal: controller.signal },
+      { poster, video, image, signal: controller.signal },
     )
     return () => controller.abort()
   }, [])
@@ -116,7 +129,7 @@ export function ExportDialog({
                         onClick={() => downloadBlob(file.blob, file.fileName)}
                       >
                         <TldrawUiButtonIcon icon="download" small />
-                        <TldrawUiButtonLabel>{file.kind === 'video' ? 'MP4' : 'PNG'}</TldrawUiButtonLabel>
+                        <TldrawUiButtonLabel>{file.label}</TldrawUiButtonLabel>
                       </TldrawUiButton>
                     ))}
                   {job.status === 'error' && <span className="ca-danger">{job.message}</span>}
@@ -126,7 +139,8 @@ export function ExportDialog({
           })}
         </ul>
         <p className="ca-muted ca-export__note">
-          {LOOP_SECONDS} s loop · {FPS} fps · H.264 MP4{poster ? ' · PNG poster of the finished logo per format' : ''}
+          {LOOP_SECONDS} s loop · {FPS} fps · {VIDEO_TYPES[video].codecLabel} {VIDEO_TYPES[video].label}
+          {poster ? ` · ${IMAGE_TYPES[image].label} poster of the finished logo per format` : ''}
         </p>
       </TldrawUiDialogBody>
       <TldrawUiDialogFooter className="tlui-dialog__footer__actions">

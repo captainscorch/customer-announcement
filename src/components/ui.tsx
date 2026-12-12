@@ -3,13 +3,18 @@
  * structure of tldraw's style panel (toolbar, toggle group, icon toggle items), which itself needs
  * an editor and so cannot be mounted here.
  */
+import { DropdownMenu } from 'radix-ui'
 import { useRef, type ReactNode } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
   TldrawUiButtonLabel,
+  TldrawUiDropdownMenuContent,
+  TldrawUiDropdownMenuRoot,
+  TldrawUiDropdownMenuTrigger,
   TldrawUiGrid,
   TldrawUiIcon,
+  TldrawUiKbd,
   TldrawUiRow,
   TldrawUiShowTooltipsProvider,
   TldrawUiSlider,
@@ -152,6 +157,79 @@ export function TextPicker<T extends string>({
         </TldrawUiRow>
       </TldrawUiToolbarToggleGroup>
     </TldrawUiToolbar>
+  )
+}
+
+export interface MenuPickerItem<T extends string> extends PickerItem<T> {
+  /** What the option is, in a word or two, after its label. */
+  detail?: string
+  /** A shortcut in tldraw's notation, such as `shift+1`. The caller listens for it. */
+  kbd?: string
+  disabled?: boolean
+}
+
+/**
+ * One of a few options as a menu, after tldraw's zoom menu: a compact button that states the
+ * current value and opens tldraw's dropdown with every option, a check on the one in use and its
+ * shortcut. For a choice that is made rarely, where a row of buttons would spell out every option
+ * all the time. The options are a radio group; picking one closes the menu, like a select.
+ */
+export function MenuPicker<T extends string>({
+  id,
+  title,
+  value,
+  items,
+  onChange,
+  side = 'bottom',
+  align = 'end',
+  chevron = true,
+  className,
+}: {
+  /** Names the menu among tldraw's open menus. */
+  id: string
+  title: string
+  value: T
+  items: MenuPickerItem<T>[]
+  onChange: (value: T) => void
+  side?: 'top' | 'bottom'
+  align?: 'start' | 'center' | 'end'
+  /** A chevron after the value. tldraw's zoom button has none. */
+  chevron?: boolean
+  className?: string
+}) {
+  const current = items.find((item) => item.value === value) ?? items[0]
+  return (
+    <TldrawUiDropdownMenuRoot id={id}>
+      <TldrawUiDropdownMenuTrigger>
+        <TldrawUiButton
+          type="normal"
+          className={className ? `ca-menu-picker ${className}` : 'ca-menu-picker'}
+          title={`${title} — ${current.label}`}
+        >
+          <TldrawUiButtonLabel>{current.label}</TldrawUiButtonLabel>
+          {chevron && <TldrawUiButtonIcon icon="chevron-down" small />}
+        </TldrawUiButton>
+      </TldrawUiDropdownMenuTrigger>
+      <TldrawUiDropdownMenuContent className="ca-menu ca-menu--picker" side={side} align={align} alignOffset={4} sideOffset={side === 'top' ? 8 : 0}>
+        <DropdownMenu.RadioGroup className="tlui-menu__group" aria-label={title} value={value} onValueChange={(next) => onChange(next as T)}>
+          {items.map((item) => (
+            <DropdownMenu.RadioItem
+              key={item.value}
+              value={item.value}
+              disabled={item.disabled}
+              className="tlui-button tlui-button__menu tlui-button__checkbox"
+            >
+              <TldrawUiIcon small icon={item.value === value ? 'check' : 'none'} label="" aria-hidden />
+              <span className="tlui-button__label">
+                {item.label}
+                {item.detail && <span className="ca-menu-picker__detail"> · {item.detail}</span>}
+              </span>
+              {item.kbd && <TldrawUiKbd>{item.kbd}</TldrawUiKbd>}
+            </DropdownMenu.RadioItem>
+          ))}
+        </DropdownMenu.RadioGroup>
+      </TldrawUiDropdownMenuContent>
+    </TldrawUiDropdownMenuRoot>
   )
 }
 

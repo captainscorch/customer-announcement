@@ -171,6 +171,75 @@ body {
   display: contents;
 }
 
+/*
+ * The undo toast: tldraw's toast panel as one row. Title, "Undo" as a text button, and a small
+ * close button with tldraw's cross. tldraw's own toast with an action stacks the buttons under the
+ * title, with 16 px around it and "Close" as a second labelled button.
+ */
+.ca-toast {
+  align-items: center;
+  min-width: 0;
+  max-width: min(360px, calc(100vw - 2 * var(--tl-space-3)));
+  padding-left: var(--tl-space-4);
+}
+
+.ca-toast__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.ca-toast__undo.tlui-button {
+  flex-shrink: 0;
+  margin-left: var(--tl-space-2);
+  padding: 0 var(--tl-space-4);
+  font-weight: 500;
+}
+
+/* Smaller than a toolbar button: the row is as high as the text button beside it. */
+.ca-toast__close.tlui-button {
+  flex-shrink: 0;
+  width: 32px;
+  min-width: 32px;
+  margin-left: -4px;
+  color: var(--tl-color-text-3);
+}
+
+/*
+ * A menu of options with a check on the one in use, see MenuPicker. As wide as its options, not
+ * as a menu of commands.
+ */
+.ca-menu--picker > .tlui-menu__group {
+  min-width: 120px;
+}
+
+.ca-menu--picker [data-disabled] {
+  color: var(--tl-color-text-3);
+  cursor: default;
+}
+
+.ca-menu-picker__detail {
+  color: var(--tl-color-text-3);
+}
+
+/* The button that opens it states the value: text, then a chevron. */
+.ca-menu-picker.tlui-button {
+  gap: 2px;
+  padding: 0 var(--tl-space-4);
+}
+
+.ca-menu-picker .tlui-button__label {
+  flex-grow: 0;
+}
+
+.ca-menu-picker[data-state='open']::after {
+  background: var(--tl-color-muted-2);
+  opacity: 1;
+}
+
 .ca-menu--scroll {
   max-height: min(372px, var(--radix-dropdown-menu-content-available-height));
 }
@@ -318,6 +387,22 @@ body {
 
 .ca-card__thumb--dark {
   background: hsl(240, 5%, 6.5%);
+}
+
+/*
+ * In the dark app a dark video's thumbnail is nearly the colour of the page. A hairline in tldraw's
+ * divider colour marks its edge; it lies over the picture, whose own edge is the canvas. Below, the
+ * thumbnail has its divider already.
+ */
+.tl-theme__dark .ca-card__thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 1px solid var(--tl-color-divider);
+  border-bottom: none;
+  border-radius: var(--tl-radius-4) var(--tl-radius-4) 0 0;
+  pointer-events: none;
 }
 
 .ca-card__thumb img {
@@ -1027,6 +1112,51 @@ body {
   overflow: visible;
 }
 
+/*
+ * The selected format tab has one highlight that slides to the tab that was picked: the preview
+ * changes with it, so the eye is led there. Shape and colour are those of tldraw's own highlight
+ * (`.tlui-button[data-isactive]::after`), which the tabs themselves no longer draw. Short, and not
+ * at all with reduced motion. Only these tabs: tldraw's interface is crisp on purpose, and every
+ * other row of choices keeps its static highlight.
+ */
+.ca-tabs .tlui-row {
+  position: relative;
+}
+
+.ca-tabs__highlight {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  margin: 0;
+  border-radius: var(--tl-radius-2);
+  background: var(--tl-color-hint);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ca-tabs__highlight[data-shown='true'] {
+  opacity: 1;
+}
+
+.ca-tabs__highlight[data-slides='true'] {
+  transition:
+    transform 150ms ease-out,
+    width 150ms ease-out,
+    opacity 150ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ca-tabs__highlight[data-slides='true'] {
+    transition: none;
+  }
+}
+
+.ca-tabs .tlui-toolbar-toggle-group-item[data-isactive='true']::after,
+.ca-tabs .tlui-toolbar-toggle-group-item[data-isactive='true']:not(:disabled, [data-disabled], :focus-visible):active:after {
+  background: none;
+}
+
 .ca-tabs > .tlui-toolbar-toggle-group:not(:last-child) {
   border-right: 1px solid var(--tl-color-divider);
   margin-right: 2px;
@@ -1169,6 +1299,18 @@ body {
 
 .ca-zoom {
   flex-shrink: 0;
+}
+
+/* The width of tldraw's zoom button, so "Fit" and "100%" open the same button. */
+.ca-zoom .ca-menu-picker.tlui-button {
+  justify-content: center;
+  min-width: 60px;
+  padding: 0;
+}
+
+/* Only there to hear a press on the timeline; the slider lays itself out in the transport. */
+.ca-transport__scrub {
+  display: contents;
 }
 
 .ca-transport .tlui-slider__container {

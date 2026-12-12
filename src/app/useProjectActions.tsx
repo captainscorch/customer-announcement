@@ -8,7 +8,6 @@ import { withCustomerName, type SceneId } from '../lib/settings'
 import { getFormat } from '../lib/types'
 import { useDeletions } from './deletions'
 import { renderedTheme, renderPoster } from './engineAdapter'
-import type { AppTheme } from './AppShell'
 import type { ProjectRecord } from '../lib/types'
 
 type ProjectRef = Pick<ProjectRecord, 'id' | 'name'>
@@ -37,13 +36,15 @@ export function useProjectActions() {
 
       /**
        * A finished video to play with: named after the sample, with its logo, in the given style
-       * and on the canvas the app shows. Opens in the editor, and has its card on the dashboard.
+       * and with a new video's settings otherwise. That makes it light whatever theme the app is
+       * in: the app's theme is the interface's, a video's is its own. Opens in the editor, and has
+       * its card on the dashboard.
        */
-      async createFromSample(sample: SampleLogo, sceneId: SceneId, theme: AppTheme) {
+      async createFromSample(sample: SampleLogo, sceneId: SceneId) {
         const file = await loadSampleLogo(sample)
         const logo = await prepareLogo(file)
         const project = await createProject(sample.name)
-        const settings = { ...project.settings, sceneId, theme }
+        const settings = { ...project.settings, sceneId }
         settings.theme = renderedTheme(settings, logo)
         await putLogo(project.id, file)
         const thumbnail = await renderPoster({

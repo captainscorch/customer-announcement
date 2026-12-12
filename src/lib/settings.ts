@@ -38,8 +38,8 @@ export interface Settings {
   /** Which scene from the engine's registry renders the video. */
   sceneId: SceneId
   /**
-   * The customer's name as the video shows it: on the name tag of the cursor that draws the logo,
-   * on a sticky note, in tldraw's people menu. Stored empty while it follows the video's title;
+   * The customer's name as the video shows it: on the name tag of the cursor that draws the logo
+   * and on a sticky note. Stored empty while it follows the video's title;
    * the editor fills the title in before the engine reads it, see `withCustomerName`.
    */
   customerName: string

@@ -8,7 +8,7 @@ import 'tldraw/tldraw.css'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import type { Format } from '../lib/types'
-import { setPeopleMenu, VIDEO_OPTIONS, videoChrome, videoOverlays } from './chrome'
+import { VIDEO_OPTIONS, videoChrome, videoOverlays } from './chrome'
 import { syncLocalCursor } from './cursor'
 import './engine.css'
 import { measureFrame, setFrame } from './frame'
@@ -133,9 +133,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 
   const editorHost = document.createElement('div')
   editorHost.className = 'engine-editor'
-  // Read by engine.css: the toolbar moves up by what a story or reel covers, the people menu into the safe zone.
+  // Read by engine.css: the toolbar moves up by what a story or reel covers.
   editorHost.style.setProperty('--engine-inset-bottom', `${layout.inset.bottom}px`)
-  for (const side of ['top', 'right'] as const) editorHost.style.setProperty(`--engine-safe-${side}`, `${layout.safe[side]}px`)
 
   const cursor = document.createElement('img')
   cursor.className = 'engine-cursor'
@@ -215,7 +214,6 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   let repaint = false
 
   const apply = (t: number) => {
-    setPeopleMenu(editor, !!logo && !!scene.peopleMenu)
     if (logo) scene.apply(editor, t, logo, settings)
     else clearScene(editor)
     syncLocalCursor(editor, cursor, settings.showCursors)
@@ -246,7 +244,6 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       if (next.scene) scene = next.scene
       if (next.settings) {
         settings = { ...next.settings, theme }
-        if (viewer.get().name !== viewerPreferences(settings).name) viewer.set(viewerPreferences(settings))
       }
     },
     resize(pixelWidth) {
@@ -298,15 +295,16 @@ async function waitFor(condition: () => boolean, timeoutMs: number) {
 }
 
 /**
- * The local user: whoever watches the canvas. That is the customer, so tldraw's
- * people menu lists them under their own name. Preferences live in memory, so
- * the stage neither reads nor writes the visitor's tldraw settings.
+ * The local user: whoever watches the canvas. Their name and colour are in no
+ * picture, since the video has no people menu; both are fixed all the same, so
+ * a frame never depends on what tldraw would roll per page load. Preferences
+ * live in memory, so the stage neither reads nor writes the visitor's tldraw
+ * settings.
  */
 function viewerPreferences(settings: Settings): TLUserPreferences {
   return {
     id: 'local',
-    name: settings.customerName.trim() || 'You',
-    // A fixed colour: tldraw would roll one per page load, and it shows in the people menu.
+    name: 'You',
     color: '#FF802B',
     locale: 'en',
     animationSpeed: 0,

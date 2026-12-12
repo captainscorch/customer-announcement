@@ -11,7 +11,19 @@ import {
   TldrawUiIcon,
   type TLUiIconType,
 } from 'tldraw'
-import { canExport, canvasColor, renderedTheme, scenes } from '../app/engineAdapter'
+import {
+  canExport,
+  canvasColor,
+  exportableImageTypes,
+  exportableVideoTypes,
+  IMAGE_TYPES,
+  renderedTheme,
+  scenes,
+  VIDEO_TYPES,
+  type ImageType,
+  type VideoType,
+} from '../app/engineAdapter'
+import { useMoreOptions } from '../app/AppShell'
 import { sceneUses, showsNames } from '../app/sceneControls'
 import { hexToRgb } from '../lib/color'
 import { ACCEPTED_TYPES, lowContrastShare, type PreparedLogo } from '../lib/logo'
@@ -37,6 +49,7 @@ import { FORMATS, needsCover } from '../lib/types'
 import {
   FormatIcon,
   IconPicker,
+  MenuPicker,
   Notice,
   PalettePicker,
   Row,
@@ -45,6 +58,7 @@ import {
   TextPicker,
   Toggle,
   ValueSlider,
+  type MenuPickerItem,
   type PickerItem,
 } from './ui'
 
@@ -52,6 +66,20 @@ type Update = <K extends keyof Settings>(key: K, value: Settings[K]) => void
 
 /** Above this share of hard-to-see pixels the logo counts as low in contrast. */
 const LOW_CONTRAST = 0.2
+
+/** MP4 for uploading to a platform, WebM for a website. */
+const VIDEO_TYPE_ITEMS: MenuPickerItem<VideoType>[] = (Object.keys(VIDEO_TYPES) as VideoType[]).map((type) => ({
+  value: type,
+  label: VIDEO_TYPES[type].label,
+  detail: type === 'webm' ? `${VIDEO_TYPES[type].codecLabel}, for the web` : VIDEO_TYPES[type].codecLabel,
+}))
+
+/** PNG for a post's thumbnail, WebP for a website. Only the types this browser's canvas writes: Safari has no WebP. */
+const IMAGE_TYPE_ITEMS: MenuPickerItem<ImageType>[] = exportableImageTypes().map((type) => ({
+  value: type,
+  label: IMAGE_TYPES[type].label,
+  detail: type === 'webp' ? 'smaller, for the web' : undefined,
+}))
 
 // The icons are the ones tldraw's style panel shows for the same values.
 const STROKE_ITEMS: (PickerItem<Settings['strokeSize']> & { icon: TLUiIconType })[] = [
@@ -110,6 +138,10 @@ export function Sidebar({
   onToggleFormat,
   withPoster,
   onWithPoster,
+  videoType,
+  onVideoType,
+  imageType,
+  onImageType,
   onExport,
 }: {
   header: ReactNode
@@ -133,6 +165,10 @@ export function Sidebar({
   onToggleFormat: (id: string) => void
   withPoster: boolean
   onWithPoster: (withPoster: boolean) => void
+  videoType: VideoType
+  onVideoType: (type: VideoType) => void
+  imageType: ImageType
+  onImageType: (type: ImageType) => void
   onExport: () => void
 }) {
   const uses = (control: Parameters<typeof sceneUses>[1]) => sceneUses(settings.sceneId, control)
@@ -143,6 +179,13 @@ export function Sidebar({
     return changed ? () => onReset(keys) : undefined
   }
 
+  // On rails unless "More options" is on: the video's theme, the dash style and the extra large
+  // stroke are put away. One that a video already uses stays, so no setting is out of reach.
+  const { moreOptions } = useMoreOptions()
+  const showTheme = moreOptions || settings.theme !== DEFAULT_SETTINGS.theme
+  const showDash = uses('dash') && (moreOptions || settings.dash !== DEFAULT_SETTINGS.dash)
+  const strokeItems = moreOptions || settings.strokeSize === 'xl' ? STROKE_ITEMS : STROKE_ITEMS.filter((item) => item.value !== 'xl')
+
   const lookKeys: (keyof Settings)[] = ['colorSource', 'paletteColor', 'theme', 'strokeSize', 'showTldrawMark']
   if (uses('fill')) lookKeys.push('fill')
   if (uses('dash')) lookKeys.push('dash')
@@ -150,6 +193,18 @@ export function Sidebar({
   if (uses('tileShadow')) lookKeys.push('tileShadow')
 
   const exportSupported = canExport()
+  // Asked of the browser once. Until it answers, every type is on offer.
+  const [videoTypes, setVideoTypes] = useState<VideoType[] | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void exportableVideoTypes().then((types) => !cancelled && setVideoTypes(types))
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  const videoItems = VIDEO_TYPE_ITEMS.map((item) =>
+    videoTypes && !videoTypes.includes(item.value) ? { ...item, detail: 'not in this browser', disabled: true } : item,
+  )
   const count = settings.formats.length
   const exportHint = !exportSupported
     ? 'Video export needs a recent Chrome, Edge or Safari.'
@@ -233,7 +288,7 @@ export function Sidebar({
             <IconPicker
               title="Stroke"
               value={settings.strokeSize}
-              items={STROKE_ITEMS}
+              items={strokeItems}
               onChange={(v) => update('strokeSize', v)}
             />
           </Row>
@@ -242,14 +297,16 @@ export function Sidebar({
               <IconPicker title="Fill" value={settings.fill} items={FILL_ITEMS} onChange={(v) => update('fill', v)} />
             </Row>
           )}
-          {uses('dash') && (
+          {showDash && (
             <Row label="Dash">
               <IconPicker title="Dash" value={settings.dash} items={DASH_ITEMS} onChange={(v) => update('dash', v)} />
             </Row>
           )}
-          <Row label="Theme">
-            <TextPicker title="Theme" value={settings.theme} items={THEME_ITEMS} onChange={(v) => update('theme', v)} />
-          </Row>
+          {showTheme && (
+            <Row label="Theme">
+              <TextPicker title="Theme" value={settings.theme} items={THEME_ITEMS} onChange={(v) => update('theme', v)} />
+            </Row>
+          )}
           {uses('tileShadow') && (
             <Row label="Shadow">
               <TextPicker
@@ -345,15 +402,23 @@ export function Sidebar({
       <footer className="ca-sidebar__footer">
         <header className="ca-section__header">
           <h3 className="ca-section__title">Export</h3>
-          <span className="ca-section__aside">MP4</span>
         </header>
+        <Row label="Export as">
+          <MenuPicker id="export-video" title="Export as" value={videoType} items={videoItems} onChange={onVideoType} side="top" />
+        </Row>
         <Toggle
-          label="Include PNG posters"
+          // Where the browser writes PNG only, there is no choice below and the toggle names the type.
+          label={IMAGE_TYPE_ITEMS.length > 1 ? 'Include posters' : 'Include PNG posters'}
           // One still per format; 4:5 and 9:16 bring a cover for Instagram's grid.
           detail={needsCover(settings.formats) ? 'One per format, plus a 3:4 cover' : 'One per format'}
           checked={withPoster}
           onChange={onWithPoster}
         />
+        {withPoster && IMAGE_TYPE_ITEMS.length > 1 && (
+          <Row label="Posters as">
+            <MenuPicker id="export-image" title="Posters as" value={imageType} items={IMAGE_TYPE_ITEMS} onChange={onImageType} side="top" />
+          </Row>
+        )}
         {exportHint && <p className="ca-sidebar__hint">{exportHint}</p>}
         <div className="ca-sidebar__action">
           <SolidButton disabled={!!exportHint} onClick={onExport}>
