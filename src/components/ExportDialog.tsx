@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { downloadBlob, exportVideo, fileNameFor } from '../lib/export'
+import { exportVideos, fromPrototypeSettings, type ExportedVideo } from '../engine'
+import { downloadBlob } from '../lib/export'
 import type { PreparedLogo } from '../lib/logo'
 import { LOOP_SECONDS, type Format, type Settings } from '../lib/types'
 import { Modal } from './Modal'
@@ -7,7 +8,7 @@ import { Modal } from './Modal'
 type JobState =
   | { status: 'queued' }
   | { status: 'rendering'; progress: number }
-  | { status: 'done'; blob: Blob }
+  | { status: 'done'; result: ExportedVideo }
   | { status: 'error'; message: string }
 
 export function ExportDialog({
@@ -34,26 +35,19 @@ export function ExportDialog({
     // Snapshot settings so edits during export don't change the output.
     const snapshot = structuredClone(settings)
 
-    ;(async () => {
-      for (const format of formats) {
-        if (controller.signal.aborted) return
-        try {
-          setJobs((j) => ({ ...j, [format.id]: { status: 'rendering', progress: 0 } }))
-          const blob = await exportVideo(
-            snapshot,
-            logo,
-            format,
-            (progress) => setJobs((j) => ({ ...j, [format.id]: { status: 'rendering', progress } })),
-            controller.signal,
-          )
-          setJobs((j) => ({ ...j, [format.id]: { status: 'done', blob } }))
-          downloadBlob(blob, fileNameFor(projectName, format))
-        } catch (e) {
+    if (logo) {
+      void exportVideos(
+        { name: projectName, logo, settings: fromPrototypeSettings(snapshot) },
+        formats,
+        (progress) => {
           if (controller.signal.aborted) return
-          setJobs((j) => ({ ...j, [format.id]: { status: 'error', message: (e as Error).message || 'Export failed' } }))
-        }
-      }
-    })()
+          const { format, ...job } = progress
+          setJobs((j) => ({ ...j, [format.id]: job }))
+          if (progress.status === 'done') download(progress.result)
+        },
+        controller.signal,
+      )
+    }
 
     return () => controller.abort()
     // Run once per dialog.
@@ -100,8 +94,8 @@ export function ExportDialog({
                   </div>
                 )}
                 {job.status === 'done' && (
-                  <button className="link-button" onClick={() => downloadBlob(job.blob, fileNameFor(projectName, f))}>
-                    Download again ({formatBytes(job.blob.size)})
+                  <button className="link-button" onClick={() => download(job.result)}>
+                    Download again ({formatBytes(job.result.video.size)})
                   </button>
                 )}
                 {job.status === 'error' && <span className="error small">{job.message}</span>}
@@ -110,9 +104,16 @@ export function ExportDialog({
           )
         })}
       </ul>
-      <p className="muted small">Files download automatically as each one finishes. Keep this tab open until they're all done.</p>
+      <p className="muted small">
+        Each video downloads with its first frame as a PNG poster. Keep this tab open and visible until they're all done.
+      </p>
     </Modal>
   )
+}
+
+function download(result: ExportedVideo) {
+  downloadBlob(result.video, result.videoName)
+  downloadBlob(result.poster, result.posterName)
 }
 
 function formatBytes(n: number): string {

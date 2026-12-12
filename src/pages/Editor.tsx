@@ -5,7 +5,8 @@ import { ExportDialog } from '../components/ExportDialog'
 import { Stage } from '../components/Stage'
 import { hexToRgb } from '../lib/color'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
-import { canExportVideo, renderThumbnail } from '../lib/export'
+import { fromPrototypeSettings, renderPoster } from '../engine'
+import { canExportVideo } from '../lib/export'
 import { ACCEPTED_TYPES, isAcceptedFile, logoPalettes, NEUTRAL_PALETTES, lowContrastShare, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import {
@@ -79,7 +80,14 @@ export function Editor() {
     const save = async () => {
       pendingSave.current = null
       try {
-        const thumbnail = await renderThumbnail(settings, logo)
+        // The dashboard shows the landscape poster frame: the finished logo on the tldraw canvas.
+        const thumbnail = logo
+          ? await renderPoster({ logo, settings: fromPrototypeSettings(settings) }, getFormat('landscape'), {
+              width: 640,
+              type: 'image/jpeg',
+              quality: 0.85,
+            })
+          : null
         await updateProject(id, { settings, name: name.trim() || 'Untitled', logoName, thumbnail })
         setSaveState('saved')
       } catch {
@@ -286,7 +294,16 @@ export function Editor() {
                       type="checkbox"
                       checked={checked}
                       onChange={() =>
-                        update('formats', checked ? settings.formats.filter((x) => x !== f.id) : [...settings.formats, f.id])
+                        // Ticking a size also shows it, so the preview follows the choice.
+                        setSettings((s) =>
+                          s
+                            ? {
+                                ...s,
+                                formats: checked ? s.formats.filter((x) => x !== f.id) : [...s.formats, f.id],
+                                previewFormat: checked ? s.previewFormat : f.id,
+                              }
+                            : s,
+                        )
                       }
                     />
                     <RatioIcon w={f.width} h={f.height} />
@@ -328,7 +345,14 @@ export function Editor() {
               ))
             )}
           </div>
-          <Stage settings={settings} logo={logo} format={previewFormat} onScaleLogo={scaleLogo} onDropFile={handleFile} />
+          <Stage
+            settings={settings}
+            logo={logo}
+            format={previewFormat}
+            onScaleLogo={scaleLogo}
+            onDropFile={handleFile}
+            suspended={exporting}
+          />
         </main>
       </div>
 

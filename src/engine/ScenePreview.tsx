@@ -1,0 +1,96 @@
+import { useEffect, useRef } from 'react'
+import type { PreparedLogo } from '../lib/logo'
+import type { Settings } from '../lib/settings'
+import { LOOP_SECONDS, type Format } from '../lib/types'
+import { getScene } from './scenes'
+import { mountStage, stageKey, type CaptureMode, type Stage } from './stage'
+
+export interface ScenePreviewProps {
+  sceneId: string
+  /** Without a logo the preview shows the empty tldraw canvas. */
+  logo: PreparedLogo | null
+  settings: Settings
+  format: Format
+  /**
+   * Position in the loop, 0 – 1, counted from the scene's poster frame: 0 is
+   * the first frame of the exported video. Read while paused (to scrub) and
+   * when playback starts.
+   */
+  t?: number
+  /** Run the loop in real time. Defaults to true. */
+  playing?: boolean
+  /** Called on every frame while playing, with the loop position. */
+  onTime?: (t: number) => void
+  /** Force a capture path, for testing the fallback. */
+  capture?: CaptureMode
+}
+
+/**
+ * A live preview of one scene in one format. What it shows is the engine's
+ * output canvas, the same pixels an export encodes; it fills its parent, which
+ * should have the format's aspect ratio.
+ */
+export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, capture }: ScenePreviewProps) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<Stage | null>(null)
+  const scene = getScene(sceneId)
+  // Latest values for the clock and for a stage that finishes mounting later.
+  const live = useRef({ t: t ?? 0, scene, onTime })
+  live.current.scene = scene
+  live.current.onTime = onTime
+
+  const show = () => stageRef.current?.show((live.current.scene.posterT + live.current.t) % 1)
+
+  // A stage is built for one format, logo and theme; anything else updates it in place.
+  const key = stageKey(format, logo, settings)
+  useEffect(() => {
+    let cancelled = false
+    let mounted: Stage | null = null
+    void mountStage(hostRef.current!, { format, scene: live.current.scene, logo, settings, capture }).then((stage) => {
+      if (cancelled) {
+        stage.dispose()
+        return
+      }
+      mounted = stage
+      stageRef.current = stage
+      show()
+    })
+    return () => {
+      cancelled = true
+      mounted?.dispose()
+      if (stageRef.current === mounted) stageRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, capture])
+
+  useEffect(() => {
+    stageRef.current?.update({ scene, settings })
+    show()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene, settings])
+
+  useEffect(() => {
+    if (playing || t === undefined) return
+    live.current.t = ((t % 1) + 1) % 1
+    show()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t, playing])
+
+  useEffect(() => {
+    if (!playing) return
+    let raf = 0
+    let last = performance.now()
+    const tick = (now: number) => {
+      live.current.t = (live.current.t + (now - last) / 1000 / LOOP_SECONDS) % 1
+      last = now
+      show()
+      live.current.onTime?.(live.current.t)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing])
+
+  return <div ref={hostRef} className="engine-preview" />
+}

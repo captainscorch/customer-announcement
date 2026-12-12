@@ -19,6 +19,7 @@ import { syncLocalCursor } from './cursor'
 import './engine.css'
 import { measureFrame, setFrame } from './frame'
 import { stageLayout, type StageLayout } from './layout'
+import { createMark, placeMark } from './mark'
 import { canvasColor, logoThemes } from './palette'
 import { nextFrame, settle } from './settle'
 import { clearScene, setTool } from './store'
@@ -75,6 +76,8 @@ export interface StageParts {
   canvas: HTMLCanvasElement
   stage: HTMLElement
   cursor: HTMLImageElement
+  /** The tldraw badge; a canvas, shown or hidden through its `display`. */
+  mark: HTMLCanvasElement
   layout: StageLayout
   background: string
 }
@@ -122,7 +125,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   cursor.className = 'engine-cursor'
   cursor.alt = ''
   cursor.style.display = 'none'
-  stage.append(editorHost, cursor)
+  const mark = createMark()
+  stage.append(editorHost, mark, cursor)
 
   // The editor works backstage, out of sight and out of the host's layout: tldraw
   // measures itself with getBoundingClientRect, so a host that scales its
@@ -181,8 +185,10 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   await nextFrame()
   await nextFrame()
   setFrame(editor, measureFrame(editor))
+  const editorOffset = { x: 0, y: layout.inset.top }
+  const hasMark = await placeMark(editor, mark, editorOffset, canvas.width / layout.width)
 
-  const parts: StageParts = { editor, canvas, stage, cursor, layout, background }
+  const parts: StageParts = { editor, canvas, stage, cursor, mark, layout, background }
   const painter: Painter = hybrid ? hybrid.createHybridPainter(parts) : createElementPainter(parts, source!)
 
   let disposed = false
@@ -192,7 +198,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   const apply = (t: number) => {
     if (logo) scene.apply(editor, t, logo, settings)
     else clearScene(editor)
-    syncLocalCursor(editor, cursor, { x: 0, y: layout.inset.top }, settings.showCursors)
+    syncLocalCursor(editor, cursor, editorOffset, settings.showCursors)
+    mark.style.display = hasMark && settings.showTldrawMark ? '' : 'none'
   }
 
   // Playback never queues paints: while one runs, the newest frame waits.

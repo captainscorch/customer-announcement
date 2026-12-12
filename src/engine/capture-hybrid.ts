@@ -8,7 +8,7 @@ import type { Painter, StageParts } from './stage'
  * 1. shapes: tldraw's own SVG export of the viewport, rasterised
  * 2. overlays (scribbles, collaborator cursors, selection): its overlay canvas
  * 3. UI: a DOM raster, cached until the UI's markup changes
- * 4. the local cursor image
+ * 4. the tldraw badge and the local cursor image
  *
  * It is slower than the HTML-in-canvas path and not pixel-identical to it:
  * the SVG export does not know the eraser's dimming, and pattern fills
@@ -30,7 +30,7 @@ export const inlineIconUrls: Record<string, string> = Object.fromEntries(
     .filter(([name]) => name !== '0_merged'),
 )
 
-export function createHybridPainter({ editor, canvas, stage, cursor, layout, background }: StageParts): Painter {
+export function createHybridPainter({ editor, canvas, stage, cursor, mark, layout, background }: StageParts): Painter {
   const container = editor.getContainer()
   const ctx = canvas.getContext('2d')!
   // Frames are composed off screen, so the visible canvas never shows half of one.
@@ -82,12 +82,19 @@ export function createHybridPainter({ editor, canvas, stage, cursor, layout, bac
     }
 
     // The SDK's license notice is part of the picture, as in the other capture path.
-    const mark = container.querySelector<HTMLElement>('.tl-watermark_SEE-LICENSE')
-    if (mark) {
-      const box = place(mark)
-      const key = `${mark.outerHTML}:${box.w}:${box.h}`
-      if (watermark?.key !== key) watermark = { key, image: await domToCanvas(mark, { scale }), x: box.x, y: box.y }
+    const notice = container.querySelector<HTMLElement>('.tl-watermark_SEE-LICENSE')
+    if (notice) {
+      const box = place(notice)
+      const key = `${notice.outerHTML}:${box.w}:${box.h}`
+      if (watermark?.key !== key) watermark = { key, image: await domToCanvas(notice, { scale }), x: box.x, y: box.y }
       fctx.drawImage(watermark.image, watermark.x, watermark.y, box.w, box.h)
+    }
+
+    if (mark.style.display !== 'none' && mark.width) {
+      const box = place(mark)
+      fctx.globalAlpha = Number(mark.style.opacity) || 1
+      fctx.drawImage(mark, box.x, box.y, box.w, box.h)
+      fctx.globalAlpha = 1
     }
 
     if (cursor.style.display !== 'none' && cursor.complete && cursor.naturalWidth) {

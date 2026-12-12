@@ -23,6 +23,8 @@ export interface Settings {
   /** One short line under the logo, at most 40 characters. Empty for none. */
   caption: string
   showToolbar: boolean
+  /** tldraw's "made with tldraw" badge in the bottom right corner, as the sender's mark. */
+  showTldrawMark: boolean
   tileShadow: 'off' | 'soft' | 'strong'
   /** Ids of the export formats, see `FORMATS`. */
   formats: string[]
@@ -45,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   collaborators: ['Steve', 'Lu', 'Peter'],
   caption: '',
   showToolbar: true,
+  showTldrawMark: true,
   tileShadow: 'soft',
   formats: ['square', 'vertical', 'landscape'],
 }

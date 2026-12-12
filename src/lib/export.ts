@@ -1,7 +1,5 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
-import type { PreparedLogo } from './logo'
-import { renderFrame } from './render'
-import { FPS, FRAME_COUNT, type Format, type Settings } from './types'
+import { FPS, FRAME_COUNT, type Format } from './types'
 
 export function canExportVideo(): boolean {
   return typeof window !== 'undefined' && 'VideoEncoder' in window && 'VideoFrame' in window
@@ -27,19 +25,17 @@ async function pickConfig(width: number, height: number): Promise<VideoEncoderCo
 
 const nextTick = () => new Promise((r) => setTimeout(r, 0))
 
-export async function exportVideo(
-  settings: Settings,
-  logo: PreparedLogo | null,
-  format: Format,
+/**
+ * Encode one loop as H.264 MP4. `frameAt` puts frame `index` on a canvas and
+ * returns it; where the pixels come from is up to the caller.
+ */
+export async function encodeVideo(
+  width: number,
+  height: number,
+  frameAt: (index: number) => Promise<HTMLCanvasElement>,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  const { width, height } = format
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d', { alpha: false })!
-
   const config = await pickConfig(width, height)
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
@@ -62,17 +58,15 @@ export async function exportVideo(
       if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError')
       if (encodeError) throw encodeError
 
-      renderFrame(ctx, width, height, i / FRAME_COUNT, settings, logo)
+      const canvas = await frameAt(i)
+      if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError')
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * frameDuration), duration: Math.round(frameDuration) })
       encoder.encode(frame, { keyFrame: i % FPS === 0 })
       frame.close()
 
       // Apply back-pressure and keep the UI responsive.
       while (encoder.encodeQueueSize > 6) await nextTick()
-      if (i % 4 === 0) {
-        onProgress(i / FRAME_COUNT)
-        await nextTick()
-      }
+      if (i % 4 === 0) onProgress(i / FRAME_COUNT)
     }
     await encoder.flush()
     if (encodeError) throw encodeError
@@ -85,19 +79,6 @@ export async function exportVideo(
   return new Blob([muxer.target.buffer], { type: 'video/mp4' })
 }
 
-export async function renderThumbnail(settings: Settings, logo: PreparedLogo | null): Promise<Blob | null> {
-  const width = 640
-  const height = 360
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')!
-  // Render a 1920×1080 composition at a third of the size so it matches the landscape export.
-  ctx.scale(width / 1920, height / 1080)
-  renderFrame(ctx, 1920, 1080, 0.5, settings, logo)
-  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85))
-}
-
 export function fileNameFor(projectName: string, format: Format): string {
   const slug =
     projectName
@@ -105,6 +86,11 @@ export function fileNameFor(projectName: string, format: Format): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'logo-loop'
   return `${slug}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}.mp4`
+}
+
+/** The poster frame that goes with a video: same name, PNG. */
+export function posterNameFor(projectName: string, format: Format): string {
+  return fileNameFor(projectName, format).replace(/\.mp4$/, '-poster.png')
 }
 
 export function downloadBlob(blob: Blob, fileName: string) {

@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { fromPrototypeSettings, ScenePreview } from '../engine'
 import type { PreparedLogo } from '../lib/logo'
-import { renderFrame } from '../lib/render'
 import { LOOP_SECONDS, type Format, type Settings } from '../lib/types'
 
 const PADDING = 48
@@ -15,26 +15,27 @@ export function Stage({
   format,
   onScaleLogo,
   onDropFile,
+  suspended = false,
 }: {
   settings: Settings
   logo: PreparedLogo | null
   format: Format
   onScaleLogo: (delta: number) => void
   onDropFile: (file: File) => void
+  /** Pause the preview, for example while an export is rendering. */
+  suspended?: boolean
 }) {
   const wrapRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const engineSettings = useMemo(() => fromPrototypeSettings(settings), [settings])
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [playing, setPlaying] = useState(true)
   const [time, setTime] = useState(0)
   const [dragOver, setDragOver] = useState(false)
 
-  // Latest values for the animation loop without restarting it.
-  const live = useRef({ settings, logo, format, time: 0, playing: true })
-  live.current.settings = settings
+  // Latest values for the wheel handler and the clock without re-subscribing.
+  const live = useRef({ logo, lastReported: -1 })
   live.current.logo = logo
-  live.current.format = format
-  live.current.playing = playing
 
   useLayoutEffect(() => {
     const el = wrapRef.current!
@@ -52,58 +53,27 @@ export function Stage({
   const cssW = Math.floor(format.width * fit)
   const cssH = Math.floor(format.height * fit)
 
-  const draw = () => {
-    const canvas = canvasRef.current
-    if (!canvas || !cssW || !cssH) return
-    const dpr = window.devicePixelRatio || 1
-    const pw = Math.round(cssW * dpr)
-    const ph = Math.round(cssH * dpr)
-    if (canvas.width !== pw || canvas.height !== ph) {
-      canvas.width = pw
-      canvas.height = ph
-    }
-    const ctx = canvas.getContext('2d')!
-    const { settings, logo, format, time } = live.current
-    const scale = pw / format.width
-    ctx.setTransform(scale, 0, 0, scale, 0, 0)
-    renderFrame(ctx, format.width, format.height, time / LOOP_SECONDS, settings, logo)
+  // The preview runs its own clock; report it to the timeline about 20 times a second.
+  const onTime = (t: number) => {
+    const seconds = t * LOOP_SECONDS
+    const rounded = Math.round(seconds * 20) / 20
+    if (rounded === live.current.lastReported) return
+    live.current.lastReported = rounded
+    setTime(seconds)
   }
-
-  useEffect(() => {
-    let raf = 0
-    let last = performance.now()
-    let lastReported = -1
-    const tick = (now: number) => {
-      const dt = (now - last) / 1000
-      last = now
-      if (live.current.playing) {
-        live.current.time = (live.current.time + dt) % LOOP_SECONDS
-      }
-      draw()
-      const rounded = Math.round(live.current.time * 20) / 20
-      if (rounded !== lastReported) {
-        lastReported = rounded
-        setTime(live.current.time)
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cssW, cssH])
 
   // Scroll / pinch over the frame to resize the logo.
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
+    const frame = frameRef.current
+    if (!frame) return
     const onWheel = (e: WheelEvent) => {
       if (!live.current.logo) return
       e.preventDefault()
       const factor = e.ctrlKey ? 0.01 : 0.0015
       onScaleLogo(-e.deltaY * factor)
     }
-    canvas.addEventListener('wheel', onWheel, { passive: false })
-    return () => canvas.removeEventListener('wheel', onWheel)
+    frame.addEventListener('wheel', onWheel, { passive: false })
+    return () => frame.removeEventListener('wheel', onWheel)
   }, [onScaleLogo])
 
   useEffect(() => {
@@ -134,8 +104,16 @@ export function Stage({
           if (file) onDropFile(file)
         }}
       >
-        <div className="stage-frame" style={{ width: cssW, height: cssH }}>
-          <canvas ref={canvasRef} style={{ width: cssW, height: cssH }} />
+        <div ref={frameRef} className="stage-frame" style={{ width: cssW, height: cssH }}>
+          <ScenePreview
+            sceneId={engineSettings.sceneId}
+            logo={logo}
+            settings={engineSettings}
+            format={format}
+            t={time / LOOP_SECONDS}
+            playing={playing && !suspended}
+            onTime={onTime}
+          />
           {!logo && (
             <div className="stage-placeholder">
               <strong>Drop a logo here</strong>
@@ -162,8 +140,7 @@ export function Stage({
           value={time}
           onChange={(e) => {
             setPlaying(false)
-            live.current.time = Number(e.target.value)
-            setTime(live.current.time)
+            setTime(Number(e.target.value))
           }}
           aria-label="Timeline"
         />
