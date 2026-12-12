@@ -30,7 +30,7 @@ try {
       const page = await openHarness(browser, query)
       const frames = times.length
         ? times.map((t) => ({ t, label: `t${t.toFixed(3)}` }))
-        : offsets.map((o) => ({ offset: o, label: `poster+${o.toFixed(2)}` }))
+        : offsets.map((o) => ({ offset: o, label: `poster+${o.toFixed(4)}` }))
       for (const frame of frames) {
         const dataUrl = await page.evaluate((f) => window.__engine.png(f.t ?? (window.__engine.posterT + f.offset) % 1), frame)
         const name = `${logo}-${format}-${frame.label}${capture ? `-${capture}` : ''}.png`

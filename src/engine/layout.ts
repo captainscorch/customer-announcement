@@ -19,7 +19,11 @@ export interface Margins {
   left: number
 }
 
-/** What feeds crop or cover at the edges of any post. */
+/**
+ * What feeds crop or cover at the edges of any post, as a share of the picture's short side. The
+ * margin is the same number of pixels on every side: a share of each side's own length made the
+ * left and right margins of a 16:9 picture 1.78 times as wide as its top and bottom ones.
+ */
 const EDGE = 0.06
 /**
  * What a story or reel lays over a 9:16 clip: the account bar at the top, caption and buttons at
@@ -34,13 +38,17 @@ const isStory = (format: Pick<Format, 'width' | 'height'>) => format.width / for
 
 /**
  * The part of a picture that stays clear of a platform's own interface, as
- * margins in shares of its width and height. Every format keeps an even edge
- * for rounded corners and cropped previews; full-screen vertical video also
- * loses its top and its bottom. The editor draws this as its safe-zone guide,
- * and the stage composes by it.
+ * margins in shares of its width and height. Every format keeps an edge of
+ * 6 % of its short side, the same in pixels all around, for rounded corners
+ * and cropped previews; full-screen vertical video loses more of its top and
+ * its bottom. The editor draws this as its safe-zone guide, and the stage
+ * composes by it.
  */
 export function safeZone(format: Pick<Format, 'width' | 'height'>): Margins {
-  return isStory(format) ? { top: STORY.top, right: EDGE, bottom: STORY.bottom, left: EDGE } : { top: EDGE, right: EDGE, bottom: EDGE, left: EDGE }
+  const edge = EDGE * Math.min(format.width, format.height)
+  const x = edge / format.width
+  const y = edge / format.height
+  return isStory(format) ? { top: STORY.top, right: x, bottom: STORY.bottom, left: x } : { top: y, right: x, bottom: y, left: x }
 }
 
 export interface StageLayout {
@@ -49,16 +57,12 @@ export interface StageLayout {
   height: number
   /** Export pixels per CSS pixel. */
   scale: number
-  /** The safe zone in CSS pixels. The tldraw badge stays inside it in every format. */
-  safe: Margins
   /**
-   * What a platform's interface covers from each edge, in CSS pixels. Nothing
-   * in most formats: the toolbar sits where it sits in the app. On a 9:16 clip
-   * a story or reel covers the top and the bottom strip, so there the toolbar
-   * is laid out inside the safe zone, and logo, caption and cursors stay
-   * between the two strips as well.
+   * The safe zone in CSS pixels. Everything that must be seen stays inside it
+   * in every format: logo, caption, resting cursors, the tldraw badge, and
+   * tldraw's toolbar, which is laid out above the zone's bottom edge.
    */
-  inset: Margins
+  safe: Margins
 }
 
 export function stageLayout(format: Format): StageLayout {
@@ -72,5 +76,5 @@ export function stageLayout(format: Format): StageLayout {
     bottom: Math.round(height * zone.bottom),
     left: Math.round(width * zone.left),
   }
-  return { width, height, scale, safe, inset: isStory(format) ? safe : { top: 0, right: 0, bottom: 0, left: 0 } }
+  return { width, height, scale, safe }
 }

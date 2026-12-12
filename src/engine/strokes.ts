@@ -1,7 +1,7 @@
 import type { TLDefaultFillStyle } from 'tldraw'
 import type { Settings } from '../lib/settings'
 import type { FittedContour, FittedLogo } from './fit'
-import { clamp01, easeInOut } from './motion'
+import { clamp01, distance, steady } from './motion'
 import { strokeColor } from './palette'
 import type { StrokeStyle } from './store'
 import type { Pt } from './trace'
@@ -65,23 +65,32 @@ export interface StrokeWindow {
   /** Draw only these contours, in this order. Defaults to all of them. */
   indices?: number[]
   /**
-   * How the pen gets to the first stroke.
-   * - `there` (default): it is at the first point when the window opens.
-   * - `slot`: it travels in the first fifth of the stroke's own slot, as it does between strokes.
-   * - a number: it sets out at that time and starts drawing when the window opens.
+   * When the pen sets out for the first stroke; it starts to draw when the
+   * window opens. Without it the pen is at the first point by then, and how it
+   * got there is the scene's business.
    */
-  approach?: 'there' | 'slot' | number
+  approach?: number
 }
+
+/**
+ * Lifted off, the pen crosses to the next contour a little slower than it
+ * draws: its way there is a move from rest to rest, which peaks higher than
+ * the steady pace of a stroke. At 1.4 times the time the two peaks meet.
+ */
+const PEN_UP = 1.4
 
 const plans = new WeakMap<FittedLogo, Map<string, Stroke[]>>()
 
 /**
- * Give contours a style and a time slot. Time follows the number of points, so
- * curves take longer, with a floor so a dot is not a single frame. Cached: a
- * plan only depends on the fitted logo, the window and a few settings.
+ * Give contours a style and a time slot. A stroke's time follows its number
+ * of points, so curves take longer, with a floor so a dot is not a single
+ * frame. The way to a stroke takes time by its length: the pen does not jump
+ * across the logo in the frame it would have for a hop to the next counter.
+ * Cached: a plan only depends on the fitted logo, the window and a few
+ * settings.
  */
 export function planStrokes(fitted: FittedLogo, settings: Settings, window: StrokeWindow): Stroke[] {
-  const { from, to, approach = 'there' } = window
+  const { from, to, approach } = window
   const indices = window.indices ?? fitted.contours.map((_, index) => index)
   const key = [from, to, approach, indices.join('.'), settings.strokeSize, settings.fill, settings.dash, settings.colorSource, settings.paletteColor].join()
   let cached = plans.get(fitted)
@@ -90,30 +99,32 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   if (hit) return hit
 
   const fills = contourFills(fitted.contours, settings)
-  const weights = indices.map((index) => Math.max(fitted.contours[index].points.length, 48))
-  const total = weights.reduce((sum, weight) => sum + weight, 0)
+  const contours = indices.map((index) => fitted.contours[index])
+  const draws = contours.map((contour) => Math.max(contour.points.length, 48))
+  // The pen's mean step from point to point, so a way across is weighed like a stroke of its length.
+  const step = contours.reduce((sum, contour) => sum + contour.length, 0) / Math.max(1, contours.reduce((sum, contour) => sum + contour.points.length, 0)) || 1
+  const ways = contours.map((contour, i) => (i ? (PEN_UP * distance(contours[i - 1].points[0], contour.points[0])) / step : 0))
+  const total = draws.reduce((sum, weight) => sum + weight, 0) + ways.reduce((sum, weight) => sum + weight, 0)
+  const unit = (to - from) / (total || 1)
 
   let cursor = from
   const strokes = indices.map((index, i): Stroke => {
-    const contour = fitted.contours[index]
-    const duration = (weights[i] / total) * (to - from)
-    const travels = i > 0 || approach === 'slot'
-    const travelFrom = i === 0 && typeof approach === 'number' ? approach : cursor
-    const drawFrom = cursor + (travels ? duration * 0.2 : 0)
-    const drawTo = cursor + duration
+    const contour = contours[i]
+    const travelFrom = i === 0 ? (approach ?? cursor) : cursor
+    const drawFrom = cursor + ways[i] * unit
+    const drawTo = drawFrom + draws[i] * unit
     cursor = drawTo
     return {
       index,
       contour,
       style: { color: strokeColor(settings, contour.color), fill: fills[index], dash: settings.dash, size: settings.strokeSize },
-      from: i ? fitted.contours[indices[i - 1]].points[0] : null,
+      from: i ? contours[i - 1].points[0] : null,
       travelFrom,
       drawFrom,
       drawTo,
       // Mostly even, with a soft start and stop.
       progress: (t) => {
-        const p = clamp01((t - drawFrom) / (drawTo - drawFrom))
-        return p * 0.6 + easeInOut(p) * 0.4
+        return steady(clamp01((t - drawFrom) / (drawTo - drawFrom)))
       },
     }
   })

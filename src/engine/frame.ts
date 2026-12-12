@@ -8,14 +8,15 @@ export interface Frame {
   /** Export pixels per CSS pixel, for a scene that paints a bitmap of its own. */
   pixelRatio: number
   /**
-   * Where a scene puts what must be seen: the part of the canvas that tldraw's
-   * own UI (menus, toolbar, style panel) and, on a 9:16 clip, the interface of
-   * a story or reel leave free.
+   * Where a scene puts what must be seen: the part of the canvas that the
+   * picture's safe zone and tldraw's own UI (its toolbar, laid out inside
+   * the zone) leave free.
    */
   safe: { x: number; y: number; w: number; h: number }
   /**
-   * What a platform lays its own interface over, from each edge: the strips
-   * of a story or reel on a 9:16 clip, nothing in every other format.
+   * The picture's safe zone as margins from each edge: what a feed crops or
+   * a platform lays its own interface over. The same number of pixels on
+   * every side, and more at the top and bottom of a 9:16 clip.
    */
   inset: Margins
   /**
@@ -46,7 +47,7 @@ export function getFrame(editor: Editor): Frame {
  * style panel is on screen if this layout has one.
  *
  * @param pixelRatio Export pixels per CSS pixel of the stage.
- * @param inset What a platform's interface covers from each edge, in CSS pixels.
+ * @param inset The safe zone's margins in CSS pixels.
  * @param reserved Where the stage's badge stands, if it shows one. The license notice is measured here.
  */
 export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins = NO_INSET, reserved: Frame['reserved'] = []): Frame {

@@ -53,6 +53,8 @@ export function orderKey(i: number): IndexKey {
 
 /** Make the page hold exactly these shapes. Unchanged shapes are not touched. */
 export function setShapes(editor: Editor, shapes: TLShapePartial[]) {
+  // Shapes written past the history leave a recorded round behind: its entries no longer fit the page.
+  dropRound(editor)
   const wanted = new Set<TLShapeId>(shapes.map((shape) => shape.id))
   const stale = [...editor.getCurrentPageShapeIds()].filter((id) => !wanted.has(id))
   if (stale.length) editor.deleteShapes(stale)
@@ -157,6 +159,61 @@ export function captionShape(
     opacity,
     props: { ...style, font: 'draw', textAlign: 'middle', w: box.w, autoSize: false, scale: 1, richText: toRichText(text) },
   }
+}
+
+/**
+ * A round of work as tldraw's history holds it, and how much of it has been undone.
+ * `key` says what was recorded: the same parts, compared by identity.
+ */
+interface Round {
+  key: readonly unknown[]
+  undone: number
+}
+
+const rounds = new WeakMap<Editor, Round>()
+
+function dropRound(editor: Editor) {
+  if (rounds.delete(editor)) editor.clearHistory()
+}
+
+/**
+ * Show a round of work with its last `undos` steps undone, by tldraw's own
+ * undo: `editor.undo()`, once per step, on a history that holds the round.
+ *
+ * Frames are written past the history (`writeFrame`), because a frame is a
+ * function of its time and must not depend on what was shown before. So the
+ * history does not hold the round when the scene wants to take it back. It is
+ * recorded then, the way tldraw would have recorded it while the work was
+ * done: every entry is a stopping point followed by one step's changes to the
+ * store, which is what the draw tool leaves behind for a stroke
+ * (`markHistoryStoppingPoint('draw start')`, then the shape). From there every
+ * frame of the rewind is the editor's answer to Cmd+Z, not a state the scene
+ * made up: undo applies an entry's reverse in one go, without any animation,
+ * and that is what the video shows.
+ *
+ * In a video that plays through, the round is recorded once and every step
+ * back is one call of `editor.undo()`. A frame asked for out of order (a
+ * scrubbed timeline) records the round anew and undoes up to its step, so the
+ * same time still gives the same store.
+ *
+ * @param key What the entries were built from. A round recorded for another key is recorded anew.
+ * @param entries One function per step, oldest first. Each makes its changes through the editor, with the page as the entries before it left it; the first one finds it empty.
+ * @param undos How many steps are taken back, newest first.
+ */
+export function showUndone(editor: Editor, key: readonly unknown[], entries: (() => void)[], undos: number) {
+  let round = rounds.get(editor)
+  const same = round && round.key.length === key.length && round.key.every((part, i) => part === key[i])
+  if (!round || !same || round.undone > undos) {
+    writeFrame(editor, () => setShapes(editor, []))
+    editor.clearHistory()
+    for (const entry of entries) {
+      editor.markHistoryStoppingPoint('round')
+      editor.run(entry, { history: 'record' })
+    }
+    round = { key, undone: 0 }
+    rounds.set(editor, round)
+  }
+  for (const steps = Math.min(undos, entries.length); round.undone < steps; round.undone++) editor.undo()
 }
 
 /** Select a tool, as a click on the toolbar does. */

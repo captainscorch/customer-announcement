@@ -133,8 +133,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 
   const editorHost = document.createElement('div')
   editorHost.className = 'engine-editor'
-  // Read by engine.css: the toolbar moves up by what a story or reel covers.
-  editorHost.style.setProperty('--engine-inset-bottom', `${layout.inset.bottom}px`)
+  // Read by engine.css: the toolbar moves up by the safe zone's bottom margin.
+  editorHost.style.setProperty('--engine-inset-bottom', `${layout.safe.bottom}px`)
 
   const cursor = document.createElement('img')
   cursor.className = 'engine-cursor'
@@ -203,7 +203,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   await nextFrame()
   const markBox = await placeMark(editor, mark, size.width / layout.width, layout.safe)
   const hasMark = !!markBox
-  const frame = measureFrame(editor, size.width / layout.width, layout.inset, markBox ? [markBox] : [])
+  const frame = measureFrame(editor, size.width / layout.width, layout.safe, markBox ? [markBox] : [])
   setFrame(editor, frame)
 
   const parts: StageParts = { editor, canvas, stage, cursor, mark, layout, background, size: () => size }

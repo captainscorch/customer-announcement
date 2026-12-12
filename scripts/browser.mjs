@@ -11,7 +11,8 @@ export async function launch({ width = 1920, height = 1080 } = {}) {
   return puppeteer.launch({
     executablePath: CHROME,
     headless: true,
-    userDataDir: path.join(process.env.TMPDIR ?? os.tmpdir(), 'chrome-engine-scripts'),
+    // Two checks at once need a profile each: Chrome locks the one it runs on.
+    userDataDir: process.env.CHROME_PROFILE ?? path.join(process.env.TMPDIR ?? os.tmpdir(), 'chrome-engine-scripts'),
     defaultViewport: { width, height, deviceScaleFactor: 1 },
     args: [`--window-size=${width},${height}`, '--hide-scrollbars', '--force-color-profile=srgb'],
   })

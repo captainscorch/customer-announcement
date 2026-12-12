@@ -1,9 +1,33 @@
 import { createShapeId, type Editor, type TLShapeId, type TLShapePartial } from 'tldraw'
 import type { PreparedLogo } from '../../../lib/logo'
 import type { Settings } from '../../../lib/settings'
+import { LOOP_SECONDS } from '../../../lib/types'
 import { fitLogo } from '../../fit'
 import { getFrame } from '../../frame'
-import { driftBetween, easeInOut, easeOut, lerp, lerpPt, partialLoop, pointOnLoop, span } from '../../motion'
+import {
+  along,
+  bowAround,
+  distance,
+  entering,
+  hand,
+  leaving,
+  lerp,
+  lerpPt,
+  moveTime,
+  partialLoop,
+  PEAK,
+  planRest,
+  pointOnLoop,
+  resolveFade,
+  restAt,
+  restEnd,
+  span,
+  SPEED,
+  steady,
+  travelTime,
+  type Leg,
+  type Rest,
+} from '../../motion'
 import { strokeColor } from '../../palette'
 import {
   captionShape,
@@ -29,32 +53,42 @@ import { compose, type Layout } from './layout'
 import { cutLogo, type Box } from './parts'
 
 /**
- * Together: three collaborators come onto an empty tldraw canvas and build the
- * logo, each with a different real action. One draws a part with the draw
- * tool, one drags a part in, one pastes a part and pulls it to size. A
- * selection over everything makes it one crisp image, which holds while the
- * three cursors beside it drift a little, until one of them selects it,
- * deletes it, and all three leave.
+ * Together: three collaborators build the logo on a tldraw canvas, each with
+ * a different real action. One drags a part in, one draws a part with the
+ * draw tool, one pastes a part and pulls it to size. A selection over
+ * everything groups it into one crisp image, which holds while the three
+ * rest beside it. Then one of them selects it and deletes it, and the next
+ * round begins.
  *
  * Everything on screen is tldraw. The three are presence records, as a sync
  * client delivers them, so arrow, name tag, selection outline and brush are
- * the SDK's. The parts are crops of one image asset, the
- * strokes are draw shapes, resizing writes what tldraw's resize writes. The
- * viewer is a fourth person who only watches.
+ * the SDK's. The parts are crops of one image asset, the strokes are draw
+ * shapes, resizing writes what tldraw's resize writes. The viewer is a fourth
+ * person who only watches.
  *
- * The three stay in the room for the whole loop. Between rounds their cursors
- * are outside the picture, so nobody joins or leaves and the loop has no
- * seam. tldraw's hint at the edge for them is switched off (`chrome.ts`).
+ * Nobody leaves the room, and the canvas is never without a cursor: after the
+ * logo is cleared, two of the three go straight to where they will work.
+ * Only the one who fetches a part crosses the edge of the picture, on the
+ * side the part comes from, and is back with it at once. tldraw's hint at the
+ * edge for a collaborator outside the picture is switched off (`chrome.ts`).
+ *
+ * Every action starts at least 0.4 s after the one before, so each is seen
+ * alone first. No cursor is faster than 60 px per frame of a 1080p export: a
+ * move takes the time its length needs (`travelTime`), and the round is as
+ * long as the longest chain of moves in it.
  *
  * The logo is cut where it has gaps (see `cutLogo`). A single mark is not
  * sliced: one draws it small, one moves it into place, one pulls it to size.
+ *
+ * The step that makes one image of the parts stands for tldraw's Group
+ * (Cmd+G): tldraw has no flatten, and a group of the three crops is the same
+ * picture with the same selection box.
  *
  * tldraw hangs a name tag to the right of its cursor. Where a logo leaves
  * less room than that beside it, which is every wide logo in 9:16 and 1:1,
  * nobody works at its right end: the part is pulled to size by its bottom left
  * corner instead and the selection stops short, so arrows and tags stay in
- * the picture. People still come in and leave across the edge, as they do in
- * a real viewport.
+ * the picture.
  */
 
 /** The cast, in the order of `settings.collaborators`. Colours from tldraw's own user colours. */
@@ -68,31 +102,47 @@ const DRAWS = 0
 const MOVES = 1
 const RESIZES = 2
 
-/** The logo is one crisp image from here. A slower hand leaves less time to look; the hold stays above 60 %. */
-const MERGE: Record<Settings['speed'], number> = { calm: 0.335, normal: 0.3, lively: 0.25 }
+/**
+ * Seconds of the video. Second 0 is the poster frame: the finished logo with
+ * the three beside it, 1.5 s before one of them clicks it. In that second and
+ * a half only cursors move: one hops, then the one who will clear the logo
+ * glides over to it.
+ */
+const RESET = 1.5
+/** The selection box stands this long before Delete, so the click is seen. */
+const SELECT_HOLD = 0.35
+/** Delete: the canvas is empty and the round begins. */
+const CLEAR = RESET + SELECT_HOLD
 
-/** After the merge: whoever finished keeps the logo selected for a moment, then steps aside. */
-const SETTLE = { deselect: 0.018, parked: 0.05 }
+/**
+ * The logo is one crisp image from here. A slower hand leaves less time to
+ * look; the logo still stands for 60 % of the loop (4.8 s, with Delete at 1.85 s). A round is
+ * never shorter than its moves need at the speed limit, so in a wide picture
+ * a lively round is no quicker than a normal one.
+ */
+const MERGE: Record<Settings['speed'], number> = { calm: 4.7, normal: 4.45, lively: 4.05 }
+/** A single mark is drawn whole, moved and pulled to size one after the other; that takes the time there is. */
+const MERGE_SINGLE: Record<Settings['speed'], number> = { calm: 4.7, normal: 4.7, lively: 4.45 }
+/** A wide logo's parts have a long way in. Its round may take until here; the logo then stands for 4.85 s. */
+const LATEST_MERGE = 5
 
-/** The end of the round, as loop positions. Between `MERGE` and `clear` the logo stands finished and still. */
-const EXIT = {
-  /** The one who resizes leaves the resting place for the logo. */
-  approach: 0.905,
-  reach: 0.928,
-  /** A click: the logo is selected. */
-  select: 0.932,
-  /** Delete: the canvas is empty. */
-  clear: 0.95,
-  /** Each cursor heads for the edge it will come back from, and is past it at `to`. */
-  leave: [
-    { from: 0.953, to: 0.976 },
-    { from: 0.956, to: 0.982 },
-    { from: 0.958, to: 0.988 },
-  ],
-}
+/** After the merge whoever finished keeps the logo selected for a moment, then all step aside. */
+const SETTLE = 0.3
+/** The sketch becomes the real logo. */
+const RESOLVE = 0.4
+/** Every action has this long alone before the next one starts. */
+const ALONE = 0.4
 
-/** How far outside the picture a cursor waits between rounds. */
-const OFFSTAGE = 36
+/**
+ * While the logo holds, one cursor at a time hops a little, about every 1.4 s.
+ * The last hop is in the lead-in, half a second into the video (8.5 counts
+ * on from the loop before).
+ */
+const HOPS = [
+  { who: MOVES, at: 5.7 },
+  { who: RESIZES, at: 7.1 },
+  { who: DRAWS, at: LOOP_SECONDS + 0.5 },
+]
 
 /** A part arrives smaller than it should be, so that pulling it to size is worth a gesture. */
 const PASTED_SCALE = 0.5
@@ -109,13 +159,13 @@ const strokeId = (index: number) => createShapeId(`together-stroke-${index}`)
 export const together: Scene = {
   id: 'together',
   name: 'Together',
-  posterT: 0.82,
+  // The scene's clock is the video's: it starts on the finished logo, and the logo is cleared from `RESET` on.
+  posterT: 0,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
-    const t = ((tRaw % 1) + 1) % 1
+    const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS
     const names = CAST.map((_, i) => settings.collaborators[i]?.trim() || UNNAMED)
     const layout = compose(getFrame(editor), logo, settings, names)
-    const merge = MERGE[settings.speed]
 
     let shapes: TLShapePartial[] = []
     const people: Collaborator[] = []
@@ -124,52 +174,27 @@ export const together: Scene = {
       setCamera(editor, { x: 0, y: 0 })
       // The whole logo as a real image shape; the parts are crops of the same asset.
       const image = logoImageShape(editor, logo, layout.logo, 1, orderKey(0))
-      const build = buildOf(logo, layout, settings, merge)
+      const build = buildOf(logo, layout, settings)
       const layers = build.layers
       const caption = (opacity: number) =>
         layout.caption && opacity >= 0.01
           ? [captionShape(CAPTION_ID, settings.caption.trim(), layout.caption, { color: 'black', size: layout.caption.size }, opacity, orderKey(layers + 5))]
           : []
 
-      // ── Shapes ──
-      const before = t < merge ? build.at(t, image) : null
-      if (before) {
-        shapes = [...before.shapes, ...caption(before.captionOpacity)]
-      } else if (t < EXIT.clear) {
-        shapes = [{ ...image, index: orderKey(layers + 4) }, ...caption(1)]
-      }
+      // ── Shapes: the finished logo, except while it is being built ──
+      const moment = s >= CLEAR && s < build.merge ? build.at(s, image) : null
+      shapes = moment ? [...moment.shapes, ...caption(moment.captionOpacity)] : [{ ...image, index: orderKey(layers + 4) }, ...caption(1)]
 
-      // ── People: come in → build → rest beside the logo → clear → drift off ──
-      const target = { x: layout.logo.x + layout.logo.w * 0.7, y: layout.logo.y + layout.logo.h * 0.58 }
+      // ── People: rest beside the logo → clear it → build → step aside ──
       CAST.forEach((member, who) => {
-        const exit = EXIT.leave[who]
-        let cursor: Pt
-        let selectedShapeIds: TLShapeId[] = []
-        let brush: Box | null = null
-        if (before) {
-          const act = before.people[who]
-          cursor = act.cursor
-          selectedShapeIds = act.selected
-          brush = act.brush ?? null
-        } else {
-          const rest = layout.park[who]
-          const finisher = who === build.finisher
-          // Step aside from where the build ended.
-          cursor = finisher ? glide(build.ends[who], rest, span(t, merge + SETTLE.deselect, merge + SETTLE.parked)) : rest
-          // While the logo holds, a waiting hand drifts a little. The logo itself does not move.
-          const sway = driftBetween(t, who, merge + SETTLE.parked, who === RESIZES ? EXIT.approach : exit.from)
-          cursor = { x: cursor.x + sway.x, y: cursor.y + sway.y }
-          if (finisher && t < merge + SETTLE.deselect) selectedShapeIds = [LOGO_SHAPE_ID]
-          if (who === RESIZES && t >= EXIT.approach) {
-            cursor = glide(rest, target, span(t, EXIT.approach, EXIT.reach))
-            if (t >= EXIT.select && t < EXIT.clear) selectedShapeIds = layout.caption ? [LOGO_SHAPE_ID, CAPTION_ID] : [LOGO_SHAPE_ID]
-          }
-          if (t >= exit.from) {
-            // Off the way they will come in again, so the next round starts where this one ends.
-            const start = build.starts[who]
-            const edge = { x: start.x < 0 ? -OFFSTAGE : layout.frame.width + OFFSTAGE, y: start.y }
-            cursor = t < exit.to ? glide(who === RESIZES ? target : rest, edge, span(t, exit.from, exit.to), 0.08) : lerpPt(edge, start, span(t, exit.to, 0.999))
-          }
+        // Everybody's round begins when they leave their resting place; before that they rest on from the loop before.
+        const cursor = build.cursor(who, s < build.leave[who] ? s + LOOP_SECONDS : s)
+        let selectedShapeIds: TLShapeId[] = moment?.people[who].selected ?? []
+        const brush = moment?.people[who].brush ?? null
+        if (!moment) {
+          // A click selects the logo; Delete follows.
+          if (who === RESIZES && s >= RESET && s < CLEAR) selectedShapeIds = layout.caption ? [LOGO_SHAPE_ID, CAPTION_ID] : [LOGO_SHAPE_ID]
+          if (who === build.finisher && s >= build.merge && s < build.merge + SETTLE) selectedShapeIds = [LOGO_SHAPE_ID]
         }
         people.push({ ...member, name: names[who], cursor: settings.showCursors ? cursor : null, selectedShapeIds, brush })
       })
@@ -186,10 +211,9 @@ export const together: Scene = {
   },
 }
 
-// ─────────────────────────── The build, before the merge ───────────────────────────
+// ─────────────────────────── The build, between Delete and the merge ───────────────────────────
 
 interface Act {
-  cursor: Pt
   selected: TLShapeId[]
   brush?: Box | null
 }
@@ -203,25 +227,28 @@ interface Moment {
 interface Build {
   /** Layers the build uses below the finished logo. */
   layers: number
-  /** Where each cursor waits off stage before it comes in. */
-  starts: [Pt, Pt, Pt]
+  /** The second the logo is one crisp image again. */
+  merge: number
   /** Who has the logo selected at the merge. */
   finisher: number
-  /** Where each cursor is at the merge. */
-  ends: [Pt, Pt, Pt]
-  /** The frame at loop position t, for t before the merge. `image` is the whole logo as an image shape. */
-  at(t: number, image: TLShapePartial): Moment
+  /** The second each one leaves their resting place. */
+  leave: [number, number, number]
+  /** Where cursor `who` is at second `u`, counted from `leave[who]` through one whole loop. */
+  cursor(who: number, u: number): Pt
+  /** The shapes at second `s` between Delete and the merge, and who holds what. `image` is the whole logo as an image shape. */
+  at(s: number, image: TLShapePartial): Moment
 }
 
 const builds = new WeakMap<PreparedLogo, Map<string, Build>>()
 
 /** The build for a logo in a layout. Cached: it only depends on the logo, the frame and a few settings. */
-function buildOf(logo: PreparedLogo, layout: Layout, settings: Settings, merge: number): Build {
+function buildOf(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
   const { frame } = layout
   const key = JSON.stringify([
     frame,
     layout.park,
-    merge,
+    layout.reach,
+    settings.speed,
     settings.logoScale,
     settings.caption,
     settings.strokeSize,
@@ -236,11 +263,37 @@ function buildOf(logo: PreparedLogo, layout: Layout, settings: Settings, merge: 
   if (hit) return hit
 
   const parts = cutLogo(logo.trace)
-  const build = parts.length > 1 ? buildFromParts(logo, layout, settings, merge) : buildSingleMark(logo, layout, settings, merge)
+  const build = parts.length > 1 ? buildFromParts(logo, layout, settings) : buildSingleMark(logo, layout, settings)
   // A preview and an export stage use two frames at once; older ones are not needed again.
   if (cached.size >= 6) cached.delete(cached.keys().next().value!)
   cached.set(key, build)
   return build
+}
+
+/** Where each one rests from second `parked[who]` on, with the hops of the hold. */
+function restsOf(layout: Layout, parked: number[]): Rest[] {
+  return layout.park.map((spot, who) =>
+    planRest(
+      spot,
+      who + 1,
+      HOPS.filter((hop) => hop.who === who && hop.at >= parked[who] + 0.4).map((hop) => hop.at),
+      (p) => layout.allowed(p, who),
+    ),
+  )
+}
+
+/** The cursors of a build: each on its path of moves until it is back at its resting place, then at rest. */
+function cursorsOf(legs: Leg[][], parked: number[], rests: Rest[], pen: (u: number) => Pt | null) {
+  return (who: number, u: number): Pt => {
+    if (u >= parked[who]) return restAt(rests[who], u)
+    return (who === DRAWS ? pen(u) : null) ?? along(legs[who], u)
+  }
+}
+
+/** The one who clears the logo: over to it by `RESET`, a click, Delete. Returns the point on the logo and the move there. */
+function clearing(layout: Layout, from: Pt): { target: Pt; leg: Leg } {
+  const target = { x: layout.logo.x + layout.logo.w * 0.7, y: layout.logo.y + layout.logo.h * 0.58 }
+  return { target, leg: { from: RESET - travelTime(from, target), to: RESET, a: from, b: target } }
 }
 
 /**
@@ -248,9 +301,8 @@ function buildOf(logo: PreparedLogo, layout: Layout, settings: Settings, merge: 
  * Three: one is dragged in, one is drawn, one is pasted small and pulled to size.
  * Two: one is drawn, the other is dragged in small by one and pulled to size by another.
  */
-function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings, merge: number): Build {
-  const { frame } = layout
-  const b = (share: number) => share * merge
+function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
+  const { frame, park } = layout
   const parts = cutLogo(logo.trace).map((part) => ({
     ...part,
     page: { x: layout.logo.x + part.box.x * layout.logo.w, y: layout.logo.y + part.box.y * layout.logo.h, w: part.box.w * layout.logo.w, h: part.box.h * layout.logo.h },
@@ -261,27 +313,13 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings, 
   const pasted = three ? 2 : -1
   const resized = three ? pasted : carried
 
-  // Beats, as shares of the time until the merge.
-  const DRAG = [0.033, 0.35]
-  const DROP = 0.42
-  const READY = 0.62
-  const BRUSH = [0.875, 0.99]
-  const DRAW = [0.115, 0.815]
-  const RESOLVE = [0.815, 0.95]
-  const PASTE = 0.283
-  const CORNER = [0.315, 0.415]
-  const RESIZE = [three ? 0.435 : 0.47, 0.715]
-  const GRIP = three ? PASTE : 0.44
-  const RELEASE = 0.765
-  const STEP_BACK = [0.78, 0.93]
-
   // ── The drawn part: real draw shapes, as in the Sketch scene ──
   const fitted = fitLogo(logo, layout.logo.w, STROKE_WIDTH[settings.strokeSize] + 1)
-  const strokes = planStrokes(fitted, settings, { from: b(DRAW[0]), to: b(DRAW[1]), indices: parts[drawn].contours })
   const layers = fitted.contours.length * 4
   const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
-  const firstPoint = toPage(strokes[0].contour.points[0])
-  const lastPoint = toPage(strokes[strokes.length - 1].contour.points[0])
+  const contours = parts[drawn].contours
+  const firstPoint = toPage(fitted.contours[contours[0]].points[0])
+  const lastPoint = toPage(fitted.contours[contours[contours.length - 1]].points[0])
 
   // ── The part that is pulled to size by a bottom corner; the corner across from it stays ──
   const pull = parts[resized].page
@@ -289,134 +327,152 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings, 
   // By the right corner, unless the name tag would leave the picture there.
   const pullLeft = frame.width - (pull.x + pull.w) < layout.reach[RESIZES] + EDGE
   const pulledBox = (scale: number): Box => ({ x: pullLeft ? pull.x + pull.w * (1 - scale) : pull.x, y: pull.y, w: pull.w * scale, h: pull.h * scale })
-  const scaleAt = (t: number) => lerp(smallScale, 1, easeInOut(span(t, b(RESIZE[0]), b(RESIZE[1]))))
-  const cornerAt = (t: number) => {
-    const box = pulledBox(scaleAt(t))
-    return { x: pullLeft ? box.x : box.x + box.w, y: box.y + box.h }
-  }
-  const smallCorner = cornerAt(0)
-  // A paste lands centred on the cursor.
+  const cornerOf = (box: Box) => ({ x: pullLeft ? box.x : box.x + box.w, y: box.y + box.h })
   const small = pulledBox(smallScale)
-  const pastePoint = { x: small.x + small.w / 2, y: small.y + small.h / 2 }
+  const smallCorner = cornerOf(small)
+  const fullCorner = cornerOf(pull)
 
-  // ── The carried part: comes in from the nearer side, held by the cursor ──
+  // ── The carried part: fetched from the nearer side, held by the cursor ──
   // With two parts it comes in small and is set down where pulling it to size will finish it.
   const carry = three ? parts[carried].page : small
-  const carrySide: -1 | 1 = carry.x + carry.w / 2 < frame.width / 2 ? -1 : 1
+  const side = layout.fetchSide
+  const grab = { x: carry.w * 0.6, y: carry.h * 0.55 }
+  // Off stage the part is out of the picture, and so is the name tag of the cursor that holds it.
+  const hidden = side < 0 ? Math.max(8, layout.reach[MOVES] + 8 - (carry.w - grab.x)) : 8
   const carryFrom = {
-    x: carrySide < 0 ? -carry.w - OFFSTAGE : frame.width + OFFSTAGE,
+    x: side < 0 ? -carry.w - hidden : frame.width + hidden,
     y: Math.max(4, carry.y - Math.min(48, frame.height * 0.08)),
   }
-  const grab = { x: carry.w * 0.6, y: carry.h * 0.55 }
-  const carriedAt = (t: number) => lerpPt(carryFrom, carry, easeOut(span(t, b(DRAG[0]), b(DRAG[1]))))
+  const pickUp = { x: carryFrom.x + grab.x, y: carryFrom.y + grab.y }
+  const setDown = { x: carry.x + grab.x, y: carry.y + grab.y }
+  // Where the cursor crosses the edge on its way to fetch: just far enough that its tag is gone.
+  const outPoint = { x: side < 0 ? -(layout.reach[MOVES] + 8) : frame.width + 8, y: lerp(park[MOVES].y, pickUp.y, 0.6) }
 
-  // ── The selection that makes one image of it: a brush from top left to bottom right ──
+  // ── The selection that groups the parts: a brush from top left to bottom right ──
   // tldraw's brush takes what it touches, so in a narrow frame it may stop short of the edge to keep the name tag in the picture.
   const brushFrom = { x: Math.max(6, layout.logo.x - 18), y: Math.max(6, layout.logo.y - 18) }
   const brushTo = { x: Math.min(frame.width - layout.reach[MOVES] - EDGE, layout.logo.x + layout.logo.w + 16), y: layout.logo.y + layout.logo.h + 14 }
 
-  // ── Cursor paths ──
-  const drawerSide: -1 | 1 = firstPoint.x < frame.width / 2 ? -1 : 1
-  const drawerIn: Key[] = [
-    { t: b(0.033), p: offstage(layout, firstPoint, drawerSide, 40) },
-    { t: b(DRAW[0]), p: firstPoint },
+  // ── The round's length: the longest chain of moves is the fetcher's (out, in with the part, over to the brush, the brush) ──
+  // What is dragged over the canvas may go a little faster than a cursor alone, up to the limit for everything.
+  const dragLimit = SPEED.cap * 0.97
+  // A resting cursor may have hopped up to 64 px from its place.
+  const outTime = moveTime(distance(park[MOVES], outPoint) + 64)
+  const dragTime = Math.max(0.75, travelTime(pickUp, setDown, 0, dragLimit, PEAK.entering))
+  const toBrush = travelTime(setDown, brushFrom)
+  const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
+  const chain = CLEAR + Math.max(0.45, outTime) + dragTime + 0.05 + toBrush + brushTime + 0.03
+  const merge = Math.min(LATEST_MERGE, Math.max(MERGE[settings.speed], chain))
+
+  // ── Rests: everybody steps aside after the merge and hops now and then while the logo holds ──
+  const centre = { x: layout.logo.x + layout.logo.w / 2, y: layout.logo.y + layout.logo.h / 2 }
+  const stepOut = merge + SETTLE
+  const ends = [lastPoint, brushTo, fullCorner]
+  const parked = ends.map((end, who) => stepOut + travelTime(end, park[who]))
+  const rests = restsOf(layout, parked)
+  const from = rests.map(restEnd)
+
+  // ── The fetcher: out across the edge, in with the part, over to the brush ──
+  const out: Leg = { from: CLEAR, to: CLEAR + travelTime(from[MOVES], outPoint), a: from[MOVES], b: outPoint, pace: leaving }
+  const dragFrom = Math.max(CLEAR + 0.45, out.to)
+  const dragTo = dragFrom + dragTime
+  const brushEnd = merge - 0.03
+  const atBrush = dragTo + 0.05 + toBrush
+  const brushStart = Math.min(Math.max(atBrush, brushEnd - brushTime), brushEnd - 0.2)
+  const mover: Leg[] = [
+    out,
+    // Out of the picture the cursor takes hold of the part; nobody sees the step from one spot to the other.
+    { from: dragFrom, to: dragTo, a: pickUp, b: setDown, pace: entering, bow: 0 },
+    { from: dragTo + 0.05, to: Math.min(atBrush, brushStart), a: setDown, b: brushFrom },
+    { from: brushStart, to: brushEnd, a: brushFrom, b: brushTo, pace: steady, bow: 0 },
+    // Whoever grouped the logo ends at its far corner and walks back around it, not across it.
+    { from: stepOut, to: parked[MOVES], a: brushTo, b: park[MOVES], bow: bowAround(brushTo, park[MOVES], centre) },
   ]
-  const drawerOut: Key[] = [
-    { t: b(DRAW[1]), p: lastPoint },
-    { t: b(0.98), p: layout.park[DRAWS] },
+
+  // ── Who draws: over to the first point, the strokes, aside ──
+  const drawFrom = Math.max(CLEAR + 0.85, dragFrom + ALONE)
+  const drawTo = Math.max(drawFrom + 0.6, merge - RESOLVE - 0.05)
+  const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo, indices: contours })
+  const toFirst = Math.min(CLEAR + 0.1, drawFrom - travelTime(from[DRAWS], firstPoint))
+  const drawer: Leg[] = [
+    { from: toFirst, to: toFirst + travelTime(from[DRAWS], firstPoint), a: from[DRAWS], b: firstPoint },
+    // The pen itself does the drawing (`penOn`); this only says where it stands afterwards.
+    { from: drawTo - 0.01, to: drawTo, a: firstPoint, b: lastPoint },
+    { from: stepOut, to: parked[DRAWS], a: lastPoint, b: park[DRAWS] },
   ]
-  const moverAfter: Key[] = [
-    { t: b(DROP), p: { x: carry.x + grab.x, y: carry.y + grab.y } },
-    { t: b(READY), p: brushFrom },
-    { t: b(BRUSH[0]), p: brushFrom },
-    { t: b(BRUSH[1]), p: brushTo, bow: 0 },
+
+  // ── Who clears the logo and then pulls a part to size ──
+  // tldraw pastes a shape where it was copied from, not at the cursor, so the cursor can wait where the part's corner will be.
+  const { target, leg: approach } = clearing(layout, from[RESIZES])
+  const paste = Math.max(drawFrom + ALONE, dragTo + 0.08)
+  const pullFrom = paste + 0.12
+  const pullTo = Math.max(pullFrom + travelTime(smallCorner, fullCorner, 0.4), Math.min(drawTo, brushEnd - 0.15))
+  const resizer: Leg[] = [
+    approach,
+    { from: CLEAR + 0.2, to: CLEAR + 0.2 + travelTime(target, smallCorner), a: target, b: smallCorner },
+    { from: pullFrom, to: pullTo, a: smallCorner, b: fullCorner, bow: 0 },
+    { from: stepOut, to: parked[RESIZES], a: fullCorner, b: park[RESIZES], bow: bowAround(fullCorner, park[RESIZES], centre) },
   ]
-  const resizerSide: -1 | 1 = pull.x + pull.w / 2 < frame.width / 2 ? -1 : 1
-  const resizerIn: Key[] = three
-    ? [
-        { t: b(0.1), p: offstage(layout, pastePoint, resizerSide, -30) },
-        { t: b(PASTE - 0.008), p: pastePoint },
-        { t: b(CORNER[0]), p: pastePoint },
-        { t: b(CORNER[1]), p: smallCorner },
-      ]
-    : [
-        { t: b(0.16), p: offstage(layout, smallCorner, resizerSide, 30) },
-        { t: b(GRIP - 0.02), p: smallCorner },
-      ]
-  const resizerOut: Key[] = [
-    { t: b(STEP_BACK[0]), p: cornerAt(1) },
-    { t: b(STEP_BACK[1]), p: layout.park[RESIZES] },
-  ]
+  const scaleAt = (s: number) => lerp(smallScale, 1, hand(span(s, pullFrom, pullTo)))
+
+  const cursor = cursorsOf([drawer, mover, resizer], parked, rests, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, layout.logo, 1) : null))
 
   return {
     layers,
-    starts: [drawerIn[0].p, { x: carryFrom.x + grab.x, y: carryFrom.y + grab.y }, resizerIn[0].p],
+    merge,
     finisher: MOVES,
-    ends: [layout.park[DRAWS], brushTo, layout.park[RESIZES]],
+    leave: [drawer[0].from, CLEAR, approach.from],
+    cursor,
 
-    at(t, image) {
+    at(s, image) {
       const shapes: TLShapePartial[] = []
       const crop = (index: number, box: Box, opacity: number) => cropShape(image, partId(index), box, parts[index].box, opacity, orderKey(layers + index))
 
       // Strokes, then the drawn part resolving into its crisp crop.
-      const resolve = span(t, b(RESOLVE[0]), b(RESOLVE[1]))
-      const pen = drawStrokes(shapes, strokes, t, 1 - easeInOut(span(resolve, 0.4, 1)), layout.logo, 1, fitted.contours.length)
-      const crisp = easeInOut(span(resolve, 0, 0.7))
-      if (crisp >= 0.01) shapes.push(crop(drawn, parts[drawn].page, crisp))
+      const fade = resolveFade(span(s, drawTo, drawTo + RESOLVE))
+      strokeShapes(shapes, strokes, s, fade.sketch, layout.logo, 1, fitted.contours.length)
+      if (fade.logo >= 0.01) shapes.push(crop(drawn, parts[drawn].page, fade.logo))
 
       // The carried part, from the moment it is picked up off stage. With two parts it is the one pulled to size later.
-      if (t >= b(DRAG[0])) shapes.push(crop(carried, three || t < b(RESIZE[0]) ? { ...carriedAt(t), w: carry.w, h: carry.h } : pulledBox(scaleAt(t)), 1))
+      const holder = cursor(MOVES, s)
+      if (s >= dragFrom) {
+        const held = s < dragTo ? { x: holder.x - grab.x, y: holder.y - grab.y, w: carry.w, h: carry.h } : carry
+        shapes.push(crop(carried, three || s < pullFrom ? held : pulledBox(scaleAt(s)), 1))
+      }
 
       // The pasted part appears small, then grows from the corner it is pulled by.
-      if (three && t >= b(PASTE)) shapes.push(crop(pasted, pulledBox(scaleAt(t)), 1))
+      if (three && s >= paste) shapes.push(crop(pasted, pulledBox(scaleAt(s)), 1))
 
-      // Who is where, and what they hold.
-      const drawer: Act = {
-        cursor: t < b(DRAW[0]) ? follow(drawerIn, t) : (pen ?? follow(drawerOut, t)),
-        selected: [],
-      }
-
-      const mover: Act = { cursor: follow(moverAfter, t), selected: [] }
-      if (t < b(DRAG[1])) {
-        const at = carriedAt(t)
-        mover.cursor = { x: at.x + grab.x, y: at.y + grab.y }
-      }
-      if (t >= b(DRAG[0]) && t < b(DROP)) mover.selected = [partId(carried)]
-      if (t >= b(BRUSH[0])) {
-        const box = { x: brushFrom.x, y: brushFrom.y, w: mover.cursor.x - brushFrom.x, h: mover.cursor.y - brushFrom.y }
+      // Who holds what.
+      const mover: Act = { selected: s >= dragFrom && s < dragTo ? [partId(carried)] : [] }
+      if (s >= brushStart) {
+        const box = { x: brushFrom.x, y: brushFrom.y, w: holder.x - brushFrom.x, h: holder.y - brushFrom.y }
         mover.brush = box
         // tldraw's brush takes every shape it touches.
         mover.selected = parts.filter((part) => part.page.x < box.x + box.w && part.page.y < box.y + box.h).map((_, index) => partId(index))
       }
+      const resizer: Act = { selected: s >= paste && s < pullTo + 0.08 ? [partId(resized)] : [] }
 
-      const resizer: Act = { cursor: follow(resizerIn, t), selected: [] }
-      if (t >= b(RESIZE[0])) resizer.cursor = t < b(STEP_BACK[0]) ? cornerAt(t) : follow(resizerOut, t)
-      if (t >= b(GRIP) && t < b(RELEASE)) resizer.selected = [partId(resized)]
-
-      return { shapes, captionOpacity: crisp, people: [drawer, mover, resizer] }
+      return { shapes, captionOpacity: fade.logo, people: [{ selected: [] }, mover, resizer] }
     },
   }
 }
 
 /**
- * A logo without a gap is not sliced. One draws the whole mark, small and a
+ * A logo without a gap is not sliced, and nobody has to fetch anything, so
+ * all three stay in the picture. One draws the whole mark, small and a
  * little off its place; one selects the drawing and moves it; one pulls it to
  * size by its corner. Then the strokes resolve into the image.
  */
-function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings, merge: number): Build {
-  const b = (share: number) => share * merge
+function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
+  const { park } = layout
   const box = layout.logo
-
-  const DRAW = [0.085, 0.6]
-  const GRIP = 0.635
-  const MOVE = [0.655, 0.775]
-  const HANDOVER = 0.805
-  const RESIZE = [0.82, 0.915]
+  const merge = MERGE_SINGLE[settings.speed]
 
   // Drawn at the smaller size; pulling it up later scales the strokes, as tldraw's resize does.
   const fitted = fitLogo(logo, box.w * DRAFT_SCALE, STROKE_WIDTH[settings.strokeSize] + 1)
-  const strokes = planStrokes(fitted, settings, { from: b(DRAW[0]), to: b(DRAW[1]) })
-  const layers = fitted.contours.length * 4
+  const count = fitted.contours.length
+  const layers = count * 4
 
   // Pulled to size by its bottom right corner, unless the name tag would leave the picture there.
   const pullLeft = layout.frame.width - (box.x + box.w) < layout.reach[RESIZES] + EDGE
@@ -424,75 +480,86 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings,
   // The draft sits low in the logo's box, toward the side it will be pulled to, and is moved up into the corner across from it.
   const draft = { x: box.x + slack.x * (pullLeft ? 0.15 : 0.85), y: box.y + slack.y * 0.7 }
   const placed = { x: pullLeft ? box.x + slack.x : box.x, y: box.y }
-  const growAt = (t: number) => lerp(1, 1 / DRAFT_SCALE, easeInOut(span(t, b(RESIZE[0]), b(RESIZE[1]))))
-  const originAt = (t: number) => {
-    const moved = lerpPt(draft, placed, easeInOut(span(t, b(MOVE[0]), b(MOVE[1]))))
-    // Pulled by its left corner, the drawing grows to the left: its right edge stays.
-    return pullLeft ? { x: moved.x - box.w * DRAFT_SCALE * (growAt(t) - 1), y: moved.y } : moved
+  const cornerOf = (grow: number) => {
+    const w = box.w * DRAFT_SCALE * grow
+    return { x: pullLeft ? box.x + box.w - w : box.x + w, y: box.y + box.h * DRAFT_SCALE * grow }
   }
-  const cornerAt = (t: number) => {
-    const w = box.w * DRAFT_SCALE * growAt(t)
-    return { x: pullLeft ? box.x + box.w - w : box.x + w, y: box.y + box.h * DRAFT_SCALE * growAt(t) }
-  }
+  const smallCorner = cornerOf(1)
+  const fullCorner = cornerOf(1 / DRAFT_SCALE)
 
   // A logo of nothing but specks has no contours: then there is nothing to draw and the image simply resolves.
-  const first = strokes[0]?.contour.points[0] ?? { x: 0, y: 0 }
-  const last = strokes[strokes.length - 1]?.contour.points[0] ?? first
+  const first = fitted.contours[0]?.points[0] ?? { x: 0, y: 0 }
+  const last = fitted.contours[count - 1]?.points[0] ?? first
   const firstPoint = { x: draft.x + first.x, y: draft.y + first.y }
   const lastPoint = { x: draft.x + last.x, y: draft.y + last.y }
   const grab = { x: box.w * DRAFT_SCALE * 0.45, y: box.h * DRAFT_SCALE * 0.5 }
-  const hover = { x: Math.max(8, draft.x - 30), y: draft.y + box.h * DRAFT_SCALE * 0.8 }
+  const gripPoint = { x: draft.x + grab.x, y: draft.y + grab.y }
+  const dropPoint = { x: placed.x + grab.x, y: placed.y + grab.y }
+  const hover = { x: Math.max(layout.frame.safe.x, draft.x - 30), y: draft.y + box.h * DRAFT_SCALE * 0.8 }
 
-  const drawerIn: Key[] = [
-    { t: b(0.013), p: offstage(layout, firstPoint, -1, 40) },
-    { t: b(DRAW[0]), p: firstPoint },
+  // ── Beats, counted back from the merge: resolve, pull to size, hand over, move, grip, draw ──
+  const resizeTo = merge - RESOLVE - 0.03
+  const resizeFrom = resizeTo - travelTime(smallCorner, fullCorner, 0.35)
+  const handover = resizeFrom - 0.08
+  const moveTo = handover - 0.05
+  const moveFrom = moveTo - travelTime(gripPoint, dropPoint, 0.35)
+  const grip = moveFrom - 0.08
+  const drawTo = grip - 0.1
+
+  const centre = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+  const stepOut = merge + SETTLE
+  const parked = [drawTo + 0.05 + travelTime(lastPoint, park[DRAWS]), handover + 0.05 + travelTime(dropPoint, park[MOVES]), stepOut + travelTime(fullCorner, park[RESIZES])]
+  const rests = restsOf(layout, parked)
+  const from = rests.map(restEnd)
+
+  const drawFrom = CLEAR + 0.1 + travelTime(from[DRAWS], firstPoint)
+  const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo })
+  const drawer: Leg[] = [
+    { from: CLEAR + 0.1, to: drawFrom, a: from[DRAWS], b: firstPoint },
+    // The pen itself does the drawing (`penOn`); this only says where it stands afterwards.
+    { from: drawTo - 0.01, to: drawTo, a: firstPoint, b: lastPoint },
+    { from: drawTo + 0.05, to: parked[DRAWS], a: lastPoint, b: park[DRAWS] },
   ]
-  const drawerOut: Key[] = [
-    { t: b(DRAW[1]), p: lastPoint },
-    { t: b(0.72), p: layout.park[DRAWS] },
+  const toHover = travelTime(from[MOVES], hover)
+  const toGrip = travelTime(hover, gripPoint)
+  const mover: Leg[] = [
+    { from: CLEAR + 0.3, to: CLEAR + 0.3 + toHover, a: from[MOVES], b: hover },
+    { from: grip - toGrip, to: grip, a: hover, b: gripPoint },
+    { from: moveFrom, to: moveTo, a: gripPoint, b: dropPoint, bow: 0 },
+    { from: handover + 0.05, to: parked[MOVES], a: dropPoint, b: park[MOVES] },
   ]
-  const moverIn: Key[] = [
-    { t: b(0.3), p: offstage(layout, hover, -1, -30) },
-    { t: b(0.54), p: hover },
-    { t: b(DRAW[1]), p: hover },
-    { t: b(GRIP - 0.005), p: { x: draft.x + grab.x, y: draft.y + grab.y } },
+  const { target, leg: approach } = clearing(layout, from[RESIZES])
+  const resizer: Leg[] = [
+    approach,
+    { from: CLEAR + 0.2, to: CLEAR + 0.2 + travelTime(target, smallCorner), a: target, b: smallCorner },
+    { from: resizeFrom, to: resizeTo, a: smallCorner, b: fullCorner, bow: 0 },
+    { from: stepOut, to: parked[RESIZES], a: fullCorner, b: park[RESIZES], bow: bowAround(fullCorner, park[RESIZES], centre) },
   ]
-  const moverOut: Key[] = [
-    { t: b(HANDOVER), p: { x: placed.x + grab.x, y: placed.y + grab.y } },
-    { t: b(0.93), p: layout.park[MOVES] },
-  ]
-  const resizerIn: Key[] = [
-    { t: b(0.45), p: offstage(layout, cornerAt(0), pullLeft ? -1 : 1, 30) },
-    { t: b(0.78), p: cornerAt(0) },
-  ]
+
+  const growAt = (s: number) => lerp(1, 1 / DRAFT_SCALE, hand(span(s, resizeFrom, resizeTo)))
+  const originAt = (s: number) => {
+    const moved = lerpPt(draft, placed, hand(span(s, moveFrom, moveTo)))
+    // Pulled by its left corner, the drawing grows to the left: its right edge stays.
+    return pullLeft ? { x: moved.x - box.w * DRAFT_SCALE * (growAt(s) - 1), y: moved.y } : moved
+  }
 
   return {
     layers,
-    starts: [drawerIn[0].p, moverIn[0].p, resizerIn[0].p],
+    merge,
     finisher: RESIZES,
-    ends: [layout.park[DRAWS], layout.park[MOVES], cornerAt(1)],
+    leave: [CLEAR + 0.1, CLEAR + 0.3, approach.from],
+    cursor: cursorsOf([drawer, mover, resizer], parked, rests, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, draft, 1) : null)),
 
-    at(t, image) {
+    at(s, image) {
       const shapes: TLShapePartial[] = []
-      const resolve = span(t, b(RESIZE[1]), merge)
-      const pen = drawStrokes(shapes, strokes, t, 1 - easeInOut(span(resolve, 0.4, 1)), originAt(t), growAt(t), fitted.contours.length)
+      const fade = resolveFade(span(s, merge - RESOLVE, merge))
+      strokeShapes(shapes, strokes, s, fade.sketch, originAt(s), growAt(s), count)
       const drawing = shapes.map((shape) => shape.id)
+      if (fade.logo >= 0.01) shapes.push({ ...image, opacity: fade.logo, index: orderKey(layers + 4) })
 
-      const crisp = easeInOut(span(resolve, 0, 0.7))
-      if (crisp >= 0.01) shapes.push({ ...image, opacity: crisp, index: orderKey(layers + 4) })
-
-      const drawer: Act = { cursor: t < b(DRAW[0]) ? follow(drawerIn, t) : (pen ?? follow(drawerOut, t)), selected: [] }
-
-      const mover: Act = { cursor: follow(moverIn, t), selected: [] }
-      if (t >= b(GRIP)) {
-        const origin = originAt(t)
-        mover.cursor = t < b(HANDOVER) ? { x: origin.x + grab.x, y: origin.y + grab.y } : follow(moverOut, t)
-        if (t < b(HANDOVER)) mover.selected = drawing
-      }
-
-      const resizer: Act = { cursor: t < b(RESIZE[0]) ? follow(resizerIn, t) : cornerAt(t), selected: t >= b(HANDOVER) ? drawing : [] }
-
-      return { shapes, captionOpacity: crisp, people: [drawer, mover, resizer] }
+      const mover: Act = { selected: s >= grip && s < handover ? drawing : [] }
+      const resizer: Act = { selected: s >= handover ? drawing : [] }
+      return { shapes, captionOpacity: fade.logo, people: [{ selected: [] }, mover, resizer] }
     },
   }
 }
@@ -500,24 +567,17 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings,
 // ─────────────────────────── Vocabulary ───────────────────────────
 
 /**
- * Add the strokes as they stand at t and return where the pen is, or null
- * when it is not drawing. `origin` and `scale` place the drawing: resizing a
- * draw shape in tldraw scales its points and keeps its stroke width.
+ * Add the strokes as they stand at second `s`. `origin` and `scale` place the
+ * drawing: resizing a draw shape in tldraw scales its points and keeps its
+ * stroke width.
  */
-function drawStrokes(shapes: TLShapePartial[], strokes: Stroke[], t: number, opacity: number, origin: Pt, scale: number, count: number): Pt | null {
-  const toPage = (p: Pt) => ({ x: origin.x + p.x * scale, y: origin.y + p.y * scale })
-  let pen: Pt | null = null
+function strokeShapes(shapes: TLShapePartial[], strokes: Stroke[], s: number, opacity: number, origin: Pt, scale: number, count: number) {
+  // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
+  if (opacity < 0.01) return
   for (const stroke of strokes) {
-    if (t >= stroke.travelFrom && t < stroke.drawTo) {
-      pen =
-        t < stroke.drawFrom && stroke.from
-          ? lerpPt(toPage(stroke.from), toPage(stroke.contour.points[0]), easeInOut(span(t, stroke.travelFrom, stroke.drawFrom)))
-          : toPage(pointOnLoop(stroke.contour.points, stroke.progress(t)))
-    }
-    // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
-    if (t < stroke.drawFrom || opacity < 0.01) continue
-    const done = t >= stroke.drawTo
-    const points = done ? stroke.contour.points : partialLoop(stroke.contour.points, stroke.progress(t))
+    if (s < stroke.drawFrom) continue
+    const done = s >= stroke.drawTo
+    const points = done ? stroke.contour.points : partialLoop(stroke.contour.points, stroke.progress(s))
     shapes.push({
       id: strokeId(stroke.index),
       type: 'draw',
@@ -529,7 +589,17 @@ function drawStrokes(shapes: TLShapePartial[], strokes: Stroke[], t: number, opa
       props: { ...drawProps(points, stroke.style, done), scaleX: scale, scaleY: scale },
     })
   }
-  return pen
+}
+
+/** Where the pen is at second `s`: on a stroke, or on its way to the next one. Null when it is not at work. */
+function penOn(strokes: Stroke[], s: number, origin: Pt, scale: number): Pt | null {
+  const toPage = (p: Pt) => ({ x: origin.x + p.x * scale, y: origin.y + p.y * scale })
+  for (const stroke of strokes) {
+    if (s < stroke.travelFrom || s >= stroke.drawTo) continue
+    if (s >= stroke.drawFrom) return toPage(pointOnLoop(stroke.contour.points, stroke.progress(s)))
+    return stroke.from ? lerpPt(toPage(stroke.from), toPage(stroke.contour.points[0]), hand(span(s, stroke.travelFrom, stroke.drawFrom))) : toPage(stroke.contour.points[0])
+  }
+  return null
 }
 
 /** A part of the logo: the image shape, cropped as tldraw's crop tool would. `crop` is in fractions of the image. */
@@ -541,36 +611,4 @@ function cropShape(image: TLShapePartial, id: TLShapeId, box: Box, crop: Box, op
     crop: { topLeft: { x: crop.x, y: crop.y }, bottomRight: { x: crop.x + crop.w, y: crop.y + crop.h } },
   }
   return { ...image, id, x: box.x, y: box.y, index, opacity, props } as TLShapePartial
-}
-
-/** A point outside the picture, level with `near`. In 9:16 the editor ends above and below, so people come and go sideways. */
-function offstage(layout: Layout, near: Pt, side: -1 | 1, drift: number): Pt {
-  const { frame } = layout
-  return {
-    x: side < 0 ? -OFFSTAGE : frame.width + OFFSTAGE,
-    y: Math.min(Math.max(near.y + drift, 24), frame.height - 24),
-  }
-}
-
-interface Key {
-  t: number
-  p: Pt
-  /** How far the path bows to the side, as a share of its length. */
-  bow?: number
-}
-
-/** The cursor on a path of keyframes: it rests on the first before it starts and on the last when it is done. */
-function follow(keys: Key[], t: number): Pt {
-  if (t <= keys[0].t) return keys[0].p
-  for (let i = 1; i < keys.length; i++) {
-    if (t < keys[i].t) return glide(keys[i - 1].p, keys[i].p, span(t, keys[i - 1].t, keys[i].t), keys[i].bow)
-  }
-  return keys[keys.length - 1].p
-}
-
-/** From a to b the way a hand moves a mouse: eased, and in a slight arc rather than a ruled line. */
-function glide(a: Pt, b: Pt, k: number, bow = 0.1): Pt {
-  const e = easeInOut(k)
-  const arc = Math.sin(Math.PI * e) * bow
-  return { x: lerp(a.x, b.x, e) - (b.y - a.y) * arc, y: lerp(a.y, b.y, e) + (b.x - a.x) * arc }
 }
