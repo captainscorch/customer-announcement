@@ -12,14 +12,16 @@ import {
   type TLUiIconType,
 } from 'tldraw'
 import { canExport, canvasColor, renderedTheme, scenes } from '../app/engineAdapter'
-import { sceneUses } from '../app/sceneControls'
+import { sceneUses, showsNames } from '../app/sceneControls'
 import { hexToRgb } from '../lib/color'
 import { ACCEPTED_TYPES, lowContrastShare, type PreparedLogo } from '../lib/logo'
 import { SAMPLE_LOGOS } from '../lib/samples'
 import {
   DEFAULT_SETTINGS,
+  LOGO_SCALE_MARKS,
   LOGO_SCALE_MAX,
   LOGO_SCALE_MIN,
+  LOGO_SCALE_SNAP,
   LOGO_SCALE_STEP,
   MAX_CAPTION_LENGTH,
   MAX_COLLABORATOR_NAME_LENGTH,
@@ -97,6 +99,7 @@ export function Sidebar({
   onReset,
   logo,
   logoName,
+  logoSample,
   logoError,
   onFile,
   onSample,
@@ -118,6 +121,8 @@ export function Sidebar({
   onReset: (keys: (keyof Settings)[]) => void
   logo: PreparedLogo | null
   logoName: string | null
+  /** The file name of the sample in use, if the logo is one. */
+  logoSample: string | null
   logoError: string | null
   onFile: (file: File) => void
   onSample: (fileName: string) => void
@@ -165,6 +170,7 @@ export function Sidebar({
           update={update}
           logo={logo}
           logoName={logoName}
+          logoSample={logoSample}
           logoError={logoError}
           onFile={onFile}
           onSample={onSample}
@@ -199,6 +205,8 @@ export function Sidebar({
             min={LOGO_SCALE_MIN}
             max={LOGO_SCALE_MAX}
             step={LOGO_SCALE_STEP}
+            marks={LOGO_SCALE_MARKS}
+            snap={LOGO_SCALE_SNAP}
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => update('logoScale', v)}
           />
@@ -282,7 +290,7 @@ export function Sidebar({
               checked={settings.showCursors}
               onChange={(v) => update('showCursors', v)}
             />
-            {uses('collaborators') && settings.showCursors && (
+            {showsNames(settings) && (
               <Collaborators names={settings.collaborators} onChange={(names) => update('collaborators', names)} />
             )}
           </Section>
@@ -358,6 +366,7 @@ function LogoSection({
   update,
   logo,
   logoName,
+  logoSample,
   logoError,
   onFile,
   onSample,
@@ -367,12 +376,14 @@ function LogoSection({
   update: Update
   logo: PreparedLogo | null
   logoName: string | null
+  logoSample: string | null
   logoError: string | null
   onFile: (file: File) => void
   onSample: (fileName: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
+  const sample = logo ? SAMPLE_LOGOS.find((s) => s.fileName === logoSample) : undefined
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -460,8 +471,9 @@ function LogoSection({
       {SAMPLE_LOGOS.length > 0 && (
         <TldrawUiDropdownMenuRoot id="sample-logos">
           <TldrawUiDropdownMenuTrigger>
-            <TldrawUiButton type="menu" className="ca-menu-trigger">
-              <TldrawUiButtonLabel>Use a sample logo</TldrawUiButtonLabel>
+            {/* The trigger says which sample is in use, like a select. After an upload it is an offer again. */}
+            <TldrawUiButton type="menu" className={sample ? 'ca-menu-trigger ca-menu-trigger--set' : 'ca-menu-trigger'}>
+              <TldrawUiButtonLabel>{sample ? `Sample: ${sample.name}` : 'Use a sample logo'}</TldrawUiButtonLabel>
               <TldrawUiButtonIcon icon="chevron-down" small />
             </TldrawUiButton>
           </TldrawUiDropdownMenuTrigger>
@@ -473,10 +485,11 @@ function LogoSection({
             sideOffset={0}
           >
             <TldrawUiDropdownMenuGroup>
-              {SAMPLE_LOGOS.map((sample) => (
-                <TldrawUiDropdownMenuItem key={sample.fileName}>
-                  <TldrawUiButton type="menu" onClick={() => onSample(sample.fileName)}>
-                    <TldrawUiButtonLabel>{sample.name}</TldrawUiButtonLabel>
+              {SAMPLE_LOGOS.map((item) => (
+                <TldrawUiDropdownMenuItem key={item.fileName}>
+                  <TldrawUiButton type="menu" onClick={() => onSample(item.fileName)}>
+                    <TldrawUiButtonLabel>{item.name}</TldrawUiButtonLabel>
+                    {item === sample && <TldrawUiButtonIcon icon="check" small />}
                   </TldrawUiButton>
                 </TldrawUiDropdownMenuItem>
               ))}
@@ -524,50 +537,24 @@ function LogoThumb({ logo }: { logo: PreparedLogo }) {
   return <canvas ref={ref} />
 }
 
-/** Up to three names. An emptied name is removed when its field loses focus. */
+/**
+ * Three names, one field each, always there. A field left empty takes that person's name off the
+ * canvas; the list itself cannot be emptied, so the section never stands there without its fields.
+ */
 function Collaborators({ names, onChange }: { names: string[]; onChange: (names: string[]) => void }) {
-  const [focusLast, setFocusLast] = useState(false)
+  const fields = Array.from({ length: MAX_COLLABORATORS }, (_, i) => names[i] ?? '')
   return (
     <div className="ca-people">
-      {names.map((name, i) => (
+      {fields.map((name, i) => (
         <TextField
           key={i}
           ariaLabel={`Name ${i + 1}`}
           placeholder={`Name ${i + 1}`}
           value={name}
           maxLength={MAX_COLLABORATOR_NAME_LENGTH}
-          autoFocus={focusLast && i === names.length - 1}
-          onChange={(v) => onChange(names.map((n, j) => (j === i ? v.trimStart() : n)))}
-          onBlur={() => {
-            setFocusLast(false)
-            if (!name.trim()) onChange(names.filter((_, j) => j !== i))
-          }}
-          trailing={
-            <TldrawUiButton
-              type="icon"
-              className="ca-field__button"
-              title={`Remove ${name || `name ${i + 1}`}`}
-              // Before the field's blur, which would remove an empty name and shift the list.
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => onChange(names.filter((_, j) => j !== i))}
-            >
-              <TldrawUiButtonIcon icon="cross-2" small />
-            </TldrawUiButton>
-          }
+          onChange={(v) => onChange(fields.map((n, j) => (j === i ? v.trimStart() : n)))}
         />
       ))}
-      {names.length < MAX_COLLABORATORS && (
-        <TldrawUiButton
-          type="menu"
-          onClick={() => {
-            setFocusLast(true)
-            onChange([...names, ''])
-          }}
-        >
-          <TldrawUiButtonIcon icon="plus" small />
-          <TldrawUiButtonLabel>Add a name</TldrawUiButtonLabel>
-        </TldrawUiButton>
-      )}
     </div>
   )
 }

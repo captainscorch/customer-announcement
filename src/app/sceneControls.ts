@@ -25,3 +25,13 @@ const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
 export function sceneUses(sceneId: SceneId, control: SceneControl): boolean {
   return SCENE_CONTROLS[sceneId].includes(control)
 }
+
+/**
+ * Whether the collaborators' names show anywhere in the video. In Together they also stand in
+ * tldraw's people menu and on what each person selects, so they count without the cursors; in
+ * Canvas they are the cursors' labels and nothing else.
+ */
+export function showsNames(settings: Settings): boolean {
+  if (!sceneUses(settings.sceneId, 'collaborators')) return false
+  return settings.sceneId === 'together' || settings.showCursors
+}

@@ -14,6 +14,7 @@ import {
 import { renderPoster, renderedTheme, scenes } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { ExportDialog } from '../components/ExportDialog'
+import { HoldMenuItem } from '../components/HoldMenuItem'
 import { PreferencesSubmenu } from '../components/menus'
 import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
@@ -42,6 +43,7 @@ export function Editor() {
   const [name, setName] = useState('')
   const [logo, setLogo] = useState<PreparedLogo | null>(null)
   const [logoName, setLogoName] = useState<string | null>(null)
+  const [logoSample, setLogoSample] = useState<string | null>(null)
   const [logoError, setLogoError] = useState<string | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [activeFormatId, setActiveFormatId] = useState<string | null>(null)
@@ -74,6 +76,7 @@ export function Editor() {
       setSettings(p.settings)
       setName(p.name)
       setLogoName(p.logoName)
+      setLogoSample(p.logoSample ?? null)
       // The first ticked format in the order of the format table: 16:9 for a new video.
       setActiveFormatId(FORMATS.find((f) => p.settings.formats.includes(f.id))?.id ?? null)
     })()
@@ -92,7 +95,7 @@ export function Editor() {
   const pendingSave = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!id || !settings || !videoSettings) return
-    const key = JSON.stringify([settings, name, logoName, logoVersion])
+    const key = JSON.stringify([settings, name, logoName, logoSample, logoVersion])
     if (lastSaved.current === null) lastSaved.current = key
     if (lastSaved.current === key) return
     lastSaved.current = key
@@ -102,7 +105,7 @@ export function Editor() {
       try {
         // Without a logo the dashboard says so instead of showing an empty canvas.
         const thumbnail = logo ? await renderPoster({ logo, settings: videoSettings, format: POSTER_FORMAT, width: 640 }) : null
-        await updateProject(id, { settings, name: name.trim() || UNTITLED, logoName, thumbnail })
+        await updateProject(id, { settings, name: name.trim() || UNTITLED, logoName, logoSample, thumbnail })
         setSaveState('saved')
       } catch {
         setSaveState('error')
@@ -111,7 +114,7 @@ export function Editor() {
     pendingSave.current = save
     const timer = setTimeout(save, 600)
     return () => clearTimeout(timer)
-  }, [id, settings, videoSettings, name, logo, logoName, logoVersion])
+  }, [id, settings, videoSettings, name, logo, logoName, logoSample, logoVersion])
 
   // Flush an unsaved change when leaving the editor.
   useEffect(() => () => pendingSave.current?.(), [])
@@ -187,7 +190,8 @@ export function Editor() {
   )
 
   const handleFile = useCallback(
-    async (file: File) => {
+    // `sample` is the file name of the sample the file is; an upload has none.
+    async (file: File, sample: string | null = null) => {
       if (!id) return
       if (!isAcceptedFile(file)) {
         setLogoError('Please choose an SVG or PNG file.')
@@ -199,6 +203,7 @@ export function Editor() {
         await putLogo(id, file)
         setLogo(prepared)
         setLogoName(file.name)
+        setLogoSample(sample)
         setLogoVersion((v) => v + 1)
         // The setting follows what the engine will show: a white logo moves to the dark canvas.
         setSettings((s) => (s ? { ...s, theme: renderedTheme(s, prepared) } : s))
@@ -214,7 +219,7 @@ export function Editor() {
       const sample = SAMPLE_LOGOS.find((s) => s.fileName === fileName)
       if (!sample) return
       try {
-        await handleFile(await loadSampleLogo(sample))
+        await handleFile(await loadSampleLogo(sample), sample.fileName)
       } catch (e) {
         setLogoError((e as Error).message)
       }
@@ -288,11 +293,7 @@ export function Editor() {
           </TldrawUiDropdownMenuGroup>
           <PreferencesSubmenu />
           <TldrawUiDropdownMenuGroup>
-            <TldrawUiDropdownMenuItem>
-              <TldrawUiButton type="menu" onClick={() => actions.remove(current, () => navigate('/'))}>
-                <TldrawUiButtonLabel>Delete…</TldrawUiButtonLabel>
-              </TldrawUiButton>
-            </TldrawUiDropdownMenuItem>
+            <HoldMenuItem label="Delete" hint="Hold to delete" onConfirm={() => actions.remove(current, () => navigate('/'))} />
           </TldrawUiDropdownMenuGroup>
         </TldrawUiDropdownMenuContent>
       </TldrawUiDropdownMenuRoot>
@@ -309,6 +310,7 @@ export function Editor() {
         onReset={reset}
         logo={logo}
         logoName={logoName}
+        logoSample={logoSample}
         logoError={logoError}
         onFile={handleFile}
         onSample={handleSample}

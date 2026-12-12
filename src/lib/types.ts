@@ -39,5 +39,7 @@ export interface ProjectRecord {
   updatedAt: number
   settings: ProjectSettings
   logoName: string | null
+  /** The sample the logo is, by file name. Null or missing for an uploaded logo. */
+  logoSample?: string | null
   thumbnail: Blob | null
 }

@@ -56,7 +56,7 @@ export interface Settings {
   fill: (typeof FILLS)[number]
   dash: (typeof DASHES)[number]
   showCursors: boolean
-  /** Up to three names for the collaborator cursors. */
+  /** Three names for the collaborators, by position. An empty one leaves that person unnamed or off the canvas. */
   collaborators: string[]
   /** One short line under the logo, at most 40 characters. Empty for none. */
   caption: string
@@ -75,7 +75,16 @@ export const MAX_COLLABORATORS = 3
 export const MAX_COLLABORATOR_NAME_LENGTH = 16
 export const LOGO_SCALE_MIN = 0.6
 export const LOGO_SCALE_MAX = 1.4
-export const LOGO_SCALE_STEP = 0.05
+/** One percent: fine enough to sit beside a mark, and the marks pull the thumb in. */
+export const LOGO_SCALE_STEP = 0.01
+/** The sizes the slider marks and snaps to. */
+export const LOGO_SCALE_MARKS = [
+  { value: 0.8, label: 'S', name: 'Small' },
+  { value: 1, label: 'M', name: 'Medium' },
+  { value: 1.2, label: 'L', name: 'Large' },
+] as const
+/** How close to a mark a dragged thumb jumps onto it. */
+export const LOGO_SCALE_SNAP = 0.03
 
 export const DEFAULT_SETTINGS: Settings = {
   sceneId: 'sketch',
@@ -161,12 +170,13 @@ export function normalizeSettings(raw: unknown): Settings {
     ? [...new Set(r.formats.filter((id): id is string => typeof id === 'string' && known.has(id)))]
     : d.formats
 
-  const collaborators = Array.isArray(r.collaborators)
-    ? r.collaborators
-        .filter((name): name is string => typeof name === 'string')
-        .map((name) => name.trim().slice(0, MAX_COLLABORATOR_NAME_LENGTH))
-        .filter(Boolean)
-        .slice(0, MAX_COLLABORATORS)
+  // One name per person, by position: an empty one stays empty. A list without any name is read
+  // as never set, so a project always comes back with people in it.
+  const stored = Array.isArray(r.collaborators)
+    ? r.collaborators.slice(0, MAX_COLLABORATORS).map((name) => (typeof name === 'string' ? name.trim().slice(0, MAX_COLLABORATOR_NAME_LENGTH) : ''))
+    : []
+  const collaborators = stored.some(Boolean)
+    ? Array.from({ length: MAX_COLLABORATORS }, (_, i) => stored[i] ?? '')
     : d.collaborators
 
   return {

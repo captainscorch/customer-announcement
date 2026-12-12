@@ -9,7 +9,7 @@ type ProjectRef = Pick<ProjectRecord, 'id' | 'name'>
 /** What can be done with a project from the dashboard or the editor, dialogs included. */
 export function useProjectActions() {
   const navigate = useNavigate()
-  const { askName, confirm } = useAppDialogs()
+  const { askName } = useAppDialogs()
 
   return useMemo(
     () => ({
@@ -44,24 +44,12 @@ export function useProjectActions() {
         return duplicateProject(project.id)
       },
 
-      remove(project: ProjectRef, onDone: () => void) {
-        confirm({
-          title: 'Delete video',
-          message: (
-            <>
-              Delete “{project.name}” with its logo and settings? This cannot be undone. Files you have already
-              exported stay where they are.
-            </>
-          ),
-          actionLabel: 'Delete',
-          danger: true,
-          async onConfirm() {
-            await deleteProject(project.id)
-            onDone()
-          },
-        })
+      /** Deletes at once. The question is asked where this is called: the menu item has to be held. */
+      async remove(project: ProjectRef, onDone: () => void) {
+        await deleteProject(project.id)
+        onDone()
       },
     }),
-    [askName, confirm, navigate],
+    [askName, navigate],
   )
 }

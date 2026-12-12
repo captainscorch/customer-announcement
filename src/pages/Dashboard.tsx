@@ -13,7 +13,8 @@ import {
 } from 'tldraw'
 import { getScene } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
-import { PreferencesItems } from '../components/menus'
+import { HoldMenuItem } from '../components/HoldMenuItem'
+import { PreferencesSubmenu } from '../components/menus'
 import { TextField } from '../components/Sidebar'
 import { SolidButton } from '../components/ui'
 import { listProjects } from '../lib/db'
@@ -53,12 +54,12 @@ export function Dashboard() {
           )}
           <TldrawUiDropdownMenuRoot id="dashboard-menu">
             <TldrawUiDropdownMenuTrigger>
-              <TldrawUiButton type="icon" title="Preferences">
+              <TldrawUiButton type="icon" title="Menu">
                 <TldrawUiButtonIcon icon="dots-vertical" small />
               </TldrawUiButton>
             </TldrawUiDropdownMenuTrigger>
             <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
-              <PreferencesItems />
+              <PreferencesSubmenu />
             </TldrawUiDropdownMenuContent>
           </TldrawUiDropdownMenuRoot>
           <SolidButton onClick={actions.create}>
@@ -154,11 +155,7 @@ function ProjectCard({ project, onChange }: { project: ProjectRecord; onChange: 
               </TldrawUiDropdownMenuItem>
             </TldrawUiDropdownMenuGroup>
             <TldrawUiDropdownMenuGroup>
-              <TldrawUiDropdownMenuItem>
-                <TldrawUiButton type="menu" onClick={() => actions.remove(project, onChange)}>
-                  <TldrawUiButtonLabel>Delete…</TldrawUiButtonLabel>
-                </TldrawUiButton>
-              </TldrawUiDropdownMenuItem>
+              <HoldMenuItem label="Delete" hint="Hold to delete" onConfirm={() => actions.remove(project, onChange)} />
             </TldrawUiDropdownMenuGroup>
           </TldrawUiDropdownMenuContent>
         </TldrawUiDropdownMenuRoot>

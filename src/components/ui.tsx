@@ -3,7 +3,7 @@
  * structure of tldraw's style panel (toolbar, toggle group, icon toggle items), which itself needs
  * an editor and so cannot be mounted here.
  */
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -11,11 +11,13 @@ import {
   TldrawUiGrid,
   TldrawUiIcon,
   TldrawUiRow,
+  TldrawUiShowTooltipsProvider,
   TldrawUiSlider,
   TldrawUiToolbar,
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
   type TLUiButtonProps,
+  type TLUiSliderProps,
   type TLUiIconType,
 } from 'tldraw'
 import { paletteColorValue } from '../app/engineAdapter'
@@ -241,7 +243,36 @@ export function Toggle({
   )
 }
 
-/** A stepped slider with its value next to it. */
+/**
+ * tldraw's slider without its tooltip. The tooltip repeats title and value ("Timeline — 5.5 s"), and
+ * every slider here shows its value right beside it; it also hangs on the whole track, away from the
+ * thumb. The thumb keeps the same text as its accessible name.
+ */
+export function QuietSlider(props: TLUiSliderProps) {
+  return (
+    <TldrawUiShowTooltipsProvider showTooltips={false}>
+      <TldrawUiSlider {...props} />
+    </TldrawUiShowTooltipsProvider>
+  )
+}
+
+export interface SliderMark {
+  value: number
+  /** One or two letters under the tick. */
+  label: string
+  /** The mark in words, for its tooltip and for screen readers. */
+  name: string
+}
+
+/** Width of tldraw's slider thumb and the padding of its container, which the marks are placed by. */
+const THUMB = 18
+const SLIDER_PADDING = 12
+
+/**
+ * A stepped slider with its value next to it, and optionally marks: ticks with a label under the
+ * track. A thumb dragged within `snap` of a mark lands on it, and a click on a label goes there.
+ * The arrow keys do not snap, so every step stays within reach.
+ */
 export function ValueSlider({
   title,
   value,
@@ -250,6 +281,8 @@ export function ValueSlider({
   step,
   format,
   onChange,
+  marks,
+  snap = 0,
 }: {
   title: string
   value: number
@@ -258,18 +291,65 @@ export function ValueSlider({
   step: number
   format: (value: number) => string
   onChange: (value: number) => void
+  marks?: readonly SliderMark[]
+  snap?: number
 }) {
   const steps = Math.round((max - min) / step)
   const index = Math.round((value - min) / step)
+  // Set while a pointer is down on the slider: only a drag or a click on the track snaps.
+  const dragging = useRef(false)
+  const isAt = (mark: SliderMark) => Math.abs(mark.value - value) < step / 2
+
+  const slider = (
+    <QuietSlider
+      title={title}
+      label={format(value)}
+      steps={steps}
+      value={index}
+      onValueChange={(i) => {
+        const next = Number((min + i * step).toFixed(4))
+        const near = dragging.current ? marks?.find((mark) => Math.abs(mark.value - next) <= snap + 1e-6) : undefined
+        onChange(near ? near.value : next)
+      }}
+    />
+  )
+
   return (
     <div className="ca-slider">
-      <TldrawUiSlider
-        title={title}
-        label={format(value)}
-        steps={steps}
-        value={index}
-        onValueChange={(i) => onChange(Number((min + i * step).toFixed(4)))}
-      />
+      {marks ? (
+        <div
+          className="ca-slider__marked"
+          onPointerDownCapture={() => (dragging.current = true)}
+          onPointerUpCapture={() => (dragging.current = false)}
+          onPointerCancelCapture={() => (dragging.current = false)}
+          onKeyDownCapture={() => (dragging.current = false)}
+        >
+          {slider}
+          <div className="ca-slider__marks">
+            {marks.map((mark) => {
+              const share = (mark.value - min) / (max - min)
+              // Where the thumb's centre is at this value: the thumb stays inside the track.
+              const left = `calc(${SLIDER_PADDING + THUMB / 2}px + ${share} * (100% - ${SLIDER_PADDING * 2 + THUMB}px))`
+              return (
+                <button
+                  key={mark.label}
+                  type="button"
+                  className="ca-slider__mark"
+                  style={{ left }}
+                  aria-label={`${title} — ${mark.name}, ${format(mark.value)}`}
+                  aria-pressed={isAt(mark)}
+                  onPointerDownCapture={(e) => e.stopPropagation()}
+                  onClick={() => onChange(mark.value)}
+                >
+                  {mark.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+        slider
+      )}
       <span className="ca-slider__value">{format(value)}</span>
     </div>
   )

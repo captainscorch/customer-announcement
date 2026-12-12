@@ -95,6 +95,77 @@ body {
   min-width: 168px;
 }
 
+/*
+ * A menu item that destroys something: red like tldraw's danger button, and a red wash where a plain
+ * item has tldraw's grey one. tldraw's own menus show such items like any other.
+ */
+.ca-menu-danger,
+.ca-menu-danger .tlui-button__label {
+  color: var(--tl-color-danger);
+}
+
+.ca-menu-danger::after {
+  background: color-mix(in srgb, var(--tl-color-danger) 10%, transparent);
+}
+
+/*
+ * Hold to confirm. The fill has the shape of the item's hover wash and grows from the leading edge
+ * for as long as the hold takes; let go, and it runs back quickly. With reduced motion it fades in
+ * in place instead of sweeping.
+ */
+.ca-hold {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.ca-hold__fill {
+  position: absolute;
+  inset: 4px;
+  border-radius: var(--tl-radius-2);
+  background: color-mix(in srgb, var(--tl-color-danger) 24%, transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 160ms ease-out;
+  pointer-events: none;
+}
+
+[dir='rtl'] .ca-hold__fill {
+  transform-origin: right center;
+}
+
+.ca-hold[data-holding='true'] .ca-hold__fill {
+  transform: scaleX(1);
+  transition: transform var(--ca-hold-ms, 900ms) linear;
+}
+
+.ca-hold .tlui-button__label {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ca-hold__fill {
+    transform: none;
+    opacity: 0;
+    transition: opacity 160ms linear;
+  }
+
+  .ca-hold[data-holding='true'] .ca-hold__fill {
+    transform: none;
+    opacity: 1;
+    transition: opacity var(--ca-hold-ms, 900ms) linear;
+  }
+}
+
+.ca-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .ca-menu--scroll {
   max-height: min(372px, var(--radix-dropdown-menu-content-available-height));
 }
@@ -521,6 +592,11 @@ body {
   color: var(--tl-color-text-3);
 }
 
+/* With a sample in use the trigger states a value, not an offer. */
+.ca-menu-trigger--set .tlui-button__label {
+  color: var(--tl-color-text-1);
+}
+
 /* Slider with its value. */
 .ca-slider {
   display: flex;
@@ -534,6 +610,75 @@ body {
 
 .ca-slider .tlui-slider__track {
   height: 40px;
+}
+
+/*
+ * Marks under the track: a tick where the thumb's centre is at that value, a letter under it. The
+ * tick is part of the button, so the whole mark is one target.
+ */
+.ca-slider__marked {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 14px;
+}
+
+.ca-slider__marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ca-slider__mark {
+  all: unset;
+  position: absolute;
+  top: 27px;
+  width: 24px;
+  height: 26px;
+  margin-left: -12px;
+  box-sizing: border-box;
+  padding-top: 9px;
+  border-radius: var(--tl-radius-2);
+  text-align: center;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  color: var(--tl-color-text-3);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 120ms ease;
+}
+
+.ca-slider__mark::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--tl-color-text-3);
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+}
+
+.ca-slider__mark[aria-pressed='true'] {
+  color: var(--tl-color-text-1);
+}
+
+.ca-slider__mark[aria-pressed='true']::before {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .ca-slider__mark:hover {
+    color: var(--tl-color-text-1);
+  }
+}
+
+.tl-container__focused:not(.tl-container__no-focus-ring) .ca-slider__mark:focus-visible {
+  outline: 2px solid var(--tl-color-focus);
+  outline-offset: -2px;
 }
 
 .ca-slider__value {

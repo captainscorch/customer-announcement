@@ -1,5 +1,5 @@
 /** The app's dialogs, opened through tldraw's own dialog stack (`useDialogs`). */
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonLabel,
@@ -72,42 +72,6 @@ function NameDialog({ options, onClose }: { options: NameDialogOptions; onClose:
   )
 }
 
-interface ConfirmDialogOptions {
-  title: string
-  message: ReactNode
-  actionLabel: string
-  /** Marks an action that cannot be undone. */
-  danger?: boolean
-  onConfirm: () => void | Promise<void>
-}
-
-function ConfirmDialog({ options, onClose }: { options: ConfirmDialogOptions; onClose: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const confirm = async () => {
-    if (busy) return
-    setBusy(true)
-    await options.onConfirm()
-    onClose()
-  }
-  return (
-    <>
-      <TldrawUiDialogHeader>
-        <TldrawUiDialogTitle>{options.title}</TldrawUiDialogTitle>
-        <TldrawUiDialogCloseButton />
-      </TldrawUiDialogHeader>
-      <TldrawUiDialogBody className="ca-dialog-body">{options.message}</TldrawUiDialogBody>
-      <TldrawUiDialogFooter className="tlui-dialog__footer__actions">
-        <TldrawUiButton type="normal" onClick={onClose}>
-          <TldrawUiButtonLabel>Cancel</TldrawUiButtonLabel>
-        </TldrawUiButton>
-        <TldrawUiButton type={options.danger ? 'danger' : 'primary'} disabled={busy} onClick={confirm}>
-          <TldrawUiButtonLabel>{options.actionLabel}</TldrawUiButtonLabel>
-        </TldrawUiButton>
-      </TldrawUiDialogFooter>
-    </>
-  )
-}
-
 /** Opens the app's dialogs. Each call adds one dialog to tldraw's stack. */
 export function useAppDialogs() {
   const { addDialog } = useDialogs()
@@ -119,12 +83,5 @@ export function useAppDialogs() {
     [addDialog],
   )
 
-  const confirm = useCallback(
-    (options: ConfirmDialogOptions) => {
-      addDialog({ component: ({ onClose }) => <ConfirmDialog options={options} onClose={onClose} /> })
-    },
-    [addDialog],
-  )
-
-  return useMemo(() => ({ askName, confirm }), [askName, confirm])
+  return useMemo(() => ({ askName }), [askName])
 }

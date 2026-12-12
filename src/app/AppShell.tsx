@@ -5,6 +5,8 @@ import pauseIcon from '../assets/icons/pause.svg?no-inline'
 import playIcon from '../assets/icons/play.svg?no-inline'
 
 export type AppTheme = 'light' | 'dark'
+/** What the user picked: one of the two themes, or whatever the system shows. */
+export type ColorScheme = AppTheme | 'system'
 
 const THEME_KEY = 'customer-announcement-app-theme-v1'
 
@@ -21,7 +23,15 @@ const assetUrls: TLUiAssetUrlOverrides = {
   icons: { ...tldrawAssetUrls.icons, play: playIcon, pause: pauseIcon },
 }
 
-const AppThemeContext = createContext<{ theme: AppTheme; setTheme: (theme: AppTheme) => void } | null>(null)
+interface AppThemeValue {
+  /** The theme on screen. */
+  theme: AppTheme
+  /** The choice behind it. */
+  colorScheme: ColorScheme
+  setColorScheme: (scheme: ColorScheme) => void
+}
+
+const AppThemeContext = createContext<AppThemeValue | null>(null)
 
 /** The interface theme. The video's own theme is a project setting and independent of this. */
 export function useAppTheme() {
@@ -30,13 +40,17 @@ export function useAppTheme() {
   return ctx
 }
 
-function storedTheme(): AppTheme {
+/** Light unless something else was chosen, as before there was a choice of "System". */
+function storedScheme(): ColorScheme {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+    const stored = localStorage.getItem(THEME_KEY)
+    return stored === 'dark' || stored === 'system' ? stored : 'light'
   } catch {
     return 'light'
   }
 }
+
+const systemDark = () => window.matchMedia('(prefers-color-scheme: dark)')
 
 /**
  * Lets tldraw's UI components run without an editor. They need three things a `<Tldraw>` normally
@@ -46,11 +60,20 @@ function storedTheme(): AppTheme {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
-  const [theme, setThemeState] = useState<AppTheme>(storedTheme)
+  const [colorScheme, setScheme] = useState<ColorScheme>(storedScheme)
+  const [systemIsDark, setSystemIsDark] = useState(() => systemDark().matches)
   const [keyboard, setKeyboard] = useState(false)
+  const theme: AppTheme = colorScheme === 'system' ? (systemIsDark ? 'dark' : 'light') : colorScheme
 
-  const setTheme = useCallback((next: AppTheme) => {
-    setThemeState(next)
+  useEffect(() => {
+    const query = systemDark()
+    const onChange = () => setSystemIsDark(query.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
+
+  const setColorScheme = useCallback((next: ColorScheme) => {
+    setScheme(next)
     try {
       localStorage.setItem(THEME_KEY, next)
     } catch {
@@ -72,7 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const themeContext = useMemo(() => ({ theme, setTheme }), [theme, setTheme])
+  const themeContext = useMemo(() => ({ theme, colorScheme, setColorScheme }), [theme, colorScheme, setColorScheme])
   const className = [
     'tl-container',
     `tl-theme__${theme}`,

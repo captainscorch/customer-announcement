@@ -4,7 +4,6 @@ import {
   TldrawUiButtonIcon,
   TldrawUiButtonLabel,
   TldrawUiRow,
-  TldrawUiSlider,
   TldrawUiToolbar,
   TldrawUiToolbarButton,
   TldrawUiToolbarToggleGroup,
@@ -14,7 +13,7 @@ import { renderPoster, safeZone, ScenePreview } from '../app/engineAdapter'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
-import { FormatIcon, TextPicker, type PickerItem } from './ui'
+import { FormatIcon, QuietSlider, TextPicker, type PickerItem } from './ui'
 
 /** Room around the frames, in CSS pixels. */
 const PADDING = 32
@@ -23,10 +22,11 @@ const GAP = 24
 const LABEL = 28
 
 /** How large the preview is shown: as large as fits, or at a share of the video's pixels. */
-type Zoom = 'fit' | '50' | '100'
+type Zoom = 'fit' | '25' | '50' | '100'
 
 const ZOOM_ITEMS: PickerItem<Zoom>[] = [
   { value: 'fit', label: 'Fit' },
+  { value: '25', label: '25%' },
   { value: '50', label: '50%' },
   { value: '100', label: '100%' },
 ]
@@ -248,7 +248,7 @@ export function Stage({
               >
                 <TldrawUiButtonIcon icon={playing ? 'pause' : 'play'} />
               </TldrawUiButton>
-              <TldrawUiSlider
+              <QuietSlider
                 title="Timeline"
                 label={`${seconds.toFixed(1)} s`}
                 steps={FRAME_COUNT}
