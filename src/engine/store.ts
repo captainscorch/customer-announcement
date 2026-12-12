@@ -1,0 +1,283 @@
+import {
+  AssetRecordType,
+  b64Vecs,
+  createShapeId,
+  createUserId,
+  DefaultColorStyle,
+  DefaultDashStyle,
+  DefaultFillStyle,
+  DefaultSizeStyle,
+  InstancePresenceRecordType,
+  TLPOINTER_ID,
+  toRichText,
+  type Editor,
+  type IndexKey,
+  type TLAssetId,
+  type TLDefaultColorStyle,
+  type TLDefaultDashStyle,
+  type TLDefaultFillStyle,
+  type TLDefaultSizeStyle,
+  type TLScribble,
+  type TLShapeId,
+  type TLShapePartial,
+} from 'tldraw'
+import type { PreparedLogo } from '../lib/logo'
+import { round1 } from './motion'
+import type { Pt } from './trace'
+
+/**
+ * The vocabulary scenes write frames with. Every helper makes one part of the
+ * store equal to what it is given, so calling it twice changes nothing and no
+ * frame depends on the one before it.
+ */
+
+export const LOGO_ASSET_ID = 'asset:logo' as TLAssetId
+export const LOGO_SHAPE_ID = createShapeId('logo')
+
+/** Run a frame's writes as one change that never reaches the undo stack. */
+export function writeFrame(editor: Editor, write: () => void) {
+  editor.run(write, { history: 'ignore' })
+}
+
+const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+
+/**
+ * A z-order key for layer `i`. tldraw's own `getIndices()` adds jitter, which
+ * would make the stacking depend on history.
+ */
+export function orderKey(i: number): IndexKey {
+  const a = Math.floor(i / 3844) % 62
+  const b = Math.floor(i / 62) % 62
+  return `c${DIGITS[a]}${DIGITS[b]}${DIGITS[i % 62]}` as IndexKey
+}
+
+/** Make the page hold exactly these shapes. Unchanged shapes are not touched. */
+export function setShapes(editor: Editor, shapes: TLShapePartial[]) {
+  const wanted = new Set<TLShapeId>(shapes.map((shape) => shape.id))
+  const stale = [...editor.getCurrentPageShapeIds()].filter((id) => !wanted.has(id))
+  if (stale.length) editor.deleteShapes(stale)
+
+  const create: TLShapePartial[] = []
+  const update: TLShapePartial[] = []
+  for (const shape of shapes) {
+    const current = editor.getShape(shape.id)
+    if (!current) create.push(shape)
+    else if (differs(current, shape)) update.push(shape)
+  }
+  if (create.length) editor.createShapes(create)
+  if (update.length) editor.updateShapes(update)
+}
+
+function differs(current: object, next: object): boolean {
+  for (const [key, value] of Object.entries(next)) {
+    const before = (current as Record<string, unknown>)[key]
+    if (before === value) continue
+    if (typeof value !== 'object' || value === null || typeof before !== 'object' || before === null) return true
+    if (Array.isArray(value) ? JSON.stringify(before) !== JSON.stringify(value) : differs(before, value)) return true
+  }
+  return false
+}
+
+export interface StrokeStyle {
+  color: TLDefaultColorStyle
+  fill: TLDefaultFillStyle
+  dash: TLDefaultDashStyle
+  size: TLDefaultSizeStyle
+}
+
+const closedPaths = new WeakMap<Pt[], string>()
+
+/**
+ * Props of a real draw shape, as the draw tool writes them for mouse input.
+ * `points` may be a whole loop (pass `closed`) or the part drawn so far.
+ */
+export function drawProps(points: Pt[], style: StrokeStyle, closed: boolean) {
+  let path = closed ? closedPaths.get(points) : undefined
+  if (!path) {
+    // Mouse input: x and y only, tldraw fills in the pressure.
+    path = b64Vecs.encodePoints(closed ? [...points, points[0]] : points, 2)
+    if (closed) closedPaths.set(points, path)
+  }
+  return {
+    ...style,
+    segments: [{ type: 'free' as const, path, dim: 2 as const }],
+    isComplete: closed,
+    isClosed: closed,
+    isPen: false,
+    scale: 1,
+    scaleX: 1,
+    scaleY: 1,
+  }
+}
+
+/** The crisp logo as a real image shape, backed by a real asset. */
+export function logoImageShape(
+  editor: Editor,
+  logo: PreparedLogo,
+  box: { x: number; y: number; w: number; h: number },
+  opacity: number,
+  index: IndexKey,
+): TLShapePartial {
+  const asset = editor.getAsset(LOGO_ASSET_ID)
+  if (!asset || asset.props.src !== logo.src) {
+    const record = AssetRecordType.create({
+      id: LOGO_ASSET_ID,
+      type: 'image',
+      props: { name: 'logo', src: logo.src, w: logo.width, h: logo.height, mimeType: 'image/png', isAnimated: false },
+    })
+    if (asset) editor.updateAssets([record])
+    else editor.createAssets([record])
+  }
+  return {
+    id: LOGO_SHAPE_ID,
+    type: 'image',
+    x: box.x,
+    y: box.y,
+    index,
+    opacity,
+    props: { w: box.w, h: box.h, assetId: LOGO_ASSET_ID, playing: true, url: '', crop: null, flipX: false, flipY: false, altText: '' },
+  }
+}
+
+/** One centred line of text in tldraw's hand-drawn font. */
+export function captionShape(
+  id: TLShapeId,
+  text: string,
+  box: { x: number; y: number; w: number },
+  style: { color: TLDefaultColorStyle; size: TLDefaultSizeStyle },
+  opacity: number,
+  index: IndexKey,
+): TLShapePartial {
+  return {
+    id,
+    type: 'text',
+    x: box.x,
+    y: box.y,
+    index,
+    opacity,
+    props: { ...style, font: 'draw', textAlign: 'middle', w: box.w, autoSize: false, scale: 1, richText: toRichText(text) },
+  }
+}
+
+/** Select a tool, as a click on the toolbar does. */
+export function setTool(editor: Editor, id: 'select' | 'draw' | 'eraser' | 'hand') {
+  if (editor.getCurrentToolId() !== id) editor.setCurrentTool(id)
+}
+
+/** What the style panel shows as active. */
+export function setNextStyles(editor: Editor, style: StrokeStyle) {
+  if (editor.getStyleForNextShape(DefaultColorStyle) !== style.color) editor.setStyleForNextShapes(DefaultColorStyle, style.color)
+  if (editor.getStyleForNextShape(DefaultFillStyle) !== style.fill) editor.setStyleForNextShapes(DefaultFillStyle, style.fill)
+  if (editor.getStyleForNextShape(DefaultDashStyle) !== style.dash) editor.setStyleForNextShapes(DefaultDashStyle, style.dash)
+  if (editor.getStyleForNextShape(DefaultSizeStyle) !== style.size) editor.setStyleForNextShapes(DefaultSizeStyle, style.size)
+}
+
+/**
+ * Where the local user's pointer is. tldraw keeps this in its pointer record;
+ * the stage shows tldraw's own cursor image there, because the real one is the
+ * operating system's and is in no capture.
+ */
+export function setPointer(editor: Editor, point: Pt) {
+  const x = round1(point.x)
+  const y = round1(point.y)
+  const current = editor.store.get(TLPOINTER_ID)
+  if (current && current.x === x && current.y === y) return
+  // A fixed timestamp: the wall clock must never reach the store.
+  editor.store.put([{ id: TLPOINTER_ID, typeName: 'pointer', x, y, lastActivityTimestamp: 0, meta: {} }])
+}
+
+/**
+ * The scribbles on screen, for example the eraser's grey trail. tldraw's
+ * scribble manager republishes its own sessions on every tick, so the scribbles
+ * are handed to it as a session that it keeps as it is (nothing self-consumes,
+ * nothing fades on the wall clock) instead of being written past it.
+ */
+export function setScribbles(editor: Editor, scribbles: TLScribble[]) {
+  const current = editor.getInstanceState().scribbles
+  if (!current.length && !scribbles.length) return
+  if (JSON.stringify(current) === JSON.stringify(scribbles)) return
+  editor.scribbles.reset()
+  if (!scribbles.length) return
+  const session = editor.scribbles.startSession({ selfConsume: false })
+  for (const scribble of scribbles) {
+    const item = editor.scribbles.addScribbleToSession(session, scribble, scribble.id)
+    item.scribble.state = scribble.state
+  }
+  editor.updateInstanceState({ scribbles })
+}
+
+/**
+ * The trail tldraw's eraser leaves behind the pointer. Always `active`: a
+ * `stopping` scribble would be shortened by the manager in real time.
+ */
+export function eraserScribble(id: string, points: Pt[]): TLScribble {
+  return {
+    id,
+    points: points.map((p) => ({ x: round1(p.x), y: round1(p.y), z: 0.5 })),
+    size: 12,
+    color: 'muted-1',
+    opacity: 0.8,
+    state: 'active',
+    delay: 0,
+    shrink: 0.1,
+    taper: true,
+  }
+}
+
+export interface Collaborator {
+  id: string
+  name: string
+  /** Any hex colour; tldraw's own user colours look most at home. */
+  color: string
+  cursor: Pt
+  chatMessage?: string
+  selectedShapeIds?: TLShapeId[]
+  scribbles?: TLScribble[]
+}
+
+/**
+ * The other people on the canvas. They arrive the way a sync client delivers
+ * them, as presence records, and tldraw renders cursor, name tag, chat bubble,
+ * selection and the people menu itself.
+ */
+export function setCollaborators(editor: Editor, collaborators: Collaborator[]) {
+  const { w, h } = editor.getViewportScreenBounds()
+  const records = collaborators.map((person) =>
+    InstancePresenceRecordType.create({
+      id: InstancePresenceRecordType.createId(person.id),
+      userId: createUserId(person.id),
+      userName: person.name,
+      color: person.color,
+      currentPageId: editor.getCurrentPageId(),
+      cursor: { x: round1(person.cursor.x), y: round1(person.cursor.y), type: 'default', rotation: 0 },
+      // 0 reads as "active right now", so visibility never depends on the wall clock.
+      lastActivityTimestamp: 0,
+      selectedShapeIds: person.selectedShapeIds ?? [],
+      chatMessage: person.chatMessage ?? '',
+      brush: null,
+      scribbles: person.scribbles ?? [],
+      camera: { x: 0, y: 0, z: 1 },
+      screenBounds: { x: 0, y: 0, w, h },
+      followingUserId: null,
+      meta: {},
+    }),
+  )
+  const wanted = new Set<string>(records.map((record) => record.id))
+  const stale = editor.store.query.ids('instance_presence').get()
+  editor.store.mergeRemoteChanges(() => {
+    const gone = [...stale].filter((id) => !wanted.has(id))
+    if (gone.length) editor.store.remove(gone)
+    if (records.length) editor.store.put(records)
+  })
+}
+
+/** An empty canvas with the select tool: the state before a logo is loaded. */
+export function clearScene(editor: Editor) {
+  writeFrame(editor, () => {
+    setShapes(editor, [])
+    setScribbles(editor, [])
+    editor.setErasingShapes([])
+    setTool(editor, 'select')
+  })
+  setCollaborators(editor, [])
+}

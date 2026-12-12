@@ -1,0 +1,121 @@
+import { domToCanvas } from 'modern-screenshot'
+import type { Painter, StageParts } from './stage'
+
+/**
+ * The fallback for browsers without HTML-in-canvas. A frame is composed from
+ * what tldraw can hand over itself:
+ *
+ * 1. shapes: tldraw's own SVG export of the viewport, rasterised
+ * 2. overlays (scribbles, collaborator cursors, selection): its overlay canvas
+ * 3. UI: a DOM raster, cached until the UI's markup changes
+ * 4. the local cursor image
+ *
+ * It is slower than the HTML-in-canvas path and not pixel-identical to it:
+ * the SVG export does not know the eraser's dimming, and pattern fills
+ * rasterise slightly differently.
+ */
+
+// tldraw draws its UI icons as CSS masks on an SVG sprite. A DOM rasteriser
+// cannot load that file from inside its SVG, so this path hands tldraw the same
+// icons as data URLs instead.
+const rawIcons = import.meta.glob<string>('../../node_modules/@tldraw/assets/icons/icon/*.svg', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
+export const inlineIconUrls: Record<string, string> = Object.fromEntries(
+  Object.entries(rawIcons)
+    .map(([path, svg]) => [path.slice(path.lastIndexOf('/') + 1).replace('.svg', ''), `data:image/svg+xml;base64,${btoa(svg)}`])
+    .filter(([name]) => name !== '0_merged'),
+)
+
+export function createHybridPainter({ editor, canvas, stage, cursor, layout, background }: StageParts): Painter {
+  const container = editor.getContainer()
+  const ctx = canvas.getContext('2d')!
+  // Frames are composed off screen, so the visible canvas never shows half of one.
+  const frame = document.createElement('canvas')
+  frame.width = canvas.width
+  frame.height = canvas.height
+  const fctx = frame.getContext('2d')!
+  const scale = canvas.width / layout.width
+
+  let disposed = false
+  let ui: { key: string; image: HTMLCanvasElement } | null = null
+  let watermark: { key: string; image: HTMLCanvasElement; x: number; y: number } | null = null
+
+  const place = (el: Element) => {
+    const origin = stage.getBoundingClientRect()
+    const rect = el.getBoundingClientRect()
+    return { x: rect.left - origin.left, y: rect.top - origin.top, w: rect.width, h: rect.height }
+  }
+
+  async function paint() {
+    if (disposed) return
+    const editorBox = place(container)
+    fctx.setTransform(1, 0, 0, 1, 0, 0)
+    fctx.fillStyle = background
+    fctx.fillRect(0, 0, frame.width, frame.height)
+    fctx.setTransform(scale, 0, 0, scale, 0, 0)
+
+    const ids = [...editor.getCurrentPageShapeIds()]
+    if (ids.length) {
+      const result = await editor.getSvgString(ids, {
+        bounds: editor.getViewportPageBounds(),
+        padding: 0,
+        scale: 1,
+        background: false,
+      })
+      if (result) fctx.drawImage(await decodeSvg(result.svg), editorBox.x, editorBox.y, editorBox.w, editorBox.h)
+    }
+
+    const overlays = container.querySelector<HTMLCanvasElement>('canvas.tl-canvas-overlays')
+    if (overlays?.width) fctx.drawImage(overlays, editorBox.x, editorBox.y, editorBox.w, editorBox.h)
+
+    const uiLayer = container.querySelector<HTMLElement>('.tlui-layout')
+    if (uiLayer) {
+      const key = uiLayer.innerHTML
+      if (ui?.key !== key) {
+        ui = { key, image: await domToCanvas(uiLayer, { width: editorBox.w, height: editorBox.h, scale }) }
+      }
+      fctx.drawImage(ui.image, editorBox.x, editorBox.y, editorBox.w, editorBox.h)
+    }
+
+    // The SDK's license notice is part of the picture, as in the other capture path.
+    const mark = container.querySelector<HTMLElement>('.tl-watermark_SEE-LICENSE')
+    if (mark) {
+      const box = place(mark)
+      const key = `${mark.outerHTML}:${box.w}:${box.h}`
+      if (watermark?.key !== key) watermark = { key, image: await domToCanvas(mark, { scale }), x: box.x, y: box.y }
+      fctx.drawImage(watermark.image, watermark.x, watermark.y, box.w, box.h)
+    }
+
+    if (cursor.style.display !== 'none' && cursor.complete && cursor.naturalWidth) {
+      const box = place(cursor)
+      fctx.drawImage(cursor, box.x, box.y, box.w, box.h)
+    }
+
+    if (disposed) return
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(frame, 0, 0)
+  }
+
+  return {
+    paint,
+    dispose() {
+      disposed = true
+    },
+  }
+}
+
+async function decodeSvg(svg: string): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    return img
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}

@@ -1,3 +1,4 @@
+import { traceLogo, type LogoTrace } from '../engine/trace'
 import { contrastRatio, hexToRgb, luminance, mix, rgbToHex, saturation, type RGB } from './color'
 import type { Palette } from './types'
 
@@ -17,6 +18,10 @@ export interface PreparedLogo {
   samples: RGB[]
   /** True when the image has no transparent pixels (e.g. a logo on a white box). */
   isOpaque: boolean
+  /** The trimmed logo as a PNG data URL, the source of the tldraw image asset. */
+  src: string
+  /** Contours and exact ink colours, what the scenes draw with. */
+  trace: LogoTrace
 }
 
 export const ACCEPTED_TYPES = 'image/svg+xml,image/png,.svg,.png'
@@ -132,6 +137,8 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
     brandColors,
     samples,
     isOpaque: opaque,
+    src: trimmed.toDataURL('image/png'),
+    trace: traceLogo(trimmed),
   }
 }
 
