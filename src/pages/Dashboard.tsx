@@ -1,13 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { NewProjectDialog } from '../components/NewProjectDialog'
-import { deleteProject, duplicateProject, listProjects } from '../lib/db'
+import {
+  TldrawUiButton,
+  TldrawUiButtonIcon,
+  TldrawUiButtonLabel,
+  TldrawUiDropdownMenuCheckboxItem,
+  TldrawUiDropdownMenuContent,
+  TldrawUiDropdownMenuGroup,
+  TldrawUiDropdownMenuItem,
+  TldrawUiDropdownMenuRoot,
+  TldrawUiDropdownMenuTrigger,
+  TldrawUiIcon,
+} from 'tldraw'
+import { useAppTheme } from '../app/AppShell'
+import { getScene } from '../app/engineAdapter'
+import { useProjectActions } from '../app/useProjectActions'
+import { TextField } from '../components/Sidebar'
+import { SolidButton } from '../components/ui'
+import { listProjects } from '../lib/db'
 import { getFormat, type ProjectRecord } from '../lib/types'
 
 export function Dashboard() {
   const [projects, setProjects] = useState<ProjectRecord[] | null>(null)
-  const [creating, setCreating] = useState(false)
   const [query, setQuery] = useState('')
+  const actions = useProjectActions()
+  const { theme, setTheme } = useAppTheme()
 
   const refresh = useCallback(() => {
     listProjects().then(setProjects)
@@ -22,128 +39,141 @@ export function Dashboard() {
   }, [projects, query])
 
   return (
-    <div className="dashboard">
-      <header className="topbar">
-        <div className="brand">Logo Loops</div>
-        <button className="button primary" onClick={() => setCreating(true)}>
-          New video
-        </button>
-      </header>
-
-      <main className="dashboard-main">
-        <div className="dashboard-heading">
-          <h1>Videos</h1>
+    <div className="ca-dashboard">
+      <header className="ca-dashboard__bar">
+        <h1 className="ca-dashboard__title">Customer announcements</h1>
+        <div className="ca-dashboard__tools">
           {projects && projects.length > 0 && (
-            <input
-              className="input search"
-              type="search"
+            <TextField
+              className="ca-field--search"
+              ariaLabel="Search videos"
               placeholder="Search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={setQuery}
+              trailing={<TldrawUiIcon icon="search" label="" small />}
             />
           )}
+          <TldrawUiDropdownMenuRoot id="dashboard-menu">
+            <TldrawUiDropdownMenuTrigger>
+              <TldrawUiButton type="icon" title="Preferences">
+                <TldrawUiButtonIcon icon="dots-vertical" small />
+              </TldrawUiButton>
+            </TldrawUiDropdownMenuTrigger>
+            <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
+              <TldrawUiDropdownMenuGroup>
+                <TldrawUiDropdownMenuCheckboxItem
+                  title="Dark mode"
+                  checked={theme === 'dark'}
+                  onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                >
+                  <TldrawUiButtonLabel>Dark mode</TldrawUiButtonLabel>
+                </TldrawUiDropdownMenuCheckboxItem>
+              </TldrawUiDropdownMenuGroup>
+            </TldrawUiDropdownMenuContent>
+          </TldrawUiDropdownMenuRoot>
+          <SolidButton onClick={actions.create}>
+            <TldrawUiButtonIcon icon="plus" small />
+            <TldrawUiButtonLabel>New video</TldrawUiButtonLabel>
+          </SolidButton>
         </div>
+      </header>
 
+      <main className="ca-dashboard__main">
         {projects === null ? null : projects.length === 0 ? (
-          <div className="empty">
+          <div className="ca-empty">
             <h2>No videos yet</h2>
-            <p>Upload a customer's logo and turn it into an 8-second looping video for social.</p>
-            <button className="button primary" onClick={() => setCreating(true)}>
-              Create your first video
-            </button>
+            <p>Upload a customer’s logo and turn it into an 8-second looping video for social.</p>
+            <SolidButton onClick={actions.create}>
+              <TldrawUiButtonIcon icon="plus" small />
+              <TldrawUiButtonLabel>New video</TldrawUiButtonLabel>
+            </SolidButton>
+          </div>
+        ) : filtered!.length === 0 ? (
+          <div className="ca-empty">
+            <h2>No video matches “{query.trim()}”</h2>
+            <TldrawUiButton type="primary" onClick={() => setQuery('')}>
+              <TldrawUiButtonLabel>Clear search</TldrawUiButtonLabel>
+            </TldrawUiButton>
           </div>
         ) : (
-          <div className="grid">
-            <button className="card new-card" onClick={() => setCreating(true)}>
-              <span className="new-card-plus">+</span>
-              <span>New video</span>
-            </button>
-            {filtered!.map((p) => (
-              <ProjectCard key={p.id} project={p} onChange={refresh} />
+          <ul className="ca-grid">
+            {filtered!.map((project) => (
+              <ProjectCard key={project.id} project={project} onChange={refresh} />
             ))}
-          </div>
+          </ul>
         )}
       </main>
-
-      {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
     </div>
   )
 }
 
 function ProjectCard({ project, onChange }: { project: ProjectRecord; onChange: () => void }) {
+  const actions = useProjectActions()
   const [thumbUrl, setThumbUrl] = useState<string | null>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
-    if (!project.thumbnail) return
+    if (!project.thumbnail) {
+      setThumbUrl(null)
+      return
+    }
     const url = URL.createObjectURL(project.thumbnail)
     setThumbUrl(url)
     return () => URL.revokeObjectURL(url)
   }, [project.thumbnail])
 
-  useEffect(() => {
-    if (!menuOpen) return
-    const close = () => setMenuOpen(false)
-    window.addEventListener('click', close)
-    return () => window.removeEventListener('click', close)
-  }, [menuOpen])
-
-  const formats = project.settings.formats.map((id) => getFormat(id).ratio)
-  const uniqueRatios = [...new Set(formats)]
+  const ratios = [...new Set(project.settings.formats.map((id) => getFormat(id).ratio))]
+  const details = [getScene(project.settings.sceneId).name, ...ratios, formatDate(project.updatedAt)]
 
   return (
-    <div className="card project-card">
-      <Link to={`/p/${project.id}`} className="card-link">
-        <div className="thumb" style={{ background: project.settings.bgColor }}>
-          {thumbUrl ? <img src={thumbUrl} alt="" /> : <span className="thumb-empty">No logo yet</span>}
-        </div>
-        <div className="card-meta">
-          <div className="card-title" title={project.name}>
+    <li className="ca-card">
+      <Link to={`/p/${project.id}`} className="ca-card__link" draggable={false}>
+        <span className={`ca-card__thumb ca-card__thumb--${project.settings.theme}`}>
+          {thumbUrl ? <img src={thumbUrl} alt="" draggable={false} /> : <span className="ca-muted">No logo yet</span>}
+        </span>
+        <span className="ca-card__meta">
+          <span className="ca-card__title" title={project.name}>
             {project.name}
-          </div>
-          <div className="card-sub">
-            Edited {formatDate(project.updatedAt)}
-            {uniqueRatios.length > 0 && <> · {uniqueRatios.join(', ')}</>}
-          </div>
-        </div>
+          </span>
+          <span className="ca-card__sub">{details.join(' · ')}</span>
+        </span>
       </Link>
-      <div className="card-menu">
-        <button
-          className="icon-button"
-          aria-label="More actions"
-          onClick={(e) => {
-            e.stopPropagation()
-            setMenuOpen((v) => !v)
-          }}
-        >
-          ⋯
-        </button>
-        {menuOpen && (
-          <div className="menu" onClick={(e) => e.stopPropagation()}>
-            <button
-              onClick={async () => {
-                setMenuOpen(false)
-                await duplicateProject(project.id)
-                onChange()
-              }}
-            >
-              Duplicate
-            </button>
-            <button
-              className="danger"
-              onClick={async () => {
-                setMenuOpen(false)
-                if (!window.confirm(`Delete “${project.name}”? This can't be undone.`)) return
-                await deleteProject(project.id)
-                onChange()
-              }}
-            >
-              Delete
-            </button>
-          </div>
-        )}
+      <div className="ca-card__menu">
+        <TldrawUiDropdownMenuRoot id={`project-${project.id}`}>
+          <TldrawUiDropdownMenuTrigger>
+            <TldrawUiButton type="icon" title={`Actions for ${project.name}`}>
+              <TldrawUiButtonIcon icon="dots-vertical" small />
+            </TldrawUiButton>
+          </TldrawUiDropdownMenuTrigger>
+          <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
+            <TldrawUiDropdownMenuGroup>
+              <TldrawUiDropdownMenuItem>
+                <TldrawUiButton type="menu" onClick={() => actions.rename(project, onChange)}>
+                  <TldrawUiButtonLabel>Rename…</TldrawUiButtonLabel>
+                </TldrawUiButton>
+              </TldrawUiDropdownMenuItem>
+              <TldrawUiDropdownMenuItem>
+                <TldrawUiButton
+                  type="menu"
+                  onClick={async () => {
+                    await actions.duplicate(project)
+                    onChange()
+                  }}
+                >
+                  <TldrawUiButtonLabel>Duplicate</TldrawUiButtonLabel>
+                </TldrawUiButton>
+              </TldrawUiDropdownMenuItem>
+            </TldrawUiDropdownMenuGroup>
+            <TldrawUiDropdownMenuGroup>
+              <TldrawUiDropdownMenuItem>
+                <TldrawUiButton type="menu" onClick={() => actions.remove(project, onChange)}>
+                  <TldrawUiButtonLabel>Delete…</TldrawUiButtonLabel>
+                </TldrawUiButton>
+              </TldrawUiDropdownMenuItem>
+            </TldrawUiDropdownMenuGroup>
+          </TldrawUiDropdownMenuContent>
+        </TldrawUiDropdownMenuRoot>
       </div>
-    </div>
+    </li>
   )
 }
 

@@ -1,27 +1,44 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Field, Section, Segmented, Slider } from '../components/controls'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import {
+  TldrawUiButton,
+  TldrawUiButtonIcon,
+  TldrawUiButtonLabel,
+  TldrawUiDropdownMenuCheckboxItem,
+  TldrawUiDropdownMenuContent,
+  TldrawUiDropdownMenuGroup,
+  TldrawUiDropdownMenuItem,
+  TldrawUiDropdownMenuRoot,
+  TldrawUiDropdownMenuTrigger,
+  useDialogs,
+} from 'tldraw'
+import { useAppTheme } from '../app/AppShell'
+import { availableSceneId, backgroundColor, renderPoster, scenes } from '../app/engineAdapter'
+import { useProjectActions } from '../app/useProjectActions'
 import { ExportDialog } from '../components/ExportDialog'
+import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
 import { hexToRgb } from '../lib/color'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
-import { fromPrototypeSettings, renderPoster } from '../engine'
-import { canExportVideo } from '../lib/export'
-import { ACCEPTED_TYPES, isAcceptedFile, logoPalettes, NEUTRAL_PALETTES, lowContrastShare, prepareLogo, type PreparedLogo } from '../lib/logo'
+import { isAcceptedFile, lowContrastShare, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
-import {
-  FORMATS,
-  getFormat,
-  type CaptionSize,
-  type Palette,
-  type ProjectRecord,
-  type Settings,
-} from '../lib/types'
+import { DEFAULT_SETTINGS, clampLogoScale, type SceneId, type Settings } from '../lib/settings'
+import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
 
 type SaveState = 'saved' | 'saving' | 'error'
 
+const SAVE_LABELS: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving…', error: 'Not saved' }
+
+/** Thumbnails and style posters are landscape, like the dashboard's cards. */
+const POSTER_FORMAT = getFormat('landscape')
+
 export function Editor() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const actions = useProjectActions()
+  const { addDialog } = useDialogs()
+  const { theme: appTheme, setTheme: setAppTheme } = useAppTheme()
+
   const [project, setProject] = useState<ProjectRecord | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -30,8 +47,9 @@ export function Editor() {
   const [logoName, setLogoName] = useState<string | null>(null)
   const [logoError, setLogoError] = useState<string | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('saved')
-  const [exporting, setExporting] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const [activeFormatId, setActiveFormatId] = useState<string | null>(null)
+  const [showSafeZone, setShowSafeZone] = useState(false)
+  const [withPoster, setWithPoster] = useState(true)
 
   // ── Load ──
   useEffect(() => {
@@ -44,7 +62,6 @@ export function Editor() {
         setNotFound(true)
         return
       }
-      // Prepare the logo before showing anything, so colours are derived in one pass.
       let prepared: PreparedLogo | null = null
       const blob = await getLogo(id)
       if (blob) {
@@ -57,9 +74,11 @@ export function Editor() {
       if (cancelled) return
       setProject(p)
       setLogo(prepared)
-      setSettings(prepared ? withLogoColors(p.settings, prepared) : p.settings)
+      // A style the engine does not render yet falls back to one it does.
+      setSettings({ ...p.settings, sceneId: availableSceneId(p.settings.sceneId) })
       setName(p.name)
       setLogoName(p.logoName)
+      setActiveFormatId(p.settings.formats[0] ?? null)
     })()
     return () => {
       cancelled = true
@@ -67,9 +86,10 @@ export function Editor() {
   }, [id])
 
   // ── Autosave ──
-  // Only save after a real change, so opening a video doesn't bump its "edited" time.
+  // Only after a real change, so opening a video does not bump its "edited" time.
   const [logoVersion, setLogoVersion] = useState(0)
   const lastSaved = useRef<string | null>(null)
+  const pendingSave = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!id || !settings) return
     const key = JSON.stringify([settings, name, logoName, logoVersion])
@@ -80,14 +100,7 @@ export function Editor() {
     const save = async () => {
       pendingSave.current = null
       try {
-        // The dashboard shows the landscape poster frame: the finished logo on the tldraw canvas.
-        const thumbnail = logo
-          ? await renderPoster({ logo, settings: fromPrototypeSettings(settings) }, getFormat('landscape'), {
-              width: 640,
-              type: 'image/jpeg',
-              quality: 0.85,
-            })
-          : null
+        const thumbnail = await renderPoster({ logo, settings, format: POSTER_FORMAT, width: 640 })
         await updateProject(id, { settings, name: name.trim() || 'Untitled', logoName, thumbnail })
         setSaveState('saved')
       } catch {
@@ -95,21 +108,84 @@ export function Editor() {
       }
     }
     pendingSave.current = save
-    const t = setTimeout(save, 600)
-    return () => clearTimeout(t)
+    const timer = setTimeout(save, 600)
+    return () => clearTimeout(timer)
   }, [id, settings, name, logo, logoName, logoVersion])
 
   // Flush an unsaved change when leaving the editor.
-  const pendingSave = useRef<(() => void) | null>(null)
   useEffect(() => () => pendingSave.current?.(), [])
 
+  // ── Style posters ──
+  // The same logo and settings in each scene, so the three cards compare like for like.
+  const [stylePosters, setStylePosters] = useState<Partial<Record<SceneId, string>>>({})
+  const posterKey = settings ? JSON.stringify({ ...settings, sceneId: null, formats: null }) : null
+  const posterInput = useRef({ settings, logo })
+  posterInput.current = { settings, logo }
+  useEffect(() => {
+    if (!posterKey) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const { settings, logo } = posterInput.current
+      if (!settings) return
+      const entries = await Promise.all(
+        scenes
+          .filter((scene) => scene.available)
+          .map(async (scene) => {
+            const blob = await renderPoster({
+              logo,
+              settings: { ...settings, sceneId: scene.id },
+              format: POSTER_FORMAT,
+              width: 256,
+            }).catch(() => null)
+            return [scene.id, blob ? URL.createObjectURL(blob) : undefined] as const
+          }),
+      )
+      if (cancelled) {
+        for (const [, url] of entries) if (url) URL.revokeObjectURL(url)
+        return
+      }
+      setStylePosters((previous) => {
+        for (const url of Object.values(previous)) if (url) URL.revokeObjectURL(url)
+        return Object.fromEntries(entries)
+      })
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [posterKey, logo])
+
+  // ── Changes ──
   const update = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
     setSettings((s) => (s ? { ...s, [key]: value } : s))
   }, [])
 
-  const scaleLogo = useCallback((delta: number) => {
-    setSettings((s) => (s ? { ...s, logoScale: clamp(s.logoScale + delta, 0.2, 0.6) } : s))
+  const reset = useCallback((keys: (keyof Settings)[]) => {
+    setSettings((s) => {
+      if (!s) return s
+      const defaults = Object.fromEntries(keys.map((key) => [key, structuredClone(DEFAULT_SETTINGS[key])]))
+      return { ...s, ...defaults }
+    })
   }, [])
+
+  const scaleLogo = useCallback((delta: number) => {
+    setSettings((s) => (s ? { ...s, logoScale: clampLogoScale(s.logoScale + delta) } : s))
+  }, [])
+
+  /** Ticking a format shows it; unticking the one on show moves on to the next. */
+  const toggleFormat = useCallback(
+    (formatId: string) => {
+      if (!settings) return
+      const checked = settings.formats.includes(formatId)
+      const ids = checked ? settings.formats.filter((x) => x !== formatId) : [...settings.formats, formatId]
+      // Keep the list in the order of the format table, whatever order they were ticked in.
+      const formats = FORMATS.filter((f) => ids.includes(f.id)).map((f) => f.id)
+      update('formats', formats)
+      if (!checked) setActiveFormatId(formatId)
+      else if (activeFormatId === formatId) setActiveFormatId(formats[0] ?? null)
+    },
+    [settings, activeFormatId, update],
+  )
 
   const handleFile = useCallback(
     async (file: File) => {
@@ -125,7 +201,7 @@ export function Editor() {
         setLogo(prepared)
         setLogoName(file.name)
         setLogoVersion((v) => v + 1)
-        setSettings((s) => (s ? withLogoColors(s, prepared) : s))
+        setSettings((s) => (s ? { ...s, theme: readableTheme(s, prepared) } : s))
       } catch (e) {
         setLogoError((e as Error).message)
       }
@@ -148,9 +224,9 @@ export function Editor() {
 
   if (notFound) {
     return (
-      <div className="centered">
-        <p>This video doesn't exist.</p>
-        <Link to="/" className="button">
+      <div className="ca-centered">
+        <p>This video does not exist.</p>
+        <Link to="/" className="tlui-button tlui-button__primary">
           Back to all videos
         </Link>
       </div>
@@ -158,256 +234,121 @@ export function Editor() {
   }
   if (!project || !settings) return null
 
-  const selectedFormats = FORMATS.filter((f) => settings.formats.includes(f.id))
-  const previewFormat = selectedFormats.find((f) => f.id === settings.previewFormat) ?? selectedFormats[0] ?? getFormat('square')
+  const formats = FORMATS.filter((f) => settings.formats.includes(f.id))
+  const activeFormat = formats.find((f) => f.id === activeFormatId) ?? formats[0] ?? getFormat('landscape')
+  const current = { id: project.id, name: name.trim() || 'Untitled' }
 
-  const exportSupported = canExportVideo()
+  const startExport = () => {
+    addDialog({
+      preventBackgroundClose: true,
+      component: ({ onClose }) => (
+        <ExportDialog
+          project={{ name: current.name, settings, logo }}
+          formats={formats}
+          poster={withPoster}
+          onClose={onClose}
+        />
+      ),
+    })
+  }
+
+  const header = (
+    <header className="ca-sidebar__header">
+      <TldrawUiButton type="icon" title="All videos" tooltip="All videos" onClick={() => navigate('/')}>
+        <TldrawUiButtonIcon icon="chevron-left" />
+      </TldrawUiButton>
+      <TextField className="ca-field--title" ariaLabel="Video name" value={name} maxLength={80} onChange={setName} />
+      <span className={`ca-save ca-save--${saveState}`} aria-live="polite">
+        {SAVE_LABELS[saveState]}
+      </span>
+      <TldrawUiDropdownMenuRoot id="project-menu">
+        <TldrawUiDropdownMenuTrigger>
+          <TldrawUiButton type="icon" title="More">
+            <TldrawUiButtonIcon icon="dots-vertical" small />
+          </TldrawUiButton>
+        </TldrawUiDropdownMenuTrigger>
+        <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
+          <TldrawUiDropdownMenuGroup>
+            <TldrawUiDropdownMenuItem>
+              <TldrawUiButton
+                type="menu"
+                onClick={async () => {
+                  const copy = await actions.duplicate(current)
+                  if (copy) navigate(`/p/${copy.id}`)
+                }}
+              >
+                <TldrawUiButtonLabel>Duplicate</TldrawUiButtonLabel>
+              </TldrawUiButton>
+            </TldrawUiDropdownMenuItem>
+            <TldrawUiDropdownMenuItem>
+              <TldrawUiButton type="menu" onClick={() => reset(Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[])}>
+                <TldrawUiButtonLabel>Reset all settings</TldrawUiButtonLabel>
+              </TldrawUiButton>
+            </TldrawUiDropdownMenuItem>
+          </TldrawUiDropdownMenuGroup>
+          <TldrawUiDropdownMenuGroup>
+            <TldrawUiDropdownMenuCheckboxItem
+              title="Dark mode"
+              checked={appTheme === 'dark'}
+              onSelect={() => setAppTheme(appTheme === 'dark' ? 'light' : 'dark')}
+            >
+              <TldrawUiButtonLabel>Dark mode</TldrawUiButtonLabel>
+            </TldrawUiDropdownMenuCheckboxItem>
+          </TldrawUiDropdownMenuGroup>
+          <TldrawUiDropdownMenuGroup>
+            <TldrawUiDropdownMenuItem>
+              <TldrawUiButton type="menu" onClick={() => actions.remove(current, () => navigate('/'))}>
+                <TldrawUiButtonLabel>Delete…</TldrawUiButtonLabel>
+              </TldrawUiButton>
+            </TldrawUiDropdownMenuItem>
+          </TldrawUiDropdownMenuGroup>
+        </TldrawUiDropdownMenuContent>
+      </TldrawUiDropdownMenuRoot>
+    </header>
+  )
 
   return (
-    <div className="editor">
-      <header className="topbar">
-        <div className="topbar-left">
-          <Link to="/" className="back-link">
-            ← Videos
-          </Link>
-          <input
-            className="title-input"
-            value={name}
-            maxLength={80}
-            onChange={(e) => setName(e.target.value)}
-            aria-label="Video name"
-          />
-          <span className={`save-state ${saveState}`}>
-            {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Not saved' : 'Saved'}
-          </span>
-        </div>
-        <button
-          className="button primary"
-          disabled={!logo || selectedFormats.length === 0 || !exportSupported}
-          title={!exportSupported ? 'Video export needs a recent version of Chrome, Edge or Safari' : undefined}
-          onClick={() => setExporting(true)}
-        >
-          Export {selectedFormats.length > 1 ? `${selectedFormats.length} videos` : 'video'}
-        </button>
-      </header>
-
-      <div className="editor-body">
-        <aside className="sidebar">
-          <Section title="Logo">
-            <input
-              ref={fileInput}
-              type="file"
-              accept={ACCEPTED_TYPES}
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) handleFile(file)
-                e.target.value = ''
-              }}
-            />
-            {logo ? (
-              <div className="logo-file">
-                <div className="logo-file-thumb">
-                  <LogoThumb logo={logo} />
-                </div>
-                <div className="logo-file-name" title={logoName ?? ''}>
-                  {logoName ?? 'Logo'}
-                </div>
-                <button className="button small" onClick={() => fileInput.current?.click()}>
-                  Replace
-                </button>
-              </div>
-            ) : (
-              <button className="dropzone" onClick={() => fileInput.current?.click()}>
-                <strong>Upload logo</strong>
-                <span>SVG or PNG · or drop it on the preview</span>
-              </button>
-            )}
-            {SAMPLE_LOGOS.length > 0 && (
-              <select
-                className="input"
-                aria-label="Use a sample logo"
-                value=""
-                onChange={(e) => handleSample(e.target.value)}
-              >
-                <option value="" disabled>
-                  Use a sample logo…
-                </option>
-                {SAMPLE_LOGOS.map((s) => (
-                  <option key={s.fileName} value={s.fileName}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {logoError && <p className="error small">{logoError}</p>}
-            {logo?.isOpaque && (
-              <p className="notice">
-                This image has a solid background. A transparent PNG or SVG will look much better.
-              </p>
-            )}
-
-            <Field label="Size">
-              <Slider
-                value={settings.logoScale}
-                min={0.2}
-                max={0.6}
-                onChange={(v) => update('logoScale', v)}
-                format={(v) => `${Math.round(((v - 0.2) / 0.4) * 100)}%`}
-                disabled={!logo}
-              />
-            </Field>
-          </Section>
-
-          <Section title="Caption">
-            <Field label="Text" hint="Optional. Keep it short — one line.">
-              <input
-                className="input"
-                placeholder="e.g. Welcome, Acme!"
-                value={settings.captionText}
-                maxLength={48}
-                onChange={(e) => update('captionText', e.target.value)}
-              />
-            </Field>
-            {settings.captionText.trim() && (
-              <Field label="Size">
-                <Segmented<CaptionSize>
-                  value={settings.captionSize}
-                  onChange={(v) => update('captionSize', v)}
-                  options={[
-                    { value: 'small', label: 'Small' },
-                    { value: 'medium', label: 'Medium' },
-                    { value: 'large', label: 'Large' },
-                  ]}
-                />
-              </Field>
-            )}
-          </Section>
-
-          <Section title="Export sizes" aside={<span className="muted small">{selectedFormats.length} selected</span>}>
-            <div className="formats">
-              {FORMATS.map((f) => {
-                const checked = settings.formats.includes(f.id)
-                return (
-                  <label key={f.id} className={`format ${checked ? 'checked' : ''}`}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        // Ticking a size also shows it, so the preview follows the choice.
-                        setSettings((s) =>
-                          s
-                            ? {
-                                ...s,
-                                formats: checked ? s.formats.filter((x) => x !== f.id) : [...s.formats, f.id],
-                                previewFormat: checked ? s.previewFormat : f.id,
-                              }
-                            : s,
-                        )
-                      }
-                    />
-                    <RatioIcon w={f.width} h={f.height} />
-                    <span className="format-text">
-                      <span className="format-title">
-                        {f.label} <span className="muted">{f.ratio}</span>
-                      </span>
-                      <span className="format-use">
-                        {f.width}×{f.height} · {f.use}
-                      </span>
-                    </span>
-                  </label>
-                )
-              })}
-            </div>
-            {!exportSupported && (
-              <p className="notice">Video export needs a recent version of Chrome, Edge or Safari.</p>
-            )}
-          </Section>
-        </aside>
-
-        <main className="editor-main">
-          <div className="format-tabs" role="tablist">
-            {selectedFormats.length === 0 ? (
-              <span className="muted small">Select an export size to preview it</span>
-            ) : (
-              selectedFormats.map((f) => (
-                <button
-                  key={f.id}
-                  role="tab"
-                  aria-selected={f.id === previewFormat.id}
-                  className={f.id === previewFormat.id ? 'active' : ''}
-                  onClick={() => update('previewFormat', f.id)}
-                >
-                  <RatioIcon w={f.width} h={f.height} />
-                  {f.ratio}
-                  {f.id === 'landscape-hd' ? ' (small)' : ''}
-                </button>
-              ))
-            )}
-          </div>
-          <Stage
-            settings={settings}
-            logo={logo}
-            format={previewFormat}
-            onScaleLogo={scaleLogo}
-            onDropFile={handleFile}
-            suspended={exporting}
-          />
-        </main>
-      </div>
-
-      {exporting && (
-        <ExportDialog
-          projectName={name}
-          settings={settings}
-          logo={logo}
-          formats={selectedFormats}
-          onClose={() => setExporting(false)}
-        />
-      )}
+    <div className="ca-editor">
+      <Sidebar
+        header={header}
+        settings={settings}
+        update={update}
+        onReset={reset}
+        logo={logo}
+        logoName={logoName}
+        logoError={logoError}
+        onFile={handleFile}
+        onSample={handleSample}
+        stylePosters={stylePosters}
+        showSafeZone={showSafeZone}
+        onShowSafeZone={setShowSafeZone}
+        activeFormatId={formats.length ? activeFormat.id : null}
+        onToggleFormat={toggleFormat}
+        withPoster={withPoster}
+        onWithPoster={setWithPoster}
+        onExport={startExport}
+      />
+      <Stage
+        settings={settings}
+        logo={logo}
+        formats={formats}
+        activeFormat={activeFormat}
+        onSelectFormat={setActiveFormatId}
+        showSafeZone={showSafeZone}
+        onScaleLogo={scaleLogo}
+        onDropFile={handleFile}
+      />
     </div>
   )
 }
 
-function RatioIcon({ w, h }: { w: number; h: number }) {
-  const max = 16
-  const s = max / Math.max(w, h)
-  return (
-    <span className="ratio-icon" aria-hidden>
-      <span style={{ width: Math.round(w * s), height: Math.round(h * s) }} />
-    </span>
-  )
-}
-
-function LogoThumb({ logo }: { logo: PreparedLogo }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const c = ref.current!
-    const size = 80
-    c.width = size
-    c.height = size
-    const ctx = c.getContext('2d')!
-    ctx.clearRect(0, 0, size, size)
-    const k = Math.min((size * 0.8) / logo.width, (size * 0.8) / logo.height)
-    const w = logo.width * k
-    const h = logo.height * k
-    ctx.drawImage(logo.image, (size - w) / 2, (size - h) / 2, w, h)
-  }, [logo])
-  return <canvas ref={ref} />
-}
-
 /**
- * Background colours always come from the logo. Takes the first logo-derived palette
- * the logo stays clearly visible on (e.g. a white logo gets a dark background).
+ * The theme a freshly uploaded logo reads best on: the current one, unless a good part of the logo
+ * disappears on it and the other theme shows more (a white logo gets the dark canvas).
  */
-function withLogoColors(settings: Settings, logo: PreparedLogo): Settings {
-  const candidates = [...logoPalettes(logo), ...NEUTRAL_PALETTES]
-  const readable = (p: Palette) =>
-    Math.max(lowContrastShare(logo, hexToRgb(p.bgColor)), lowContrastShare(logo, hexToRgb(p.bgColor2))) < 0.2
-  const palette = candidates.find(readable) ?? candidates[0]
-  return { ...settings, bgColor: palette.bgColor, bgColor2: palette.bgColor2, accentColor: palette.accentColor }
-}
-
-function clamp(v: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, v))
+function readableTheme(settings: Settings, logo: PreparedLogo): Settings['theme'] {
+  const other = settings.theme === 'light' ? 'dark' : 'light'
+  const here = lowContrastShare(logo, hexToRgb(backgroundColor(settings)))
+  const there = lowContrastShare(logo, hexToRgb(backgroundColor({ ...settings, theme: other })))
+  return here > 0.2 && there < here ? other : settings.theme
 }

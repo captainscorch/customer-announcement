@@ -9,7 +9,6 @@
  * To add a style, write a `Scene` (see `scenes/sketch.ts`) and register it in `scenes/index.ts`.
  */
 export { exportVideos, renderPoster, type ExportedVideo, type ExportProgress, type PosterOptions, type RenderProject } from './export'
-export { fromPrototypeSettings } from './prototype-settings'
 export { ScenePreview, type ScenePreviewProps } from './ScenePreview'
 export { getScene, scenes } from './scenes'
 export { supportsElementCapture, type CaptureMode } from './stage'

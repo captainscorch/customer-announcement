@@ -1,6 +1,5 @@
 import { traceLogo, type LogoTrace } from '../engine/trace'
-import { contrastRatio, hexToRgb, luminance, mix, rgbToHex, saturation, type RGB } from './color'
-import type { Palette } from './types'
+import { contrastRatio, hexToRgb, luminance, rgbToHex, saturation, type RGB } from './color'
 
 /** Longest side of the rasterised logo. Large enough to stay crisp at 1920px output. */
 const MAX_RASTER = 2048
@@ -10,8 +9,6 @@ export interface PreparedLogo {
   image: HTMLCanvasElement
   width: number
   height: number
-  /** Weighted average colour of the visible pixels. */
-  averageColor: RGB
   /** Most common saturated colours, best first. */
   brandColors: string[]
   /** A sample of visible pixel colours, used for contrast checks. */
@@ -127,13 +124,12 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
   const trimmed = makeCanvas(tw, th)
   trimmed.getContext('2d')!.drawImage(full, minX, minY, tw, th, 0, 0, tw, th)
 
-  const { averageColor, brandColors, samples } = analyzeColors(trimmed)
+  const { brandColors, samples } = analyzeColors(trimmed)
 
   return {
     image: trimmed,
     width: tw,
     height: th,
-    averageColor,
     brandColors,
     samples,
     isOpaque: opaque,
@@ -142,7 +138,7 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
   }
 }
 
-function analyzeColors(source: HTMLCanvasElement): { averageColor: RGB; brandColors: string[]; samples: RGB[] } {
+function analyzeColors(source: HTMLCanvasElement): { brandColors: string[]; samples: RGB[] } {
   const size = 64
   const s = Math.min(1, size / Math.max(source.width, source.height))
   const c = makeCanvas(source.width * s, source.height * s)
@@ -150,20 +146,11 @@ function analyzeColors(source: HTMLCanvasElement): { averageColor: RGB; brandCol
   ctx.drawImage(source, 0, 0, c.width, c.height)
   const { data } = ctx.getImageData(0, 0, c.width, c.height)
 
-  let r = 0
-  let g = 0
-  let b = 0
-  let total = 0
   const samples: RGB[] = []
   const buckets = new Map<number, { count: number; r: number; g: number; b: number }>()
 
   for (let i = 0; i < data.length; i += 4) {
-    const a = data[i + 3] / 255
-    if (a < 0.5) continue
-    r += data[i] * a
-    g += data[i + 1] * a
-    b += data[i + 2] * a
-    total += a
+    if (data[i + 3] < 128) continue
     const rgb: RGB = [data[i], data[i + 1], data[i + 2]]
     samples.push(rgb)
     if (saturation(rgb) < 0.25) continue
@@ -178,7 +165,6 @@ function analyzeColors(source: HTMLCanvasElement): { averageColor: RGB; brandCol
     buckets.set(key, bucket)
   }
 
-  const averageColor: RGB = total ? [r / total, g / total, b / total] : [0, 0, 0]
   const sorted = [...buckets.values()].sort((x, y) => y.count - x.count)
   const brandColors: string[] = []
   for (const bucket of sorted) {
@@ -187,45 +173,13 @@ function analyzeColors(source: HTMLCanvasElement): { averageColor: RGB; brandCol
     if (!tooClose) brandColors.push(hex)
     if (brandColors.length >= 3) break
   }
-  return { averageColor, brandColors, samples }
+  return { brandColors, samples }
 }
 
 function colorDistance(a: string, b: string): number {
   const ca = hexToRgb(a)
   const cb = hexToRgb(b)
   return Math.hypot(ca[0] - cb[0], ca[1] - cb[1], ca[2] - cb[2])
-}
-
-/** Used when a logo has no clear brand colour (e.g. black, white or grey only). */
-export const NEUTRAL_PALETTES: Palette[] = [
-  { name: 'Neutral light', bgColor: '#f7f7f5', bgColor2: '#e6e6e1', accentColor: '#3a3a3c' },
-  { name: 'Neutral dark', bgColor: '#141517', bgColor2: '#2b2e34', accentColor: '#9aa0aa' },
-]
-
-/** Palettes derived from the logo's main brand colour. */
-export function logoPalettes(logo: PreparedLogo): Palette[] {
-  const brand = logo.brandColors[0]
-  if (!brand) return []
-  return [
-    {
-      name: 'Logo light',
-      bgColor: mix(brand, '#ffffff', 0.92),
-      bgColor2: mix(brand, '#ffffff', 0.75),
-      accentColor: brand,
-    },
-    {
-      name: 'Logo dark',
-      bgColor: mix(brand, '#000000', 0.72),
-      bgColor2: mix(brand, '#000000', 0.35),
-      accentColor: mix(brand, '#ffffff', 0.5),
-    },
-    {
-      name: 'Logo bold',
-      bgColor: brand,
-      bgColor2: mix(brand, '#000000', 0.3),
-      accentColor: mix(brand, '#ffffff', 0.7),
-    },
-  ]
 }
 
 /**

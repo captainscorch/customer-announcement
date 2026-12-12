@@ -1,21 +1,8 @@
+import type { Settings as ProjectSettings } from './settings'
+
 export const LOOP_SECONDS = 8
 export const FPS = 30
 export const FRAME_COUNT = LOOP_SECONDS * FPS
-
-export type CaptionSize = 'small' | 'medium' | 'large'
-
-export interface Settings {
-  /** Logo size relative to the short side of the frame, 0.2 – 0.6 */
-  logoScale: number
-  /** Background colours are picked automatically from the logo. */
-  bgColor: string
-  bgColor2: string
-  accentColor: string
-  captionText: string
-  captionSize: CaptionSize
-  formats: string[]
-  previewFormat: string
-}
 
 export interface Format {
   id: string
@@ -40,31 +27,12 @@ export function getFormat(id: string): Format {
   return FORMATS.find((f) => f.id === id) ?? FORMATS[0]
 }
 
-export interface Palette {
-  name: string
-  /** Background colours are picked automatically from the logo. */
-  bgColor: string
-  bgColor2: string
-  accentColor: string
-}
-
-export const DEFAULT_SETTINGS: Settings = {
-  logoScale: 0.34,
-  bgColor: '#f7f7f5',
-  bgColor2: '#e6e6e1',
-  accentColor: '#3a3a3c',
-  captionText: '',
-  captionSize: 'medium',
-  formats: ['square', 'vertical', 'landscape'],
-  previewFormat: 'square',
-}
-
 export interface ProjectRecord {
   id: string
   name: string
   createdAt: number
   updatedAt: number
-  settings: Settings
+  settings: ProjectSettings
   logoName: string | null
   thumbnail: Blob | null
 }

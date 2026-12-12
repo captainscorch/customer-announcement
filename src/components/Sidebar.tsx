@@ -1,0 +1,594 @@
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import {
+  TldrawUiButton,
+  TldrawUiButtonIcon,
+  TldrawUiButtonLabel,
+  TldrawUiDropdownMenuContent,
+  TldrawUiDropdownMenuGroup,
+  TldrawUiDropdownMenuItem,
+  TldrawUiDropdownMenuRoot,
+  TldrawUiDropdownMenuTrigger,
+  TldrawUiIcon,
+  type TLUiIconType,
+} from 'tldraw'
+import { backgroundColor, canExport, scenes } from '../app/engineAdapter'
+import { sceneUses } from '../app/sceneControls'
+import { hexToRgb } from '../lib/color'
+import { ACCEPTED_TYPES, lowContrastShare, type PreparedLogo } from '../lib/logo'
+import { SAMPLE_LOGOS } from '../lib/samples'
+import {
+  DEFAULT_SETTINGS,
+  LOGO_SCALE_MAX,
+  LOGO_SCALE_MIN,
+  LOGO_SCALE_STEP,
+  MAX_CAPTION_LENGTH,
+  MAX_COLLABORATOR_NAME_LENGTH,
+  MAX_COLLABORATORS,
+  cleanCaption,
+  type SceneId,
+  type Settings,
+} from '../lib/settings'
+import { FORMATS } from '../lib/types'
+import {
+  FormatIcon,
+  IconPicker,
+  Notice,
+  PalettePicker,
+  Row,
+  Section,
+  SolidButton,
+  TextPicker,
+  Toggle,
+  ValueSlider,
+  type PickerItem,
+} from './ui'
+
+type Update = <K extends keyof Settings>(key: K, value: Settings[K]) => void
+
+/** Above this share of hard-to-see pixels the logo counts as low in contrast. */
+const LOW_CONTRAST = 0.2
+
+// The icons are the ones tldraw's style panel shows for the same values.
+const STROKE_ITEMS: (PickerItem<Settings['strokeSize']> & { icon: TLUiIconType })[] = [
+  { value: 's', label: 'Small', icon: 'size-small' },
+  { value: 'm', label: 'Medium', icon: 'size-medium' },
+  { value: 'l', label: 'Large', icon: 'size-large' },
+  { value: 'xl', label: 'Extra large', icon: 'size-extra-large' },
+]
+const FILL_ITEMS: (PickerItem<Settings['fill']> & { icon: TLUiIconType })[] = [
+  { value: 'none', label: 'None', icon: 'fill-none' },
+  { value: 'semi', label: 'Semi', icon: 'fill-semi' },
+  { value: 'solid', label: 'Solid', icon: 'fill-solid' },
+  { value: 'pattern', label: 'Pattern', icon: 'fill-pattern' },
+]
+const DASH_ITEMS: (PickerItem<Settings['dash']> & { icon: TLUiIconType })[] = [
+  { value: 'draw', label: 'Draw', icon: 'dash-draw' },
+  { value: 'solid', label: 'Solid', icon: 'dash-solid' },
+  { value: 'dashed', label: 'Dashed', icon: 'dash-dashed' },
+  { value: 'dotted', label: 'Dotted', icon: 'dash-dotted' },
+]
+const COLOR_SOURCE_ITEMS: PickerItem<Settings['colorSource']>[] = [
+  { value: 'logo', label: 'From logo' },
+  { value: 'palette', label: 'tldraw palette' },
+]
+const THEME_ITEMS: PickerItem<Settings['theme']>[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+]
+const SPEED_ITEMS: PickerItem<Settings['speed']>[] = [
+  { value: 'calm', label: 'Calm' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'lively', label: 'Lively' },
+]
+const SHADOW_ITEMS: PickerItem<Settings['tileShadow']>[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'soft', label: 'Soft' },
+  { value: 'strong', label: 'Strong' },
+]
+
+export function Sidebar({
+  header,
+  settings,
+  update,
+  onReset,
+  logo,
+  logoName,
+  logoError,
+  onFile,
+  onSample,
+  stylePosters,
+  showSafeZone,
+  onShowSafeZone,
+  activeFormatId,
+  onToggleFormat,
+  withPoster,
+  onWithPoster,
+  onExport,
+}: {
+  header: ReactNode
+  settings: Settings
+  update: Update
+  /** Puts the given settings back to their defaults. */
+  onReset: (keys: (keyof Settings)[]) => void
+  logo: PreparedLogo | null
+  logoName: string | null
+  logoError: string | null
+  onFile: (file: File) => void
+  onSample: (fileName: string) => void
+  stylePosters: Partial<Record<SceneId, string>>
+  showSafeZone: boolean
+  onShowSafeZone: (show: boolean) => void
+  activeFormatId: string | null
+  onToggleFormat: (id: string) => void
+  withPoster: boolean
+  onWithPoster: (withPoster: boolean) => void
+  onExport: () => void
+}) {
+  const uses = (control: Parameters<typeof sceneUses>[1]) => sceneUses(settings.sceneId, control)
+
+  /** A reset handler for a section, present only while one of its settings is off its default. */
+  const resetFor = (...keys: (keyof Settings)[]) => {
+    const changed = keys.some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]))
+    return changed ? () => onReset(keys) : undefined
+  }
+
+  const lookKeys: (keyof Settings)[] = ['colorSource', 'paletteColor', 'theme', 'strokeSize', 'showTldrawMark']
+  if (uses('fill')) lookKeys.push('fill')
+  if (uses('dash')) lookKeys.push('dash')
+  if (uses('showToolbar')) lookKeys.push('showToolbar')
+  if (uses('tileShadow')) lookKeys.push('tileShadow')
+
+  const exportSupported = canExport()
+  const count = settings.formats.length
+  const exportHint = !exportSupported
+    ? 'Video export needs a recent Chrome, Edge or Safari.'
+    : !logo
+      ? 'Upload a logo to export.'
+      : count === 0
+        ? 'Choose at least one format.'
+        : null
+
+  return (
+    <aside className="ca-sidebar">
+      {header}
+
+      <div className="ca-sidebar__scroll">
+        <LogoSection
+          settings={settings}
+          update={update}
+          logo={logo}
+          logoName={logoName}
+          logoError={logoError}
+          onFile={onFile}
+          onSample={onSample}
+        />
+
+        <Section title="Style" onReset={resetFor('sceneId')}>
+          <div className="ca-styles" role="radiogroup" aria-label="Style">
+            {scenes.map((scene) => {
+              const active = scene.id === settings.sceneId
+              return (
+                <button
+                  key={scene.id}
+                  className="ca-style"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={!scene.available}
+                  title={scene.available ? undefined : `${scene.name} is not available yet`}
+                  onClick={() => update('sceneId', scene.id)}
+                >
+                  <span className="ca-style__poster">
+                    {stylePosters[scene.id] && <img src={stylePosters[scene.id]} alt="" draggable={false} />}
+                    {!scene.available && <span className="ca-style__soon">Coming</span>}
+                  </span>
+                  <span className="ca-style__name">{scene.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Section>
+
+        <Section title="Size" onReset={resetFor('logoScale')}>
+          <ValueSlider
+            title="Logo size"
+            value={settings.logoScale}
+            min={LOGO_SCALE_MIN}
+            max={LOGO_SCALE_MAX}
+            step={LOGO_SCALE_STEP}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => update('logoScale', v)}
+          />
+          <Toggle label="Show safe zone" checked={showSafeZone} onChange={onShowSafeZone} />
+        </Section>
+
+        <Section title="Look" onReset={resetFor(...lookKeys)}>
+          <Row label="Color">
+            <TextPicker
+              title="Color"
+              value={settings.colorSource}
+              items={COLOR_SOURCE_ITEMS}
+              onChange={(v) => update('colorSource', v)}
+            />
+          </Row>
+          {settings.colorSource === 'palette' && (
+            <PalettePicker
+              value={settings.paletteColor}
+              theme={settings.theme}
+              onChange={(v) => update('paletteColor', v)}
+            />
+          )}
+          <Row label="Stroke">
+            <IconPicker
+              title="Stroke"
+              value={settings.strokeSize}
+              items={STROKE_ITEMS}
+              onChange={(v) => update('strokeSize', v)}
+            />
+          </Row>
+          {uses('fill') && (
+            <Row label="Fill">
+              <IconPicker title="Fill" value={settings.fill} items={FILL_ITEMS} onChange={(v) => update('fill', v)} />
+            </Row>
+          )}
+          {uses('dash') && (
+            <Row label="Dash">
+              <IconPicker title="Dash" value={settings.dash} items={DASH_ITEMS} onChange={(v) => update('dash', v)} />
+            </Row>
+          )}
+          <Row label="Theme">
+            <TextPicker title="Theme" value={settings.theme} items={THEME_ITEMS} onChange={(v) => update('theme', v)} />
+          </Row>
+          {uses('tileShadow') && (
+            <Row label="Shadow">
+              <TextPicker
+                title="Shadow"
+                value={settings.tileShadow}
+                items={SHADOW_ITEMS}
+                onChange={(v) => update('tileShadow', v)}
+              />
+            </Row>
+          )}
+          {uses('showToolbar') && (
+            <Toggle label="Show toolbar" checked={settings.showToolbar} onChange={(v) => update('showToolbar', v)} />
+          )}
+          <Toggle
+            label="tldraw logo"
+            checked={settings.showTldrawMark}
+            onChange={(v) => update('showTldrawMark', v)}
+          />
+        </Section>
+
+        <Section title="Motion" aside="8 s loop" onReset={resetFor('speed')}>
+          <TextPicker
+            title="Speed"
+            stretch
+            value={settings.speed}
+            items={SPEED_ITEMS}
+            onChange={(v) => update('speed', v)}
+          />
+        </Section>
+
+        {uses('showCursors') && (
+          <Section
+            title="People"
+            onReset={uses('collaborators') ? resetFor('showCursors', 'collaborators') : resetFor('showCursors')}
+          >
+            <Toggle
+              label={uses('collaborators') ? 'Show cursors' : 'Show cursor'}
+              checked={settings.showCursors}
+              onChange={(v) => update('showCursors', v)}
+            />
+            {uses('collaborators') && settings.showCursors && (
+              <Collaborators names={settings.collaborators} onChange={(names) => update('collaborators', names)} />
+            )}
+          </Section>
+        )}
+
+        <Section title="Caption" aside="Optional" onReset={resetFor('caption')}>
+          <TextField
+            ariaLabel="Caption"
+            placeholder="One line under the logo"
+            value={settings.caption}
+            maxLength={MAX_CAPTION_LENGTH}
+            onChange={(v) => update('caption', cleanCaption(v))}
+            trailing={
+              settings.caption ? (
+                <span className="ca-field__count">
+                  {settings.caption.length}/{MAX_CAPTION_LENGTH}
+                </span>
+              ) : null
+            }
+          />
+        </Section>
+
+        <Section
+          title="Formats"
+          aside={count === 1 ? '1 selected' : `${count} selected`}
+          onReset={resetFor('formats')}
+        >
+          {FORMATS.map((format) => (
+            <Toggle
+              key={format.id}
+              leading={
+                <span className={format.id === activeFormatId ? 'ca-format-mark ca-format-mark--active' : 'ca-format-mark'}>
+                  <FormatIcon width={format.width} height={format.height} />
+                </span>
+              }
+              label={
+                <>
+                  {format.label}{' '}
+                  <span className="ca-muted">
+                    {format.ratio} · {format.width} × {format.height}
+                  </span>
+                </>
+              }
+              detail={format.use}
+              checked={settings.formats.includes(format.id)}
+              onChange={() => onToggleFormat(format.id)}
+            />
+          ))}
+        </Section>
+      </div>
+
+      <footer className="ca-sidebar__footer">
+        <header className="ca-section__header">
+          <h3 className="ca-section__title">Export</h3>
+          <span className="ca-section__aside">MP4</span>
+        </header>
+        <Toggle label="Include PNG poster" checked={withPoster} onChange={onWithPoster} />
+        {exportHint && <p className="ca-sidebar__hint">{exportHint}</p>}
+        <div className="ca-sidebar__action">
+          <SolidButton disabled={!!exportHint} onClick={onExport}>
+            <TldrawUiButtonIcon icon="download" small />
+            <TldrawUiButtonLabel>{count === 1 ? 'Export 1 video' : `Export ${count} videos`}</TldrawUiButtonLabel>
+          </SolidButton>
+        </div>
+      </footer>
+    </aside>
+  )
+}
+
+function LogoSection({
+  settings,
+  update,
+  logo,
+  logoName,
+  logoError,
+  onFile,
+  onSample,
+}: {
+  settings: Settings
+  update: Update
+  logo: PreparedLogo | null
+  logoName: string | null
+  logoError: string | null
+  onFile: (file: File) => void
+  onSample: (fileName: string) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const [dragOver, setDragOver] = useState(false)
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault()
+    setDragOver(false)
+    const file = e.dataTransfer.files[0]
+    if (file) onFile(file)
+  }
+
+  // Offer the other theme only when it actually shows more of the logo.
+  let contrast: { other: Settings['theme'] | null } | null = null
+  if (logo) {
+    const other = settings.theme === 'light' ? 'dark' : 'light'
+    const here = lowContrastShare(logo, hexToRgb(backgroundColor(settings)))
+    const there = lowContrastShare(logo, hexToRgb(backgroundColor({ ...settings, theme: other })))
+    if (here > LOW_CONTRAST) contrast = { other: there < here ? other : null }
+  }
+
+  return (
+    <Section title="Logo">
+      <div
+        className={dragOver ? 'ca-logo ca-logo--drop' : 'ca-logo'}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={onDrop}
+      >
+        <input
+          ref={input}
+          type="file"
+          accept={ACCEPTED_TYPES}
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) onFile(file)
+            e.target.value = ''
+          }}
+        />
+        {logo ? (
+          <div className="ca-logo__file">
+            <span className="ca-logo__thumb" style={{ background: backgroundColor(settings) }}>
+              <LogoThumb logo={logo} />
+            </span>
+            <span className="ca-logo__name" title={logoName ?? undefined}>
+              {logoName ?? 'Logo'}
+            </span>
+            <TldrawUiButton type="normal" onClick={() => input.current?.click()}>
+              <TldrawUiButtonLabel>Replace</TldrawUiButtonLabel>
+            </TldrawUiButton>
+          </div>
+        ) : (
+          <button className="ca-dropzone" onClick={() => input.current?.click()}>
+            <TldrawUiIcon icon="tool-media" label="" />
+            <span className="ca-dropzone__title">Upload logo</span>
+            <span className="ca-muted">SVG or PNG, or drop a file here</span>
+          </button>
+        )}
+      </div>
+
+      {logo && (
+        <Row label="Brand colors">
+          {logo.brandColors.length ? (
+            <span className="ca-swatches">
+              {logo.brandColors.map((color) => (
+                <span key={color} className="ca-swatch" style={{ background: color }} title={color.toUpperCase()} />
+              ))}
+            </span>
+          ) : (
+            <span className="ca-muted ca-row__text">Black and white only</span>
+          )}
+        </Row>
+      )}
+
+      {SAMPLE_LOGOS.length > 0 && (
+        <TldrawUiDropdownMenuRoot id="sample-logos">
+          <TldrawUiDropdownMenuTrigger>
+            <TldrawUiButton type="menu" className="ca-menu-trigger">
+              <TldrawUiButtonLabel>Use a sample logo</TldrawUiButtonLabel>
+              <TldrawUiButtonIcon icon="chevron-down" small />
+            </TldrawUiButton>
+          </TldrawUiDropdownMenuTrigger>
+          <TldrawUiDropdownMenuContent className="ca-menu ca-menu--scroll" side="bottom" align="start" alignOffset={4} sideOffset={0}>
+            <TldrawUiDropdownMenuGroup>
+              {SAMPLE_LOGOS.map((sample) => (
+                <TldrawUiDropdownMenuItem key={sample.fileName}>
+                  <TldrawUiButton type="menu" onClick={() => onSample(sample.fileName)}>
+                    <TldrawUiButtonLabel>{sample.name}</TldrawUiButtonLabel>
+                  </TldrawUiButton>
+                </TldrawUiDropdownMenuItem>
+              ))}
+            </TldrawUiDropdownMenuGroup>
+          </TldrawUiDropdownMenuContent>
+        </TldrawUiDropdownMenuRoot>
+      )}
+
+      {logoError && <Notice tone="danger">{logoError}</Notice>}
+      {logo?.isOpaque && (
+        <Notice tone="warning">This image has a solid background. A transparent PNG or an SVG will look much better.</Notice>
+      )}
+      {contrast && (
+        <Notice
+          tone="warning"
+          action={
+            contrast.other
+              ? { label: `Use the ${contrast.other} theme`, onClick: () => update('theme', contrast.other!) }
+              : undefined
+          }
+        >
+          Low contrast: parts of this logo are hard to see on the {settings.theme} canvas.
+        </Notice>
+      )}
+    </Section>
+  )
+}
+
+function LogoThumb({ logo }: { logo: PreparedLogo }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current!
+    const size = 64
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')!
+    ctx.clearRect(0, 0, size, size)
+    const k = Math.min((size * 0.8) / logo.width, (size * 0.8) / logo.height)
+    const w = logo.width * k
+    const h = logo.height * k
+    ctx.drawImage(logo.image, (size - w) / 2, (size - h) / 2, w, h)
+  }, [logo])
+  return <canvas ref={ref} />
+}
+
+/** Up to three names. An emptied name is removed when its field loses focus. */
+function Collaborators({ names, onChange }: { names: string[]; onChange: (names: string[]) => void }) {
+  const [focusLast, setFocusLast] = useState(false)
+  return (
+    <div className="ca-people">
+      {names.map((name, i) => (
+        <TextField
+          key={i}
+          ariaLabel={`Name ${i + 1}`}
+          placeholder={`Name ${i + 1}`}
+          value={name}
+          maxLength={MAX_COLLABORATOR_NAME_LENGTH}
+          autoFocus={focusLast && i === names.length - 1}
+          onChange={(v) => onChange(names.map((n, j) => (j === i ? v.trimStart() : n)))}
+          onBlur={() => {
+            setFocusLast(false)
+            if (!name.trim()) onChange(names.filter((_, j) => j !== i))
+          }}
+          trailing={
+            <TldrawUiButton
+              type="icon"
+              className="ca-field__button"
+              title={`Remove ${name || `name ${i + 1}`}`}
+              // Before the field's blur, which would remove an empty name and shift the list.
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => onChange(names.filter((_, j) => j !== i))}
+            >
+              <TldrawUiButtonIcon icon="cross-2" small />
+            </TldrawUiButton>
+          }
+        />
+      ))}
+      {names.length < MAX_COLLABORATORS && (
+        <TldrawUiButton
+          type="menu"
+          onClick={() => {
+            setFocusLast(true)
+            onChange([...names, ''])
+          }}
+        >
+          <TldrawUiButtonIcon icon="plus" small />
+          <TldrawUiButtonLabel>Add a name</TldrawUiButtonLabel>
+        </TldrawUiButton>
+      )}
+    </div>
+  )
+}
+
+/** A one-line text field in tldraw's input style. Enter commits by leaving the field. */
+export function TextField({
+  ariaLabel,
+  value,
+  onChange,
+  onBlur,
+  placeholder,
+  maxLength,
+  autoFocus,
+  trailing,
+  className,
+}: {
+  ariaLabel: string
+  value: string
+  onChange: (value: string) => void
+  onBlur?: () => void
+  placeholder?: string
+  maxLength?: number
+  autoFocus?: boolean
+  trailing?: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={className ? `ca-field ${className}` : 'ca-field'}>
+      <input
+        className="tlui-input ca-field__input"
+        type="text"
+        aria-label={ariaLabel}
+        value={value}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        autoFocus={autoFocus}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+        }}
+      />
+      {trailing}
+    </div>
+  )
+}

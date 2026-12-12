@@ -102,8 +102,12 @@ export interface PosterOptions {
 let posterQueue: Promise<unknown> = Promise.resolve()
 let posterStage: { key: string; stage: Stage; release: ReturnType<typeof setTimeout> | null } | null = null
 
-/** The scene's poster frame (the finished logo) as an image, for thumbnails and previews. */
-export function renderPoster(project: Omit<RenderProject, 'name'>, format: Format, options: PosterOptions = {}): Promise<Blob> {
+/** The scene's poster frame (the finished logo) as an image, for thumbnails and previews. Without a logo it is the empty canvas. */
+export function renderPoster(
+  project: { logo: PreparedLogo | null; settings: Settings },
+  format: Format,
+  options: PosterOptions = {},
+): Promise<Blob> {
   const job = posterQueue.then(async () => {
     const scene = getScene(project.settings.sceneId)
     const width = options.width ?? format.width

@@ -1,22 +1,54 @@
+import { isDark } from './color'
+import { FORMATS } from './types'
+
+/** The video styles the engine offers. */
+export const SCENE_IDS = ['sketch', 'together', 'canvas'] as const
+export type SceneId = (typeof SCENE_IDS)[number]
+
+/** tldraw's twelve palette colours, in the order of its style panel. */
+export const PALETTE_COLORS = [
+  'black',
+  'grey',
+  'light-violet',
+  'violet',
+  'blue',
+  'light-blue',
+  'yellow',
+  'orange',
+  'green',
+  'light-green',
+  'light-red',
+  'red',
+] as const
+export type PaletteColor = (typeof PALETTE_COLORS)[number]
+
+export const COLOR_SOURCES = ['logo', 'palette'] as const
+export const THEMES = ['light', 'dark'] as const
+export const SPEEDS = ['calm', 'normal', 'lively'] as const
+export const STROKE_SIZES = ['s', 'm', 'l', 'xl'] as const
+export const FILLS = ['none', 'semi', 'solid', 'pattern'] as const
+export const DASHES = ['draw', 'solid', 'dashed', 'dotted'] as const
+export const TILE_SHADOWS = ['off', 'soft', 'strong'] as const
+
 /**
  * What a user can dial in for one video. The engine reads these; a scene may ignore
  * the fields that do not apply to it.
  */
 export interface Settings {
   /** Which scene from the engine's registry renders the video. */
-  sceneId: string
+  sceneId: SceneId
   /** 0.6 – 1.4. At 1 the logo is fitted automatically by its area. */
   logoScale: number
   /** Draw in the logo's own colours, or in one colour of tldraw's palette. */
-  colorSource: 'logo' | 'palette'
+  colorSource: (typeof COLOR_SOURCES)[number]
   /** A tldraw colour name such as `black` or `blue`, used when `colorSource` is `palette`. */
-  paletteColor: string
-  theme: 'light' | 'dark'
-  speed: 'calm' | 'normal' | 'lively'
+  paletteColor: PaletteColor
+  theme: (typeof THEMES)[number]
+  speed: (typeof SPEEDS)[number]
   /** tldraw's own style values for the strokes. */
-  strokeSize: 's' | 'm' | 'l' | 'xl'
-  fill: 'none' | 'semi' | 'solid' | 'pattern'
-  dash: 'draw' | 'solid' | 'dashed' | 'dotted'
+  strokeSize: (typeof STROKE_SIZES)[number]
+  fill: (typeof FILLS)[number]
+  dash: (typeof DASHES)[number]
   showCursors: boolean
   /** Up to three names for the collaborator cursors. */
   collaborators: string[]
@@ -25,13 +57,17 @@ export interface Settings {
   showToolbar: boolean
   /** tldraw's "made with tldraw" badge in the bottom right corner, as the sender's mark. */
   showTldrawMark: boolean
-  tileShadow: 'off' | 'soft' | 'strong'
+  tileShadow: (typeof TILE_SHADOWS)[number]
   /** Ids of the export formats, see `FORMATS`. */
   formats: string[]
 }
 
 export const MAX_CAPTION_LENGTH = 40
 export const MAX_COLLABORATORS = 3
+export const MAX_COLLABORATOR_NAME_LENGTH = 16
+export const LOGO_SCALE_MIN = 0.6
+export const LOGO_SCALE_MAX = 1.4
+export const LOGO_SCALE_STEP = 0.05
 
 export const DEFAULT_SETTINGS: Settings = {
   sceneId: 'sketch',
@@ -50,4 +86,74 @@ export const DEFAULT_SETTINGS: Settings = {
   showTldrawMark: true,
   tileShadow: 'soft',
   formats: ['square', 'vertical', 'landscape'],
+}
+
+export function clampLogoScale(value: number): number {
+  const stepped = Math.round(value / LOGO_SCALE_STEP) * LOGO_SCALE_STEP
+  return Number(Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, stepped)).toFixed(2))
+}
+
+/** Keeps a caption on one line and inside the limit. */
+export function cleanCaption(value: string): string {
+  return value.replace(/\s*[\r\n]+\s*/g, ' ').slice(0, MAX_CAPTION_LENGTH)
+}
+
+/** The prototype stored the logo size as a share of the frame's short side, 0.34 by default. */
+const LEGACY_LOGO_SCALE = 0.34
+
+/** True for settings saved by the prototype, before scenes existed. */
+export function isLegacySettings(raw: unknown): boolean {
+  return !raw || typeof raw !== 'object' || !('sceneId' in raw)
+}
+
+/**
+ * Turns whatever is stored into valid settings: fills in what is missing, drops what is out of
+ * bounds and carries the prototype's logo size, caption, theme and formats over.
+ */
+export function normalizeSettings(raw: unknown): Settings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const d = DEFAULT_SETTINGS
+  const legacy = isLegacySettings(raw)
+
+  const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+    allowed.includes(value as T) ? (value as T) : fallback
+  const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
+
+  let logoScale = typeof r.logoScale === 'number' && Number.isFinite(r.logoScale) ? r.logoScale : d.logoScale
+  if (legacy && typeof r.logoScale === 'number') logoScale = r.logoScale / LEGACY_LOGO_SCALE
+
+  const caption = legacy ? r.captionText : r.caption
+  const legacyTheme = typeof r.bgColor === 'string' && isDark(r.bgColor) ? 'dark' : 'light'
+
+  const known = new Set(FORMATS.map((f) => f.id))
+  const formats = Array.isArray(r.formats)
+    ? [...new Set(r.formats.filter((id): id is string => typeof id === 'string' && known.has(id)))]
+    : d.formats
+
+  const collaborators = Array.isArray(r.collaborators)
+    ? r.collaborators
+        .filter((name): name is string => typeof name === 'string')
+        .map((name) => name.trim().slice(0, MAX_COLLABORATOR_NAME_LENGTH))
+        .filter(Boolean)
+        .slice(0, MAX_COLLABORATORS)
+    : d.collaborators
+
+  return {
+    sceneId: oneOf(r.sceneId, SCENE_IDS, d.sceneId),
+    logoScale: clampLogoScale(logoScale),
+    colorSource: oneOf(r.colorSource, COLOR_SOURCES, d.colorSource),
+    paletteColor: oneOf(r.paletteColor, PALETTE_COLORS, d.paletteColor),
+    theme: oneOf(r.theme, THEMES, legacy ? legacyTheme : d.theme),
+    speed: oneOf(r.speed, SPEEDS, d.speed),
+    strokeSize: oneOf(r.strokeSize, STROKE_SIZES, d.strokeSize),
+    fill: oneOf(r.fill, FILLS, d.fill),
+    dash: oneOf(r.dash, DASHES, d.dash),
+    showCursors: flag(r.showCursors, d.showCursors),
+    collaborators,
+    caption: typeof caption === 'string' ? cleanCaption(caption) : d.caption,
+    showToolbar: flag(r.showToolbar, d.showToolbar),
+    showTldrawMark: flag(r.showTldrawMark, d.showTldrawMark),
+    tileShadow: oneOf(r.tileShadow, TILE_SHADOWS, d.tileShadow),
+    formats,
+  }
 }
