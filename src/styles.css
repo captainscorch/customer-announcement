@@ -63,7 +63,7 @@ body {
 
 /* Focus rings for the few controls that are not tldraw buttons. */
 .tl-container__focused:not(.tl-container__no-focus-ring)
-  :is(.ca-style, .ca-dropzone, .ca-frames__item, .ca-card__link):focus-visible {
+  :is(.ca-style, .ca-dropzone, .ca-frames__item, .ca-card__link, .ca-card--style):focus-visible {
   outline: 2px solid var(--tl-color-focus);
   outline-offset: 2px;
 }
@@ -229,29 +229,36 @@ body {
   overflow-y: auto;
 }
 
+/*
+ * The bar in tldraw's rhythm: 40 px controls in a 48 px bar, like the editor's header, and the
+ * name at tldraw's 12 px and medium weight, like a page's name beside tldraw's menu button. The
+ * paddings put the menu's icon and the main action's shape on the edges of the grid below.
+ */
 .ca-dashboard__bar {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--tl-space-4);
-  height: 56px;
-  padding: 0 var(--tl-space-5) 0 var(--tl-space-7);
+  height: 48px;
+  padding: 0 var(--tl-space-6) 0 17px;
   background: var(--tl-color-background);
 }
 
 .ca-app .ca-dashboard__title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--tl-color-text-0);
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: var(--tl-space-2);
+  color: var(--tl-color-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ca-dashboard__tools {
   display: flex;
   align-items: center;
+  gap: var(--tl-space-2);
 }
 
 .ca-field--search {
@@ -364,8 +371,61 @@ body {
   max-width: 320px;
 }
 
-.ca-empty .tlui-button {
+.ca-empty > .tlui-button {
   margin-top: var(--tl-space-3);
+}
+
+/* The first visit: the three styles as cards, the same cards a video gets later. */
+.ca-empty--start {
+  padding-top: var(--tl-space-9);
+}
+
+.ca-app .ca-empty__styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 248px));
+  gap: var(--tl-space-5);
+  justify-content: center;
+  width: 100%;
+  margin: var(--tl-space-6) 0 var(--tl-space-5);
+}
+
+.ca-card--style {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: box-shadow 160ms ease;
+}
+
+.ca-card--style:disabled {
+  cursor: default;
+}
+
+.ca-card--style .ca-card__meta {
+  padding-inline-end: var(--tl-space-4);
+}
+
+/* The running preview lies over the still it started from, so nothing jumps when it takes over. */
+.ca-card__live {
+  position: absolute;
+  inset: 0;
+}
+
+.ca-empty__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-2);
+}
+
+@media (max-width: 640px) {
+  .ca-app .ca-empty__styles {
+    grid-template-columns: minmax(0, 320px);
+  }
 }
 
 /* ── Editor ── */

@@ -1,7 +1,13 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppDialogs } from '../components/dialogs'
-import { createProject, deleteProject, duplicateProject, renameProject } from '../lib/db'
+import { createProject, deleteProject, duplicateProject, putLogo, renameProject, updateProject } from '../lib/db'
+import { prepareLogo } from '../lib/logo'
+import { loadSampleLogo, type SampleLogo } from '../lib/samples'
+import { withCustomerName, type SceneId } from '../lib/settings'
+import { getFormat } from '../lib/types'
+import { renderedTheme, renderPoster } from './engineAdapter'
+import type { AppTheme } from './AppShell'
 import type { ProjectRecord } from '../lib/types'
 
 type ProjectRef = Pick<ProjectRecord, 'id' | 'name'>
@@ -25,6 +31,27 @@ export function useProjectActions() {
             navigate(`/p/${project.id}`)
           },
         })
+      },
+
+      /**
+       * A finished video to play with: named after the sample, with its logo, in the given style
+       * and on the canvas the app shows. Opens in the editor, and has its card on the dashboard.
+       */
+      async createFromSample(sample: SampleLogo, sceneId: SceneId, theme: AppTheme) {
+        const file = await loadSampleLogo(sample)
+        const logo = await prepareLogo(file)
+        const project = await createProject(sample.name)
+        const settings = { ...project.settings, sceneId, theme }
+        settings.theme = renderedTheme(settings, logo)
+        await putLogo(project.id, file)
+        const thumbnail = await renderPoster({
+          logo,
+          settings: withCustomerName(settings, project.name),
+          format: getFormat('landscape'),
+          width: 640,
+        }).catch(() => null)
+        await updateProject(project.id, { settings, logoName: file.name, logoSample: sample.fileName, thumbnail })
+        navigate(`/p/${project.id}`)
       },
 
       rename(project: ProjectRef, onDone: (name: string) => void) {

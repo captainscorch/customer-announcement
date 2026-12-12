@@ -33,7 +33,7 @@ import {
   type SceneId,
   type Settings,
 } from '../lib/settings'
-import { FORMATS } from '../lib/types'
+import { FORMATS, needsCover } from '../lib/types'
 import {
   FormatIcon,
   IconPicker,
@@ -347,7 +347,13 @@ export function Sidebar({
           <h3 className="ca-section__title">Export</h3>
           <span className="ca-section__aside">MP4</span>
         </header>
-        <Toggle label="Include PNG poster" checked={withPoster} onChange={onWithPoster} />
+        <Toggle
+          label="Include PNG posters"
+          // One still per format; the vertical feed formats bring a cover for Instagram's grid.
+          detail={needsCover(settings.formats) ? 'One per format, plus a 3:4 cover' : 'One per format'}
+          checked={withPoster}
+          onChange={onWithPoster}
+        />
         {exportHint && <p className="ca-sidebar__hint">{exportHint}</p>}
         <div className="ca-sidebar__action">
           <SolidButton disabled={!!exportHint} onClick={onExport}>

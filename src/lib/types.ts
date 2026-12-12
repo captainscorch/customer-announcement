@@ -14,19 +14,31 @@ export interface Format {
 }
 
 /**
- * Every export format, in the order the editor lists them. The first three are the ones the brief
- * names (16:9, 1:1, 4:3) and the ones a new video has ticked; the first ticked format is the one
- * the editor opens on.
+ * Every export format, in the order the editor lists them. The first three are the ones a new
+ * video has ticked: 16:9 for X, LinkedIn and YouTube, 4:5 for the Instagram, Facebook and LinkedIn
+ * feeds, 9:16 for Reels, Stories, TikTok and Shorts. 1:1 and 4:3, which the brief names, follow.
+ * The first ticked format is the one the editor opens on.
  */
 export const FORMATS: Format[] = [
   { id: 'landscape', label: 'Landscape', ratio: '16:9', width: 1920, height: 1080, use: 'YouTube, X, LinkedIn' },
+  { id: 'portrait', label: 'Portrait', ratio: '4:5', width: 1080, height: 1350, use: 'Instagram, Facebook & LinkedIn feed' },
+  { id: 'vertical', label: 'Vertical', ratio: '9:16', width: 1080, height: 1920, use: 'Stories, Reels, TikTok, Shorts' },
   { id: 'square', label: 'Square', ratio: '1:1', width: 1080, height: 1080, use: 'Instagram, LinkedIn, X feed' },
   { id: 'classic', label: 'Classic', ratio: '4:3', width: 1440, height: 1080, use: 'Slides, web embeds' },
-  { id: 'portrait', label: 'Portrait', ratio: '4:5', width: 1080, height: 1350, use: 'Instagram & LinkedIn feed' },
-  { id: 'vertical', label: 'Vertical', ratio: '9:16', width: 1080, height: 1920, use: 'Stories, Reels, TikTok, Shorts' },
   { id: 'landscape-hd', label: 'Landscape (small)', ratio: '16:9', width: 1280, height: 720, use: 'Smaller file for quick sharing' },
   { id: 'link', label: 'Link post', ratio: '1.91:1', width: 1200, height: 628, use: 'LinkedIn & Facebook link posts' },
 ]
+
+/**
+ * The cover that goes with a vertical post: a still, not a video format. Instagram's profile grid
+ * shows every post at 3:4, and a cover uploaded at that size is not cropped there.
+ */
+export const COVER_FORMAT: Format = { id: 'cover', label: 'Cover', ratio: '3:4', width: 1080, height: 1440, use: 'Instagram grid' }
+
+/** A cover is worth exporting when one of the vertical feed formats is. */
+export function needsCover(formatIds: readonly string[]): boolean {
+  return formatIds.includes('portrait') || formatIds.includes('vertical')
+}
 
 export function getFormat(id: string): Format {
   return FORMATS.find((f) => f.id === id) ?? FORMATS[0]

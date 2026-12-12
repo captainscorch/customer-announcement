@@ -103,7 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showToolbar: true,
   showTldrawMark: true,
   tileShadow: 'soft',
-  formats: ['landscape', 'square', 'classic'],
+  formats: ['landscape', 'portrait', 'vertical'],
 }
 
 export function clampLogoScale(value: number): number {

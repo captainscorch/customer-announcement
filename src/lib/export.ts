@@ -72,6 +72,11 @@ export function posterNameFor(projectName: string, format: Format): string {
   return fileNameFor(projectName, format).replace(/\.mp4$/, '-poster.png')
 }
 
+/** The 3:4 cover of a project: one per export, whatever the formats. */
+export function coverNameFor(projectName: string, format: Format): string {
+  return fileNameFor(projectName, format).replace(/\.mp4$/, '-cover.png')
+}
+
 export function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

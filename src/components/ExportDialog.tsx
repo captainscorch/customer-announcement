@@ -9,9 +9,9 @@ import {
   TldrawUiDialogHeader,
   TldrawUiDialogTitle,
 } from 'tldraw'
-import { exportVideos, type ExportedFile, type ExportProject } from '../app/engineAdapter'
+import { exportsCover, exportVideos, type ExportedFile, type ExportProject } from '../app/engineAdapter'
 import { downloadBlob } from '../lib/export'
-import { FPS, LOOP_SECONDS, type Format } from '../lib/types'
+import { COVER_FORMAT, FPS, LOOP_SECONDS, type Format } from '../lib/types'
 import { FormatIcon } from './ui'
 
 type Job =
@@ -32,8 +32,10 @@ export function ExportDialog({
   poster: boolean
   onClose: () => void
 }) {
+  // One row per video, and one for the 3:4 cover if the export comes with it.
+  const [rows] = useState(() => (exportsCover(formats, poster) ? [...formats, COVER_FORMAT] : formats))
   const [jobs, setJobs] = useState<Record<string, Job>>(() =>
-    Object.fromEntries(formats.map((f) => [f.id, { status: 'queued' } as Job])),
+    Object.fromEntries(rows.map((f) => [f.id, { status: 'queued' } as Job])),
   )
 
   // The project as it was when the dialog opened.
@@ -58,7 +60,8 @@ export function ExportDialog({
   const states = Object.values(jobs)
   const finished = states.every((job) => job.status === 'done' || job.status === 'error')
   const files = states.flatMap((job) => (job.status === 'done' ? job.files : []))
-  const done = states.filter((job) => job.status === 'done').length
+  // The title counts videos; the cover is a still that comes with them.
+  const done = formats.filter((format) => jobs[format.id].status === 'done').length
 
   const downloadAll = () => {
     // Spaced out, because browsers drop downloads that start in the same instant.
@@ -75,7 +78,7 @@ export function ExportDialog({
       </TldrawUiDialogHeader>
       <TldrawUiDialogBody className="ca-dialog-body ca-export">
         <ul className="ca-export__list">
-          {formats.map((format) => {
+          {rows.map((format) => {
             const job = jobs[format.id]
             return (
               <li key={format.id} className="ca-export__item">
@@ -83,6 +86,7 @@ export function ExportDialog({
                 <div className="ca-export__info">
                   <span>
                     {format.label} <span className="ca-muted">{format.ratio}</span>
+                    {format === COVER_FORMAT && <span className="ca-muted"> · still for {format.use}</span>}
                   </span>
                   <span className="ca-muted">
                     {format.width} × {format.height}
@@ -122,7 +126,7 @@ export function ExportDialog({
           })}
         </ul>
         <p className="ca-muted ca-export__note">
-          {LOOP_SECONDS} s loop · {FPS} fps · H.264 MP4{poster ? ' · PNG poster of the finished logo' : ''}
+          {LOOP_SECONDS} s loop · {FPS} fps · H.264 MP4{poster ? ' · PNG poster of the finished logo per format' : ''}
         </p>
       </TldrawUiDialogBody>
       <TldrawUiDialogFooter className="tlui-dialog__footer__actions">

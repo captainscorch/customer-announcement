@@ -11,13 +11,17 @@ import {
   TldrawUiDropdownMenuTrigger,
   TldrawUiIcon,
 } from 'tldraw'
-import { getScene } from '../app/engineAdapter'
+import { useAppTheme } from '../app/AppShell'
+import { getScene, renderedTheme, renderPoster, ScenePreview, scenes } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { HoldMenuItem } from '../components/HoldMenuItem'
 import { PreferencesSubmenu } from '../components/menus'
 import { TextField } from '../components/Sidebar'
 import { SolidButton } from '../components/ui'
 import { listProjects } from '../lib/db'
+import { prepareLogo, type PreparedLogo } from '../lib/logo'
+import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
+import { DEFAULT_SETTINGS, withCustomerName, type SceneId, type Settings } from '../lib/settings'
 import { getFormat, type ProjectRecord } from '../lib/types'
 
 export function Dashboard() {
@@ -39,7 +43,18 @@ export function Dashboard() {
 
   return (
     <div className="ca-dashboard">
+      {/* tldraw's own order: the menu and the name at the leading edge, the actions at the trailing one. */}
       <header className="ca-dashboard__bar">
+        <TldrawUiDropdownMenuRoot id="dashboard-menu">
+          <TldrawUiDropdownMenuTrigger>
+            <TldrawUiButton type="icon" title="Menu">
+              <TldrawUiButtonIcon icon="menu" small />
+            </TldrawUiButton>
+          </TldrawUiDropdownMenuTrigger>
+          <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="start" alignOffset={0} sideOffset={0}>
+            <PreferencesSubmenu />
+          </TldrawUiDropdownMenuContent>
+        </TldrawUiDropdownMenuRoot>
         <h1 className="ca-dashboard__title">Customer announcements</h1>
         <div className="ca-dashboard__tools">
           {projects && projects.length > 0 && (
@@ -52,16 +67,6 @@ export function Dashboard() {
               trailing={<TldrawUiIcon icon="search" label="" small />}
             />
           )}
-          <TldrawUiDropdownMenuRoot id="dashboard-menu">
-            <TldrawUiDropdownMenuTrigger>
-              <TldrawUiButton type="icon" title="Menu">
-                <TldrawUiButtonIcon icon="dots-vertical" small />
-              </TldrawUiButton>
-            </TldrawUiDropdownMenuTrigger>
-            <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
-              <PreferencesSubmenu />
-            </TldrawUiDropdownMenuContent>
-          </TldrawUiDropdownMenuRoot>
           <SolidButton onClick={actions.create}>
             <TldrawUiButtonIcon icon="plus" small />
             <TldrawUiButtonLabel>New video</TldrawUiButtonLabel>
@@ -71,14 +76,7 @@ export function Dashboard() {
 
       <main className="ca-dashboard__main">
         {projects === null ? null : projects.length === 0 ? (
-          <div className="ca-empty">
-            <h2>No videos yet</h2>
-            <p>Upload a customer’s logo and turn it into an 8-second looping video for social.</p>
-            <SolidButton onClick={actions.create}>
-              <TldrawUiButtonIcon icon="plus" small />
-              <TldrawUiButtonLabel>New video</TldrawUiButtonLabel>
-            </SolidButton>
-          </div>
+          <EmptyDashboard onCreate={actions.create} />
         ) : filtered!.length === 0 ? (
           <div className="ca-empty">
             <h2>No video matches “{query.trim()}”</h2>
@@ -94,6 +92,134 @@ export function Dashboard() {
           </ul>
         )}
       </main>
+    </div>
+  )
+}
+
+/** What each style does, in a line. */
+const STYLE_LINES: Record<SceneId, string> = {
+  sketch: 'One pen draws the logo',
+  together: 'Three people build it',
+  canvas: 'A flight across the canvas',
+}
+
+/** The sample the empty dashboard shows its styles with. */
+const SAMPLE = SAMPLE_LOGOS.find((sample) => sample.fileName === 'google.svg') ?? SAMPLE_LOGOS[0]
+const POSTER_FORMAT = getFormat('landscape')
+
+/**
+ * The dashboard before the first video. It says what the place is for and shows what comes out:
+ * the three styles as real frames of the engine, with a sample logo, each playing while it is
+ * pointed at. A click on one opens a finished video in that style to play with; "New video"
+ * starts with the user's own logo.
+ */
+function EmptyDashboard({ onCreate }: { onCreate: () => void }) {
+  const actions = useProjectActions()
+  const { theme } = useAppTheme()
+  const [logo, setLogo] = useState<PreparedLogo | null>(null)
+  const [posters, setPosters] = useState<Partial<Record<SceneId, string>>>({})
+  const [playing, setPlaying] = useState<SceneId | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const settings = useMemo<Settings | null>(() => {
+    if (!logo || !SAMPLE) return null
+    const base = { ...DEFAULT_SETTINGS, theme }
+    return withCustomerName({ ...base, theme: renderedTheme(base, logo) }, SAMPLE.name)
+  }, [logo, theme])
+
+  useEffect(() => {
+    if (!SAMPLE) return
+    let cancelled = false
+    loadSampleLogo(SAMPLE)
+      .then(prepareLogo)
+      .then((prepared) => {
+        if (!cancelled) setLogo(prepared)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!logo || !settings) return
+    let cancelled = false
+    const urls: string[] = []
+    void (async () => {
+      for (const scene of scenes) {
+        const blob = await renderPoster({ logo, settings: { ...settings, sceneId: scene.id }, format: POSTER_FORMAT, width: 640 }).catch(() => null)
+        if (cancelled || !blob) continue
+        const url = URL.createObjectURL(blob)
+        urls.push(url)
+        setPosters((all) => ({ ...all, [scene.id]: url }))
+      }
+    })()
+    return () => {
+      cancelled = true
+      setPosters({})
+      for (const url of urls) URL.revokeObjectURL(url)
+    }
+  }, [logo, settings])
+
+  const trySample = async (sceneId: SceneId) => {
+    if (!SAMPLE || busy) return
+    setBusy(true)
+    try {
+      await actions.createFromSample(SAMPLE, sceneId, theme)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Motion that nobody asked for stays off for people who asked for less of it.
+  const mayPlay = (sceneId: SceneId) => !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !!posters[sceneId]
+
+  return (
+    <div className="ca-empty ca-empty--start">
+      <h2>Announce a new customer</h2>
+      <p>Upload their logo and tldraw draws it: an 8-second loop for social, in three styles.</p>
+      {SAMPLE && (
+        <ul className="ca-empty__styles">
+          {scenes.map((scene) => (
+            <li key={scene.id}>
+              <button
+                className="ca-card ca-card--style"
+                disabled={busy}
+                title={`Try ${scene.name} with the ${SAMPLE.name} sample`}
+                onClick={() => trySample(scene.id)}
+                onPointerEnter={() => mayPlay(scene.id) && setPlaying(scene.id)}
+                onPointerLeave={() => setPlaying((current) => (current === scene.id ? null : current))}
+                onFocus={() => mayPlay(scene.id) && setPlaying(scene.id)}
+                onBlur={() => setPlaying((current) => (current === scene.id ? null : current))}
+              >
+                <span className={`ca-card__thumb ca-card__thumb--${settings?.theme ?? theme}`}>
+                  {posters[scene.id] && <img src={posters[scene.id]} alt="" draggable={false} />}
+                  {playing === scene.id && logo && settings && (
+                    <span className="ca-card__live">
+                      <ScenePreview sceneId={scene.id} logo={logo} settings={{ ...settings, sceneId: scene.id }} format={POSTER_FORMAT} />
+                    </span>
+                  )}
+                </span>
+                <span className="ca-card__meta">
+                  <span className="ca-card__title">{scene.name}</span>
+                  <span className="ca-card__sub">{STYLE_LINES[scene.id]}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="ca-empty__actions">
+        <SolidButton onClick={onCreate}>
+          <TldrawUiButtonIcon icon="plus" small />
+          <TldrawUiButtonLabel>New video</TldrawUiButtonLabel>
+        </SolidButton>
+        {SAMPLE && (
+          <TldrawUiButton type="normal" disabled={busy} onClick={() => trySample(DEFAULT_SETTINGS.sceneId)}>
+            <TldrawUiButtonLabel>Try with a sample logo</TldrawUiButtonLabel>
+          </TldrawUiButton>
+        )}
+      </div>
     </div>
   )
 }

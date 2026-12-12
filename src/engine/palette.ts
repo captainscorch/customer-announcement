@@ -2,6 +2,7 @@ import { DEFAULT_THEME, type TLDefaultColorStyle, type TLThemes } from 'tldraw'
 import { hexToRgb, mix } from '../lib/color'
 import { lowContrastShare, type PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
+import { MAX_LOGO_COLORS } from './trace'
 
 /**
  * The logo's exact colours as real entries of tldraw's palette. Keys added to
@@ -20,11 +21,28 @@ export function strokeColor(settings: Settings, colorIndex: number): TLDefaultCo
   return (known ? settings.paletteColor : 'black') as TLDefaultColorStyle
 }
 
+/**
+ * tldraw's theme with the logo's colours added as `logo-1` to `logo-4`.
+ *
+ * All four names are always there, with tldraw's black standing in where the
+ * logo has fewer colours. tldraw keeps one list of valid colour names for
+ * every editor on the page, and each editor that mounts replaces the list with
+ * the names of its own theme. A stage for a logo with two colours, or for no
+ * logo, would so take `logo-3` away from a stage that is still drawing with
+ * it, and that editor fails its next write. With the same names in every
+ * theme, no stage can do that to another.
+ */
 export function logoThemes(logo: PreparedLogo | null): Partial<TLThemes> {
   const light: Record<string, unknown> = { ...DEFAULT_THEME.colors.light }
   const dark: Record<string, unknown> = { ...DEFAULT_THEME.colors.dark }
-  logo?.trace.colors.forEach((hex, i) => {
+  for (let i = 0; i < MAX_LOGO_COLORS; i++) {
     const key = logoColorKey(i)
+    const hex = logo?.trace.colors[i]
+    if (!hex) {
+      light[key] = DEFAULT_THEME.colors.light.black
+      dark[key] = DEFAULT_THEME.colors.dark.black
+      continue
+    }
     // Same roles as tldraw's own colours: `solid` strokes, `pattern` hatches, `semi` tints.
     light[key] = {
       ...DEFAULT_THEME.colors.light.black,
@@ -46,7 +64,7 @@ export function logoThemes(logo: PreparedLogo | null): Partial<TLThemes> {
       highlightSrgb: hex,
       highlightP3: hex,
     }
-  })
+  }
   return {
     default: { ...DEFAULT_THEME, colors: { light, dark } as unknown as TLThemes['default']['colors'] },
   }

@@ -21,8 +21,14 @@ export interface Margins {
 
 /** What feeds crop or cover at the edges of any post. */
 const EDGE = 0.06
-/** What a story or reel lays over a 9:16 clip: the account bar at the top, caption and buttons at the bottom. */
-const STORY = { top: 0.14, bottom: 0.2 }
+/**
+ * What a story or reel lays over a 9:16 clip: the account bar at the top, caption and buttons at
+ * the bottom. Meta's ad guides ask for the top 14 % and the bottom 35 % to stay free, with 6 % at
+ * each side; these are the only figures a platform publishes itself. TikTok publishes none, and
+ * the third-party ones for TikTok and Shorts (a wider strip at the right for the buttons) are
+ * unconfirmed and contradict each other, so they are not built in.
+ */
+const STORY = { top: 0.14, bottom: 0.35 }
 
 const isStory = (format: Pick<Format, 'width' | 'height'>) => format.width / format.height < 0.6
 

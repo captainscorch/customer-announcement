@@ -2,7 +2,7 @@
 // and a style, plays the live preview, ticks the formats and exports. The
 // downloads land in <out-dir>. Exits with 1 if the page logged an error.
 //
-//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,square,classic]
+//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,portrait,vertical]
 //                                 [--play=8]
 //
 // Check the files with:
@@ -18,9 +18,9 @@ const logo = option('logo', 'Google')
 const style = option('style', 'Sketch')
 // One whole loop by default: most of a loop is the logo standing still.
 const playSeconds = Number(option('play', '8'))
-const formats = option('formats', 'landscape,square,classic').split(',')
+const formats = option('formats', 'landscape,portrait,vertical').split(',')
 // The order of FORMATS in src/lib/types.ts, which is the order of the switches.
-const FORMAT_IDS = ['landscape', 'square', 'classic', 'portrait', 'vertical', 'landscape-hd', 'link']
+const FORMAT_IDS = ['landscape', 'portrait', 'vertical', 'square', 'classic', 'landscape-hd', 'link']
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const exported = () => fs.readdirSync(outDir).filter((f) => f.endsWith('.mp4') || f.endsWith('-poster.png'))
 
@@ -82,7 +82,9 @@ try {
     page.$eval('[data-testid^="format-tab."][data-state="on"]', (el) => el.dataset.testid.replace('format-tab.', '')).catch(() => 'none')
 
   // A format that gets ticked has to become the previewed one, and unticking it falls back.
-  const probe = FORMAT_IDS.find((id) => !formats.includes(id))
+  // The probe is a format that is neither asked for nor ticked already.
+  const ticked = await (await switches()).evaluate((toggles) => toggles.map((el) => el.getAttribute('aria-checked') === 'true'))
+  const probe = FORMAT_IDS.find((id, i) => !formats.includes(id) && !ticked[i])
   await setFormat(probe, true)
   console.log(`ticked ${probe}: preview shows ${await shownFormat()}`)
   await setFormat(probe, false)

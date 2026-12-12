@@ -7,10 +7,10 @@
  */
 import { DEFAULT_THEME, getColorValue } from 'tldraw'
 import * as engine from '../engine'
-import { canExportVideo } from '../lib/export'
+import { canExportVideo, coverNameFor } from '../lib/export'
 import type { PreparedLogo } from '../lib/logo'
 import { SCENE_IDS, type PaletteColor, type SceneId, type Settings } from '../lib/settings'
-import type { Format } from '../lib/types'
+import { COVER_FORMAT, needsCover, type Format } from '../lib/types'
 
 // ── Scenes ──
 
@@ -99,7 +99,10 @@ export type ExportProgress =
   | { formatId: string; status: 'error'; message: string }
 
 export interface ExportOptions {
-  /** Also hand out the first frame of every video, the finished logo, as a PNG. */
+  /**
+   * Also hand out the first frame of every video, the finished logo, as a PNG, and a 3:4 cover
+   * with them if a vertical feed format is among the videos.
+   */
   poster?: boolean
   signal?: AbortSignal
 }
@@ -108,9 +111,15 @@ export function canExport(): boolean {
   return canExportVideo()
 }
 
+/** Whether an export of these formats comes with the 3:4 cover. */
+export function exportsCover(formats: Format[], poster: boolean): boolean {
+  return poster && needsCover(formats.map((format) => format.id))
+}
+
 /**
  * Renders one MP4 per format, one after the other, and reports on each through `onProgress`.
- * A format that fails is reported and skipped; the others still export.
+ * A format that fails is reported and skipped; the others still export. The cover, if there is
+ * one, comes last and reports under the id of `COVER_FORMAT`.
  */
 export async function exportVideos(
   project: ExportProject,
@@ -140,5 +149,19 @@ export async function exportVideos(
     },
     signal,
   )
-  return results.flatMap(filesOf)
+  const files = results.flatMap(filesOf)
+
+  if (exportsCover(formats, poster) && !signal?.aborted) {
+    const formatId = COVER_FORMAT.id
+    onProgress({ formatId, status: 'rendering', fraction: 0 })
+    try {
+      const blob = await engine.renderPoster({ logo: project.logo, settings: project.settings }, COVER_FORMAT)
+      const cover: ExportedFile = { formatId, kind: 'poster', fileName: coverNameFor(project.name, COVER_FORMAT), blob }
+      files.push(cover)
+      onProgress({ formatId, status: 'done', files: [cover] })
+    } catch (e) {
+      onProgress({ formatId, status: 'error', message: (e as Error).message })
+    }
+  }
+  return files
 }

@@ -12,7 +12,7 @@ export type SceneControl = Extract<
  * others have to stay in step with the scenes in `src/engine/scenes/`.
  */
 const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
-  // One pen draws the logo and an eraser clears it. The pen is the viewer's own cursor, which carries no name.
+  // One pen draws the logo and the hand pans on to the next round. Both are the viewer's own cursor, which carries no name.
   sketch: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors'],
   // Three collaborators build the logo: one draws a part, two bring the others. The customer is
   // the one who watches, and stands in tldraw's people menu.
