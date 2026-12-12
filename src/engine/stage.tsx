@@ -113,6 +113,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 
   const editorHost = document.createElement('div')
   editorHost.className = 'engine-editor'
+  // Read by engine.css, which moves tldraw's UI in from the edges by this much.
+  for (const side of ['top', 'right', 'bottom'] as const) editorHost.style.setProperty(`--engine-inset-${side}`, `${layout.inset[side]}px`)
 
   const cursor = document.createElement('img')
   cursor.className = 'engine-cursor'
@@ -179,8 +181,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   setTool(editor, 'draw')
   await nextFrame()
   await nextFrame()
-  setFrame(editor, measureFrame(editor, layout.scale, layout.covered))
-  const hasMark = await placeMark(editor, mark, canvas.width / layout.width)
+  setFrame(editor, measureFrame(editor, layout.scale, layout.inset))
+  const hasMark = await placeMark(editor, mark, canvas.width / layout.width, layout.safe)
 
   const parts: StageParts = { editor, canvas, stage, cursor, mark, layout, background }
   const painter: Painter = hybrid ? hybrid.createHybridPainter(parts) : createElementPainter(parts, source!)

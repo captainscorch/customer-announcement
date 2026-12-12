@@ -24,6 +24,23 @@
   inset: 0;
 }
 
+/*
+ * tldraw keeps its toolbar clear of a phone's home indicator through a safe
+ * area variable of its own (`--tl-sab`). The stage sets it to what a story or
+ * reel covers at the bottom of a 9:16 picture, so the toolbar sits at the
+ * bottom of the safe zone by tldraw's own rule; the people menu comes in from
+ * the top and the side by the same amount. In every other format the insets
+ * are zero and the UI sits where it sits in the app.
+ */
+.engine-editor .tlui-layout {
+  --tl-sab: var(--engine-inset-bottom, 0px);
+}
+
+.engine-editor .tlui-layout__top {
+  padding-top: var(--engine-inset-top, 0px);
+  padding-right: var(--engine-inset-right, 0px);
+}
+
 .engine-mark {
   position: absolute;
   left: 0;

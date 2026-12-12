@@ -465,7 +465,13 @@ function LogoSection({
               <TldrawUiButtonIcon icon="chevron-down" small />
             </TldrawUiButton>
           </TldrawUiDropdownMenuTrigger>
-          <TldrawUiDropdownMenuContent className="ca-menu ca-menu--scroll" side="bottom" align="start" alignOffset={4} sideOffset={0}>
+          <TldrawUiDropdownMenuContent
+            className="ca-menu ca-menu--scroll ca-menu--fill"
+            side="bottom"
+            align="start"
+            alignOffset={4}
+            sideOffset={0}
+          >
             <TldrawUiDropdownMenuGroup>
               {SAMPLE_LOGOS.map((sample) => (
                 <TldrawUiDropdownMenuItem key={sample.fileName}>

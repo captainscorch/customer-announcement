@@ -99,6 +99,14 @@ body {
   max-height: min(372px, var(--radix-dropdown-menu-content-available-height));
 }
 
+/*
+ * A menu under a trigger that spans its column is as wide as the trigger looks: the button's
+ * hover shape, which tldraw insets by 4px on each side.
+ */
+.ca-menu--fill {
+  width: calc(var(--radix-dropdown-menu-trigger-width) - 8px);
+}
+
 /* ── Fields ── */
 
 /* An input on tldraw's muted surface, inset like a button's hover wash. */
@@ -772,6 +780,7 @@ body {
 .ca-stage__bottom {
   display: flex;
   justify-content: center;
+  gap: var(--tl-space-3);
   flex-shrink: 0;
   padding: var(--tl-space-3);
 }
@@ -817,8 +826,24 @@ body {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+/* The frames, centred. At a fixed zoom a frame can be larger than the viewport; then it scrolls. */
+.ca-stage__scroll {
+  position: absolute;
+  inset: 0;
   display: grid;
-  place-items: center;
+  place-items: safe center;
+  overflow: hidden;
+}
+
+/* Ends above the caption, which a frame that fills the viewport would run under. */
+.ca-stage__scroll--zoomed {
+  bottom: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tl-color-muted-1) transparent;
 }
 
 .ca-stage__viewport--drop::after {
@@ -837,6 +862,11 @@ body {
   align-items: flex-start;
   justify-content: center;
   max-width: 100%;
+}
+
+.ca-frames--zoomed {
+  flex-wrap: nowrap;
+  max-width: none;
 }
 
 .ca-frame {
@@ -919,16 +949,16 @@ body {
 }
 
 .ca-transport {
-  width: min(560px, 100%);
+  flex: 0 1 560px;
+  min-width: 0;
 }
 
 .ca-transport__play.tlui-button {
-  width: 64px;
   flex-shrink: 0;
 }
 
-.ca-transport__play .tlui-button__label {
-  flex-grow: 0;
+.ca-zoom {
+  flex-shrink: 0;
 }
 
 .ca-transport .tlui-slider__container {

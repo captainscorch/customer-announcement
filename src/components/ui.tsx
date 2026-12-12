@@ -116,6 +116,7 @@ export function TextPicker<T extends string>({
   items,
   onChange,
   stretch,
+  className,
 }: {
   title: string
   value: T
@@ -123,9 +124,11 @@ export function TextPicker<T extends string>({
   onChange: (value: T) => void
   /** Spread the options over the full width. */
   stretch?: boolean
+  className?: string
 }) {
+  const classes = ['ca-text-picker', stretch && 'ca-text-picker--stretch', className].filter(Boolean).join(' ')
   return (
-    <TldrawUiToolbar label={title} className={stretch ? 'ca-text-picker ca-text-picker--stretch' : 'ca-text-picker'}>
+    <TldrawUiToolbar label={title} className={classes}>
       <TldrawUiToolbarToggleGroup type="single" value={value} asChild>
         <TldrawUiRow>
           {items.map((item) => {

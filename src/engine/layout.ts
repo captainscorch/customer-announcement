@@ -11,32 +11,60 @@ import type { Format } from '../lib/types'
  */
 const SHORT_SIDE = 720
 
+/** Margins as shares of a picture's width and height, or in CSS pixels of its stage. */
+export interface Margins {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+/** What feeds crop or cover at the edges of any post. */
+const EDGE = 0.06
+/** What a story or reel lays over a 9:16 clip: the account bar at the top, caption and buttons at the bottom. */
+const STORY = { top: 0.14, bottom: 0.2 }
+
+const isStory = (format: Pick<Format, 'width' | 'height'>) => format.width / format.height < 0.6
+
+/**
+ * The part of a picture that stays clear of a platform's own interface, as
+ * margins in shares of its width and height. Every format keeps an even edge
+ * for rounded corners and cropped previews; full-screen vertical video also
+ * loses its top and its bottom. The editor draws this as its safe-zone guide,
+ * and the stage composes by it.
+ */
+export function safeZone(format: Pick<Format, 'width' | 'height'>): Margins {
+  return isStory(format) ? { top: STORY.top, right: EDGE, bottom: STORY.bottom, left: EDGE } : { top: EDGE, right: EDGE, bottom: EDGE, left: EDGE }
+}
+
 export interface StageLayout {
   /** Size of the stage in CSS pixels. */
   width: number
   height: number
   /** Export pixels per CSS pixel. */
   scale: number
+  /** The safe zone in CSS pixels. The tldraw badge stays inside it in every format. */
+  safe: Margins
   /**
-   * What a platform covers with its own interface, in CSS pixels from the top
-   * and from the bottom: the account bar and the caption of a story or reel
-   * on a 9:16 clip. Logo, caption and cursors stay between the two. tldraw's
-   * toolbar does not: it sits at the bottom of the picture as it does in the
-   * app, where a stage that ends at the safe zone left it floating at three
-   * quarters of the height.
+   * How far tldraw's own UI moves in from the edges, in CSS pixels. Nothing in
+   * most formats: toolbar and people menu sit where they sit in the app. On a
+   * 9:16 clip a story or reel covers the top and the bottom strip, so there
+   * the UI is laid out inside the safe zone, and logo, caption and cursors
+   * stay between the two strips as well.
    */
-  covered: { top: number; bottom: number }
+  inset: Margins
 }
 
 export function stageLayout(format: Format): StageLayout {
   const scale = Math.min(format.width, format.height) / SHORT_SIDE
   const width = Math.round(format.width / scale)
   const height = Math.round(format.height / scale)
-  const isStory = format.width / format.height < 0.6
-  return {
-    width,
-    height,
-    scale,
-    covered: isStory ? { top: Math.round(height * 0.14), bottom: Math.round(height * 0.2) } : { top: 0, bottom: 0 },
+  const zone = safeZone(format)
+  const safe = {
+    top: Math.round(height * zone.top),
+    right: Math.round(width * zone.right),
+    bottom: Math.round(height * zone.bottom),
+    left: Math.round(width * zone.left),
   }
+  return { width, height, scale, safe, inset: isStory(format) ? safe : { top: 0, right: 0, bottom: 0, left: 0 } }
 }

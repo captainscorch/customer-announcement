@@ -1,8 +1,9 @@
 /**
  * The one place where the app meets the video engine in `src/engine/`.
  *
- * The UI asks four things of it: which scenes exist, how a frame is previewed, how a poster is
- * rendered and how videos are exported. Everything else about the engine stays behind this file.
+ * The UI asks five things of it: which scenes exist, how a frame is previewed, how a poster is
+ * rendered, how videos are exported and where a format's safe zone lies. Everything else about the
+ * engine stays behind this file.
  */
 import { DEFAULT_THEME, getColorValue } from 'tldraw'
 import * as engine from '../engine'
@@ -52,6 +53,14 @@ export function canvasColor(theme: Settings['theme']): string {
 
 /** A live preview of one format, filling the box it is put in. The caller gives that box the format's ratio. */
 export const ScenePreview = engine.ScenePreview
+
+// ── Safe zone ──
+
+/**
+ * The part of a format that stays clear of platform chrome, as margins in shares of its width and
+ * height. The engine composes by it, so the guide the editor draws is the one the video follows.
+ */
+export const safeZone = engine.safeZone
 
 // ── Poster ──
 

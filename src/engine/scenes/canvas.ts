@@ -3,7 +3,7 @@ import { contrastRatio, hexToRgb, luminance, mix, saturation } from '../../lib/c
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { fitLogo } from '../fit'
-import { getFrame, logoSize } from '../frame'
+import { getFrame, isTall, logoSize } from '../frame'
 import { easeInOut, lerpPt, partialLoop, pointOnLoop, span } from '../motion'
 import { cursorReach } from '../nametag'
 import { logoColorKey, strokeColor } from '../palette'
@@ -55,11 +55,17 @@ interface Beats {
   to: number
 }
 
-/** A slower hand takes longer; the rest never drops below 60 % of the loop. */
+/**
+ * At normal speed the move takes half of the loop and the flat rest the other
+ * half. The move is this scene's content: the tilt, the way to the next tile
+ * and a logo drawn on the way need the time, and the finished logo on the
+ * tile behind is in the picture for most of it. A slower hand takes longer, a
+ * lively one leaves more of the loop to the rest.
+ */
 const BEATS: Record<Settings['speed'], Beats> = {
-  calm: { from: 0.015, to: 0.405 },
-  normal: { from: 0.015, to: 0.365 },
-  lively: { from: 0.015, to: 0.315 },
+  calm: { from: 0.015, to: 0.585 },
+  normal: { from: 0.015, to: 0.515 },
+  lively: { from: 0.015, to: 0.435 },
 }
 
 /** Beats inside the move, as a share of it. */
@@ -250,12 +256,14 @@ interface Layout {
 function composition(editor: Editor, logo: PreparedLogo, settings: Settings): Layout {
   const frame = getFrame(editor)
   const stage = stageRect(editor)
-  const anchor = { x: Math.round(frame.width / 2), y: Math.round(frame.height / 2) }
+  // The middle of what a platform leaves free: of the picture, or of a 9:16 clip's safe zone.
+  const anchor = { x: Math.round(frame.width / 2), y: Math.round((frame.inset.top + frame.height - frame.inset.bottom) / 2) }
 
-  // Around the tile: a gap, then a strip of each neighbour.
+  // Around the tile: a gap, then a strip of each neighbour. A 9:16 picture is
+  // narrow for a tile with a logo on it, so there the strips are half as wide.
   const unit = Math.min(stage.w, stage.h)
   const gap = Math.round(unit * 0.055)
-  const band = gap + unit * 0.06
+  const band = gap + unit * (isTall(frame) ? 0.03 : 0.06)
   const roomX = Math.min(anchor.x - stage.x, stage.x + stage.w - anchor.x)
   const roomY = Math.min(anchor.y - stage.y, stage.y + stage.h - anchor.y)
   const maxH = 2 * (roomY - band)

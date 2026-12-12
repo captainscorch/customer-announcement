@@ -2,7 +2,7 @@
 // and a style, plays the live preview, ticks the formats and exports. The
 // downloads land in <out-dir>. Exits with 1 if the page logged an error.
 //
-//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=square,vertical,landscape]
+//   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,square,classic]
 //                                 [--play=8]
 //
 // Check the files with:
@@ -18,9 +18,9 @@ const logo = option('logo', 'Google')
 const style = option('style', 'Sketch')
 // One whole loop by default: most of a loop is the logo standing still.
 const playSeconds = Number(option('play', '8'))
-const formats = option('formats', 'square,vertical,landscape').split(',')
+const formats = option('formats', 'landscape,square,classic').split(',')
 // The order of FORMATS in src/lib/types.ts, which is the order of the switches.
-const FORMAT_IDS = ['square', 'portrait', 'vertical', 'landscape', 'landscape-hd', 'link', 'classic']
+const FORMAT_IDS = ['landscape', 'square', 'classic', 'portrait', 'vertical', 'landscape-hd', 'link']
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const exported = () => fs.readdirSync(outDir).filter((f) => f.endsWith('.mp4') || f.endsWith('-poster.png'))
 
@@ -108,7 +108,7 @@ try {
         return { hash: hash >>> 0, time: document.querySelector('.ca-transport__time')?.textContent.trim() }
       })
     // A video opens playing; start it if this one is paused.
-    if ((await page.$eval('.ca-transport__play', (el) => el.textContent.trim())) === 'Play') await clickText('.ca-transport__play', 'Play')
+    if ((await page.$eval('.ca-transport__play', (el) => el.getAttribute('aria-label'))) === 'Play') await page.click('.ca-transport__play')
     const seen = new Set()
     const times = []
     const steps = Math.max(2, Math.round(playSeconds * 4))
@@ -120,7 +120,8 @@ try {
     }
     await page.screenshot({ path: path.join(outDir, 'editor-playing.png') })
     console.log(`preview: ${times[0]} → ${times[times.length - 1]}, ${seen.size} different pictures in ${steps} samples`)
-    if (seen.size < 3 || times[0] === times[times.length - 1]) throw new Error('The live preview does not advance.')
+    // Not first against last: sampling one whole loop ends on the time it began with.
+    if (seen.size < 3 || new Set(times).size < 3) throw new Error('The live preview does not advance.')
   }
 
   const started = Date.now()

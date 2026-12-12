@@ -6,10 +6,12 @@
  * - `exportVideos`: MP4 and PNG poster per format
  * - `renderPoster`: the poster frame alone, for thumbnails
  * - `legibleTheme`: the theme a logo is rendered in, which is not the chosen one if the logo would vanish on it
+ * - `safeZone`: the part of a format that platforms leave clear, which the stage composes by
  *
  * To add a style, write a `Scene` (see `scenes/sketch.ts`) and register it in `scenes/index.ts`.
  */
 export { exportVideos, renderPoster, type ExportedVideo, type ExportProgress, type PosterOptions, type RenderProject } from './export'
+export { safeZone, type Margins } from './layout'
 export { legibleTheme } from './palette'
 export { ScenePreview, type ScenePreviewProps } from './ScenePreview'
 export { getScene, scenes } from './scenes'

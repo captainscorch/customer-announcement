@@ -21,6 +21,11 @@ export interface ScenePreviewProps {
   playing?: boolean
   /** Called on every frame while playing, with the loop position. */
   onTime?: (t: number) => void
+  /**
+   * Whenever this value changes, the loop starts over at the poster frame. The
+   * app passes what the viewer just switched: the style and the format.
+   */
+  restart?: unknown
   /** Force a capture path, for testing the fallback. */
   capture?: CaptureMode
 }
@@ -30,7 +35,7 @@ export interface ScenePreviewProps {
  * output canvas, the same pixels an export encodes; it fills its parent, which
  * should have the format's aspect ratio.
  */
-export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, capture }: ScenePreviewProps) {
+export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, capture }: ScenePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Stage | null>(null)
   const scene = getScene(sceneId)
@@ -69,6 +74,15 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, settings])
 
+  const restarted = useRef(restart)
+  useEffect(() => {
+    if (restarted.current === restart) return
+    restarted.current = restart
+    live.current.t = 0
+    show()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restart])
+
   useEffect(() => {
     if (playing || t === undefined) return
     live.current.t = ((t % 1) + 1) % 1
@@ -81,10 +95,13 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     let raf = 0
     let last = performance.now()
     const tick = (now: number) => {
-      live.current.t = (live.current.t + (now - last) / 1000 / LOOP_SECONDS) % 1
+      // The clock waits for its stage: a format that is still mounting starts at its first frame, not a second in.
+      if (stageRef.current) {
+        live.current.t = (live.current.t + (now - last) / 1000 / LOOP_SECONDS) % 1
+        show()
+        live.current.onTime?.(live.current.t)
+      }
       last = now
-      show()
-      live.current.onTime?.(live.current.t)
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)

@@ -10,18 +10,26 @@ import {
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
-import { renderPoster, ScenePreview } from '../app/engineAdapter'
-import { safeZone } from '../app/safeZones'
+import { renderPoster, safeZone, ScenePreview } from '../app/engineAdapter'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
-import { FormatIcon } from './ui'
+import { FormatIcon, TextPicker, type PickerItem } from './ui'
 
 /** Room around the frames, in CSS pixels. */
 const PADDING = 32
 const GAP = 24
 /** Height of the caption under each frame in the overview. */
 const LABEL = 28
+
+/** How large the preview is shown: as large as fits, or at a share of the video's pixels. */
+type Zoom = 'fit' | '50' | '100'
+
+const ZOOM_ITEMS: PickerItem<Zoom>[] = [
+  { value: 'fit', label: 'Fit' },
+  { value: '50', label: '50%' },
+  { value: '100', label: '100%' },
+]
 
 /**
  * The main area: the video at the chosen format with the transport below, or stills of all chosen
@@ -48,10 +56,14 @@ export function Stage({
   onDropFile: (file: File) => void
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [overview, setOverview] = useState(false)
+  const [zoom, setZoom] = useState<Zoom>('fit')
   const [dragOver, setDragOver] = useState(false)
-  const { t, playing, setPlaying, seek, onTime } = usePlayback()
+  // A new style or a new format starts at its poster frame and plays from there.
+  const restart = `${settings.sceneId}|${activeFormat.id}`
+  const { t, playing, setPlaying, seek, onTime } = usePlayback(restart)
 
   useLayoutEffect(() => {
     const el = viewportRef.current!
@@ -62,12 +74,16 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  // Scroll or pinch over the viewport to resize the logo.
+  // Scroll or pinch over the viewport to resize the logo. A preview that is larger than the
+  // viewport scrolls instead, and only a pinch resizes.
   const hasLogo = !!logo
   useEffect(() => {
     const el = viewportRef.current
     if (!el || !hasLogo) return
     const onWheel = (e: WheelEvent) => {
+      const scroller = scrollRef.current
+      const scrolls = !!scroller && (scroller.scrollWidth > scroller.clientWidth || scroller.scrollHeight > scroller.clientHeight)
+      if (scrolls && !e.ctrlKey) return
       e.preventDefault()
       onScaleLogo(-e.deltaY * (e.ctrlKey ? 0.02 : 0.004))
     }
@@ -77,10 +93,12 @@ export function Stage({
 
   const showOverview = overview && formats.length > 1
   const shown = showOverview ? formats : [activeFormat]
-  const scale = useMemo(
-    () => fitScale(shown, box.w - PADDING * 2, box.h - PADDING * 2, showOverview ? LABEL : 0),
-    [shown, box, showOverview],
-  )
+  const room = { w: box.w - PADDING * 2, h: box.h - PADDING * 2 }
+  const fit = useMemo(() => fitScale(shown, room.w, room.h, showOverview ? LABEL : 0), [shown, room.w, room.h, showOverview])
+  // The overview always fits. One format is shown as large as fits, or at a share of its pixels.
+  const zoomed = !showOverview && zoom !== 'fit'
+  const scale = zoomed && fit > 0 ? Number(zoom) / 100 : fit
+  const scrolls = zoomed && (activeFormat.width * scale > room.w || activeFormat.height * scale > room.h)
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -151,59 +169,66 @@ export function Stage({
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
       >
-        {scale > 0 && (
-          <div className="ca-frames" style={{ gap: GAP }}>
-            {shown.map((format) => {
-              const width = Math.floor(format.width * scale)
-              const height = Math.floor(format.height * scale)
-              const frame = (
-                <div className="ca-frame" style={{ width, height }}>
-                  {showOverview ? (
-                    <Poster logo={logo} settings={settings} format={format} width={width} />
-                  ) : (
-                    <ScenePreview
-                      sceneId={settings.sceneId}
-                      logo={logo}
-                      settings={settings}
-                      format={format}
-                      t={t}
-                      playing={playing}
-                      onTime={onTime}
-                    />
-                  )}
-                  {showSafeZone && <SafeZone format={format} />}
-                  {!logo && !showOverview && (
-                    <div className="ca-frame__empty">
-                      <strong>Drop a logo here</strong>
-                      <span>SVG or PNG, best with a transparent background</span>
-                    </div>
-                  )}
-                </div>
-              )
-              if (!showOverview) return <div key={format.id}>{frame}</div>
-              return (
-                <button
-                  key={format.id}
-                  className="ca-frames__item"
-                  title={`Preview ${format.label}`}
-                  onClick={() => {
-                    setOverview(false)
-                    onSelectFormat(format.id)
-                  }}
-                >
-                  {frame}
-                  <span className="ca-frames__label" style={{ height: LABEL }}>
-                    {format.label} <span className="ca-muted">{format.ratio}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
+        <div
+          ref={scrollRef}
+          className={zoomed ? 'ca-stage__scroll ca-stage__scroll--zoomed' : 'ca-stage__scroll'}
+          style={{ padding: PADDING }}
+        >
+          {scale > 0 && (
+            <div className={zoomed ? 'ca-frames ca-frames--zoomed' : 'ca-frames'} style={{ gap: GAP }}>
+              {shown.map((format) => {
+                const width = Math.floor(format.width * scale)
+                const height = Math.floor(format.height * scale)
+                const frame = (
+                  <div className="ca-frame" style={{ width, height }}>
+                    {showOverview ? (
+                      <Poster logo={logo} settings={settings} format={format} width={width} />
+                    ) : (
+                      <ScenePreview
+                        sceneId={settings.sceneId}
+                        logo={logo}
+                        settings={settings}
+                        format={format}
+                        t={t}
+                        playing={playing}
+                        onTime={onTime}
+                        restart={restart}
+                      />
+                    )}
+                    {showSafeZone && <SafeZone format={format} />}
+                    {!logo && !showOverview && (
+                      <div className="ca-frame__empty">
+                        <strong>Drop a logo here</strong>
+                        <span>SVG or PNG, best with a transparent background</span>
+                      </div>
+                    )}
+                  </div>
+                )
+                if (!showOverview) return <div key={format.id}>{frame}</div>
+                return (
+                  <button
+                    key={format.id}
+                    className="ca-frames__item"
+                    title={`Preview ${format.label}`}
+                    onClick={() => {
+                      setOverview(false)
+                      onSelectFormat(format.id)
+                    }}
+                  >
+                    {frame}
+                    <span className="ca-frames__label" style={{ height: LABEL }}>
+                      {format.label} <span className="ca-muted">{format.ratio}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {logo && ' · Scroll over the preview to resize the logo'}
+            {logo && (scrolls ? ' · Pinch over the preview to resize the logo' : ' · Scroll over the preview to resize the logo')}
           </div>
         )}
       </div>
@@ -212,26 +237,30 @@ export function Stage({
         {showOverview ? (
           <div className="ca-panel ca-panel--note">Stills of the finished logo. Pick a format to play it.</div>
         ) : (
-          <div className="ca-panel ca-transport">
-            <TldrawUiButton
-              type="normal"
-              className="ca-transport__play"
-              title={playing ? 'Pause (Space)' : 'Play (Space)'}
-              onClick={() => setPlaying(!playing)}
-            >
-              <TldrawUiButtonLabel>{playing ? 'Pause' : 'Play'}</TldrawUiButtonLabel>
-            </TldrawUiButton>
-            <TldrawUiSlider
-              title="Timeline"
-              label={`${seconds.toFixed(1)} s`}
-              steps={FRAME_COUNT}
-              value={Math.round(t * FRAME_COUNT)}
-              onValueChange={(frame) => seek(frame / FRAME_COUNT)}
-            />
-            <span className="ca-transport__time">
-              {seconds.toFixed(1)} / {LOOP_SECONDS.toFixed(1)} s
-            </span>
-          </div>
+          <>
+            <div className="ca-panel ca-transport">
+              <TldrawUiButton
+                type="icon"
+                className="ca-transport__play"
+                title={playing ? 'Pause (Space)' : 'Play (Space)'}
+                aria-label={playing ? 'Pause' : 'Play'}
+                onClick={() => setPlaying(!playing)}
+              >
+                <TldrawUiButtonIcon icon={playing ? 'pause' : 'play'} />
+              </TldrawUiButton>
+              <TldrawUiSlider
+                title="Timeline"
+                label={`${seconds.toFixed(1)} s`}
+                steps={FRAME_COUNT}
+                value={Math.round(t * FRAME_COUNT)}
+                onValueChange={(frame) => seek(frame / FRAME_COUNT)}
+              />
+              <span className="ca-transport__time">
+                {seconds.toFixed(1)} / {LOOP_SECONDS.toFixed(1)} s
+              </span>
+            </div>
+            <TextPicker title="Preview size" className="ca-panel ca-zoom" value={zoom} items={ZOOM_ITEMS} onChange={setZoom} />
+          </>
         )}
       </div>
     </main>
@@ -339,11 +368,20 @@ function fitScale(formats: Format[], width: number, height: number, label: numbe
 
 /**
  * The transport's state. While the loop plays, the preview owns the clock and reports it here;
- * while it is paused, the slider sets the position. Space toggles between the two.
+ * while it is paused, the slider sets the position. Space toggles between the two. When `restart`
+ * changes, the loop is back at its first frame, the scene's poster, and playing.
  */
-function usePlayback() {
+function usePlayback(restart: string) {
   const [t, setT] = useState(0)
   const [playing, setPlaying] = useState(true)
+
+  // Reset while rendering, not in an effect: a format's preview mounts anew and reads `t` as it mounts.
+  const [started, setStarted] = useState(restart)
+  if (started !== restart) {
+    setStarted(restart)
+    setT(0)
+    setPlaying(true)
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

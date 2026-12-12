@@ -1,33 +1,17 @@
-import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
+import { BufferTarget, canEncodeVideo, Mp4OutputFormat, Output, Quality, VideoSample, VideoSampleSource } from 'mediabunny'
 import { FPS, FRAME_COUNT, type Format } from './types'
 
 export function canExportVideo(): boolean {
   return typeof window !== 'undefined' && 'VideoEncoder' in window && 'VideoFrame' in window
 }
 
-/** H.264 profiles to try, best first. Level 5.1 comfortably covers 1080×1920. */
-const CODECS = ['avc1.640033', 'avc1.64002a', 'avc1.4d0033', 'avc1.42e033']
-
-async function pickConfig(width: number, height: number): Promise<VideoEncoderConfig> {
-  // ~0.15 bits per pixel per frame: crisp for flat logo artwork without bloated files.
-  const bitrate = Math.round(width * height * FPS * 0.15)
-  for (const codec of CODECS) {
-    const config: VideoEncoderConfig = { codec, width, height, bitrate, framerate: FPS }
-    try {
-      const { supported } = await VideoEncoder.isConfigSupported(config)
-      if (supported) return config
-    } catch {
-      // try the next one
-    }
-  }
-  throw new Error('This browser cannot encode H.264 video. Try the latest Chrome or Edge.')
-}
-
-const nextTick = () => new Promise((r) => setTimeout(r, 0))
-
 /**
  * Encode one loop as H.264 MP4. `frameAt` puts frame `index` on a canvas and
  * returns it; where the pixels come from is up to the caller.
+ *
+ * Mediabunny drives the browser's WebCodecs encoder and writes the file. It
+ * picks the H.264 profile and level that fit the size, and `add` resolves only
+ * when encoder and writer are ready for the next frame.
  */
 export async function encodeVideo(
   width: number,
@@ -36,47 +20,42 @@ export async function encodeVideo(
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  const config = await pickConfig(width, height)
-  const muxer = new Muxer({
-    target: new ArrayBufferTarget(),
-    video: { codec: 'avc', width, height, frameRate: FPS },
-    fastStart: 'in-memory',
-  })
+  // ~0.15 bits per pixel per frame: crisp for flat logo artwork without bloated files.
+  const quality = new Quality({ bitrate: Math.round(width * height * FPS * 0.15) })
+  if (!(await canEncodeVideo('avc', { width, height, quality, frameRate: FPS }))) {
+    throw new Error('This browser cannot encode H.264 video. Try the latest Chrome or Edge.')
+  }
 
-  let encodeError: unknown = null
-  const encoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (e) => {
-      encodeError = e
-    },
-  })
-  encoder.configure(config)
+  const target = new BufferTarget()
+  // The index sits at the start of the file, so a feed can play it while it loads.
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target })
+  const source = new VideoSampleSource({ codec: 'avc', quality, keyFrameInterval: 1 })
+  // Every timestamp is snapped to the frame rate: 240 frames are 8.000 s.
+  output.addVideoTrack(source, { frameRate: FPS })
+  await output.start()
 
-  const frameDuration = 1_000_000 / FPS
   try {
     for (let i = 0; i < FRAME_COUNT; i++) {
       if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError')
-      if (encodeError) throw encodeError
-
       const canvas = await frameAt(i)
       if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError')
-      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * frameDuration), duration: Math.round(frameDuration) })
-      encoder.encode(frame, { keyFrame: i % FPS === 0 })
-      frame.close()
 
-      // Apply back-pressure and keep the UI responsive.
-      while (encoder.encodeQueueSize > 6) await nextTick()
+      const sample = new VideoSample(canvas, { timestamp: i / FPS, duration: 1 / FPS })
+      try {
+        await source.add(sample)
+      } finally {
+        sample.close()
+      }
       if (i % 4 === 0) onProgress(i / FRAME_COUNT)
     }
-    await encoder.flush()
-    if (encodeError) throw encodeError
-  } finally {
-    if (encoder.state !== 'closed') encoder.close()
+    await output.finalize()
+  } catch (e) {
+    if (output.state === 'started') await output.cancel().catch(() => {})
+    throw e
   }
 
-  muxer.finalize()
   onProgress(1)
-  return new Blob([muxer.target.buffer], { type: 'video/mp4' })
+  return new Blob([target.buffer!], { type: 'video/mp4' })
 }
 
 export function fileNameFor(projectName: string, format: Format): string {

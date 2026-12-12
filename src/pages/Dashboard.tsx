@@ -4,7 +4,6 @@ import {
   TldrawUiButton,
   TldrawUiButtonIcon,
   TldrawUiButtonLabel,
-  TldrawUiDropdownMenuCheckboxItem,
   TldrawUiDropdownMenuContent,
   TldrawUiDropdownMenuGroup,
   TldrawUiDropdownMenuItem,
@@ -12,9 +11,9 @@ import {
   TldrawUiDropdownMenuTrigger,
   TldrawUiIcon,
 } from 'tldraw'
-import { useAppTheme } from '../app/AppShell'
 import { getScene } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
+import { PreferencesItems } from '../components/menus'
 import { TextField } from '../components/Sidebar'
 import { SolidButton } from '../components/ui'
 import { listProjects } from '../lib/db'
@@ -24,7 +23,6 @@ export function Dashboard() {
   const [projects, setProjects] = useState<ProjectRecord[] | null>(null)
   const [query, setQuery] = useState('')
   const actions = useProjectActions()
-  const { theme, setTheme } = useAppTheme()
 
   const refresh = useCallback(() => {
     listProjects().then(setProjects)
@@ -60,15 +58,7 @@ export function Dashboard() {
               </TldrawUiButton>
             </TldrawUiDropdownMenuTrigger>
             <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
-              <TldrawUiDropdownMenuGroup>
-                <TldrawUiDropdownMenuCheckboxItem
-                  title="Dark mode"
-                  checked={theme === 'dark'}
-                  onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                >
-                  <TldrawUiButtonLabel>Dark mode</TldrawUiButtonLabel>
-                </TldrawUiDropdownMenuCheckboxItem>
-              </TldrawUiDropdownMenuGroup>
+              <PreferencesItems />
             </TldrawUiDropdownMenuContent>
           </TldrawUiDropdownMenuRoot>
           <SolidButton onClick={actions.create}>

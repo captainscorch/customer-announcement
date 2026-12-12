@@ -1,4 +1,5 @@
 import type { Editor } from 'tldraw'
+import type { Margins } from './layout'
 
 /** What a scene needs to know about the picture it composes into, in CSS pixels. */
 export interface Frame {
@@ -12,7 +13,14 @@ export interface Frame {
    * a story or reel leave free.
    */
   safe: { x: number; y: number; w: number; h: number }
+  /**
+   * What a platform lays its own interface over, from each edge: the strips
+   * of a story or reel on a 9:16 clip, nothing in every other format.
+   */
+  inset: Margins
 }
+
+const NO_INSET: Margins = { top: 0, right: 0, bottom: 0, left: 0 }
 
 const frames = new WeakMap<Editor, Frame>()
 
@@ -25,7 +33,7 @@ export function getFrame(editor: Editor): Frame {
   const known = frames.get(editor)
   if (known) return known
   const { w, h } = editor.getViewportScreenBounds()
-  return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h } }
+  return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h }, inset: NO_INSET }
 }
 
 /**
@@ -33,9 +41,9 @@ export function getFrame(editor: Editor): Frame {
  * style panel is on screen if this layout has one.
  *
  * @param pixelRatio Export pixels per CSS pixel of the stage.
- * @param covered What a platform's interface covers at the top and at the bottom, in CSS pixels.
+ * @param inset What a platform's interface covers from each edge, in CSS pixels.
  */
-export function measureFrame(editor: Editor, pixelRatio: number, covered = { top: 0, bottom: 0 }): Frame {
+export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins = NO_INSET): Frame {
   const container = editor.getContainer()
   const box = container.getBoundingClientRect()
   const width = container.offsetWidth
@@ -51,9 +59,9 @@ export function measureFrame(editor: Editor, pixelRatio: number, covered = { top
   }
 
   const margin = 16
-  let top = Math.max(margin, covered.top)
-  let bottom = Math.min(height - margin, height - covered.bottom)
-  let right = width - margin
+  let top = Math.max(margin, inset.top)
+  let bottom = Math.min(height - margin, height - inset.bottom)
+  let right = width - Math.max(margin, inset.left, inset.right)
 
   const menu = rectOf('.tlui-menu-zone')
   if (menu) top = Math.max(top, menu.bottom + margin)
@@ -65,11 +73,14 @@ export function measureFrame(editor: Editor, pixelRatio: number, covered = { top
 
   // Keep the logo centred in the picture: what the panel takes on the right is left free on the left too.
   const side = width - right
-  return { width, height, pixelRatio, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
+  return { width, height, pixelRatio, inset, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
 }
 
 /** At scale 1 the logo covers the area of a square with this share of the frame's short side. */
 const LOGO_SIDE = 0.45
+
+/** A full-screen vertical picture: 9:16. */
+export const isTall = (frame: Pick<Frame, 'width' | 'height'>) => frame.height / frame.width > 1.6
 /** The most of the free width and height a logo takes, however far it is scaled up. */
 const LOGO_MAX = { w: 0.9, h: 0.7 }
 
@@ -80,14 +91,22 @@ const LOGO_MAX = { w: 0.9, h: 0.7 }
  * what tldraw's UI leaves free, so it is never cropped and stays inside the
  * safe zone of a 9:16 clip.
  *
+ * A 9:16 frame has 1.78 times the area its short side stands for, and a logo
+ * sized by the short side alone leaves it empty. There the logo takes its
+ * share of the whole picture: a third more per side, as far as the width
+ * allows. The free width is the safe zone there, which keeps its own margin
+ * to the edge, so a wordmark may span all of it; a square mark comes to 60 %
+ * of the frame's width.
+ *
  * @param scale The user's size setting, 0.6 to 1.4.
  * @param reserve Height kept free under the logo, for a caption.
  */
 export function logoSize(frame: Frame, logo: { width: number; height: number }, scale: number, reserve = 0): { w: number; h: number } {
   const aspect = logo.width / logo.height
-  const side = LOGO_SIDE * Math.min(frame.width, frame.height) * scale
+  const tall = isTall(frame)
+  const side = LOGO_SIDE * Math.min(frame.width, frame.height) * (tall ? Math.sqrt(frame.height / frame.width) : 1) * scale
   const h = side / Math.sqrt(aspect)
   const w = h * aspect
-  const fit = Math.min(1, (frame.safe.w * LOGO_MAX.w) / w, (frame.safe.h * LOGO_MAX.h - reserve) / h)
+  const fit = Math.min(1, (frame.safe.w * (tall ? 1 : LOGO_MAX.w)) / w, (frame.safe.h * LOGO_MAX.h - reserve) / h)
   return { w: w * fit, h: h * fit }
 }

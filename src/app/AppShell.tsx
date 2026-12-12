@@ -1,13 +1,25 @@
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ContainerProvider, DefaultDialogs, TldrawUiContextProvider } from 'tldraw'
+import { ContainerProvider, DefaultDialogs, TldrawUiContextProvider, type TLUiAssetUrlOverrides } from 'tldraw'
+import pauseIcon from '../assets/icons/pause.svg?no-inline'
+import playIcon from '../assets/icons/play.svg?no-inline'
 
 export type AppTheme = 'light' | 'dark'
 
 const THEME_KEY = 'customer-announcement-app-theme-v1'
 
-/** tldraw's icons, fonts and translations served by this app instead of tldraw's CDN. */
-const assetUrls = getAssetUrlsByImport()
+const tldrawAssetUrls = getAssetUrlsByImport()
+
+/**
+ * tldraw's icons, fonts and translations, served by this app instead of tldraw's CDN, plus the
+ * app's own icons. There are two, `play` and `pause`, because tldraw's set has neither. They are
+ * drawn the way tldraw's are (30 px grid, 2 px stroke, round ends) and registered beside them, so
+ * every tldraw component shows them like any other icon.
+ */
+const assetUrls: TLUiAssetUrlOverrides = {
+  ...tldrawAssetUrls,
+  icons: { ...tldrawAssetUrls.icons, play: playIcon, pause: pauseIcon },
+}
 
 const AppThemeContext = createContext<{ theme: AppTheme; setTheme: (theme: AppTheme) => void } | null>(null)
 

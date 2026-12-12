@@ -4,7 +4,6 @@ import {
   TldrawUiButton,
   TldrawUiButtonIcon,
   TldrawUiButtonLabel,
-  TldrawUiDropdownMenuCheckboxItem,
   TldrawUiDropdownMenuContent,
   TldrawUiDropdownMenuGroup,
   TldrawUiDropdownMenuItem,
@@ -12,10 +11,10 @@ import {
   TldrawUiDropdownMenuTrigger,
   useDialogs,
 } from 'tldraw'
-import { useAppTheme } from '../app/AppShell'
 import { renderPoster, renderedTheme, scenes } from '../app/engineAdapter'
 import { useProjectActions } from '../app/useProjectActions'
 import { ExportDialog } from '../components/ExportDialog'
+import { PreferencesSubmenu } from '../components/menus'
 import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
@@ -36,7 +35,6 @@ export function Editor() {
   const navigate = useNavigate()
   const actions = useProjectActions()
   const { addDialog } = useDialogs()
-  const { theme: appTheme, setTheme: setAppTheme } = useAppTheme()
 
   const [project, setProject] = useState<ProjectRecord | null>(null)
   const [notFound, setNotFound] = useState(false)
@@ -76,7 +74,8 @@ export function Editor() {
       setSettings(p.settings)
       setName(p.name)
       setLogoName(p.logoName)
-      setActiveFormatId(p.settings.formats[0] ?? null)
+      // The first ticked format in the order of the format table: 16:9 for a new video.
+      setActiveFormatId(FORMATS.find((f) => p.settings.formats.includes(f.id))?.id ?? null)
     })()
     return () => {
       cancelled = true
@@ -287,15 +286,7 @@ export function Editor() {
               </TldrawUiButton>
             </TldrawUiDropdownMenuItem>
           </TldrawUiDropdownMenuGroup>
-          <TldrawUiDropdownMenuGroup>
-            <TldrawUiDropdownMenuCheckboxItem
-              title="Dark mode"
-              checked={appTheme === 'dark'}
-              onSelect={() => setAppTheme(appTheme === 'dark' ? 'light' : 'dark')}
-            >
-              <TldrawUiButtonLabel>Dark mode</TldrawUiButtonLabel>
-            </TldrawUiDropdownMenuCheckboxItem>
-          </TldrawUiDropdownMenuGroup>
+          <PreferencesSubmenu />
           <TldrawUiDropdownMenuGroup>
             <TldrawUiDropdownMenuItem>
               <TldrawUiButton type="menu" onClick={() => actions.remove(current, () => navigate('/'))}>
