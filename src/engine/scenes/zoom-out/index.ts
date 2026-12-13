@@ -4,12 +4,11 @@ import type { Settings } from '../../../lib/settings'
 import { LOOP_SECONDS } from '../../../lib/types'
 import { captionShapes } from '../../caption'
 import { getFrame, type Frame } from '../../frame'
-import { along, clearSpace, hand, lerpPt, moveTime, PEAK, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
-import { cursorReach } from '../../nametag'
+import { along, hand, lerpPt, moveTime, PEAK, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
 import { logoImageShape, orderKey, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../../store'
 import type { Pt } from '../../trace'
 import type { Scene } from '../../types'
-import { centred, customerColor, logoAir, restingPlace, TEAM_COLORS, type Box, type Centred } from '../placing'
+import { centred, TEAM_COLORS, type Box } from '../placing'
 import { arrowProps, buildWorld, NOTE, noteProps, ring, strokeProps, tick, type World } from './world'
 
 /**
@@ -23,8 +22,7 @@ import { arrowProps, buildWorld, NOTE, noteProps, ring, strokeProps, tick, type 
  * goes to 25 %, one of tldraw's zoom steps, about the middle of the logo.
  * So the logo never moves; the canvas around it grows. Cursors and name tags
  * keep their size on the screen at every zoom, as they do in tldraw, and that
- * is what makes the wide view read as people: the customer's name stands
- * beside a logo that is a quarter of its size.
+ * is what makes the wide view read as people at work around the logo.
  *
  * The loop is the zoom: out and in by the same curve. Nothing is taken away
  * and nothing is built, so the logo is on screen for all eight seconds, at
@@ -96,7 +94,7 @@ export const zoomOut: Scene = {
     shapes.push(logoImageShape(editor, logo, layout.logo, 1, orderKey(world.layers + 20)))
     if (layout.caption) shapes.push(...captionShapes(CAPTION_ID, settings.caption.trim(), layout.caption, 'black', null, s, orderKey(world.layers + 21)))
 
-    // ── People: the three at their work, the customer beside the logo ──
+    // ── People: the three at their work. The logo says whose it is: no cursor carries the customer's name. ──
     const people: Collaborator[] = TEAM.map((id, who) => ({
       id,
       name: settings.collaborators[who]?.trim() || UNNAMED,
@@ -104,8 +102,6 @@ export const zoomOut: Scene = {
       cursor: settings.showCursors ? work.cursor(who, s) : null,
       selectedShapeIds: out ? work.selected(who, s) : [],
     }))
-    const customer = settings.customerName.trim() || UNNAMED
-    people.push({ id: 'customer', name: customer, color: customerColor(logo, settings), cursor: settings.showCursors ? guestPlace(frame, layout, customer) : null })
 
     writeFrame(editor, () => {
       setView(editor, anchor, zoomAt(s, beats))
@@ -146,25 +142,6 @@ function setView(editor: Editor, anchor: Pt, z: number) {
   const camera = editor.getCamera()
   if (camera.x === x && camera.y === y && camera.z === zoom) return
   editor.setCamera({ x, y, z: zoom }, { force: true, immediate: true })
-}
-
-/** Where the customer's cursor stands: beside the logo, outside its clear space, through the whole loop. */
-function guestPlace(frame: Frame, layout: Centred, name: string): Pt {
-  const { logo, bottom } = layout
-  const clear = clearSpace(logo)
-  const reach = cursorReach(name)
-  return restingPlace(
-    frame,
-    name,
-    [
-      { x: logo.x + logo.w * 0.56, y: bottom + clear + 4 },
-      { x: logo.x + logo.w + clear + 4, y: logo.y + logo.h * 0.55 },
-      { x: logo.x - clear - reach.right - 4, y: logo.y + logo.h * 0.55 },
-      { x: logo.x + logo.w * 0.56, y: logo.y - clear - reach.below - 4 },
-    ],
-    [logoAir({ ...logo, h: bottom - logo.y })],
-    [],
-  )
 }
 
 // ─────────────────────────── The three at work ───────────────────────────

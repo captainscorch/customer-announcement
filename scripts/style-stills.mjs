@@ -26,7 +26,7 @@ try {
   // What the dashboard renders: DEFAULT_SETTINGS in each style, named after the sample. Then the
   // stage with no logo, which no scene draws on.
   const stills = [
-    ...scenes.map((sceneId) => ({ name: sceneId, query: { logo: 'google', settings: JSON.stringify({ sceneId, customerName: 'Google' }) } })),
+    ...scenes.map((sceneId) => ({ name: sceneId, query: { logo: 'google', settings: JSON.stringify({ sceneId }) } })),
     { name: 'empty', query: { logo: 'none', settings: JSON.stringify({ sceneId: scenes[0] }) } },
   ]
   for (const { name, query } of stills) {

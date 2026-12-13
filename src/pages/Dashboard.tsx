@@ -24,7 +24,7 @@ import { listProjects } from '../lib/db'
 import { ACCEPTED_TYPES, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { EMPTY_STILL, stillOf } from '../lib/styleStills'
-import { DEFAULT_SETTINGS, withCustomerName, type SceneId, type Settings } from '../lib/settings'
+import { DEFAULT_SETTINGS, type SceneId, type Settings } from '../lib/settings'
 import { getFormat, type ProjectRecord } from '../lib/types'
 
 export function Dashboard() {
@@ -255,7 +255,7 @@ function EmptyDashboard({ drop }: { drop: LogoDrop }) {
   const settings = useMemo<Settings | null>(() => {
     if (!logo || !SAMPLE) return null
     // A new video's settings, so the cards show what a new video looks like: light, also in the dark app.
-    return withCustomerName(DEFAULT_SETTINGS, SAMPLE.name)
+    return DEFAULT_SETTINGS
   }, [logo])
 
   useEffect(() => {

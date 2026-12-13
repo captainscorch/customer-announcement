@@ -1,12 +1,13 @@
-import { createShapeId, type TLDefaultColorStyle, type TLShapeId, type TLShapePartial } from 'tldraw'
+import { createShapeId, toRichText, type TLDefaultColorStyle, type TLShapeId, type TLShapePartial } from 'tldraw'
 import { along, bowAround, clearSpace, entering, hand, leaving, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
 import { NAME_TAG } from '../nametag'
-import { drawProps, orderKey } from '../store'
+import { drawProps, logoImageShape, orderKey } from '../store'
 import { planStrokes } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
 import { byShapes, canvasScene, type Grid, halves, LOGO_ID, penJob, STAGGER, RESOLVE, sketchBuild, strokeId, strokeShapes, type Act, type Build, type Half, type Job, type Site } from './canvas'
 import { project, type Rect } from './canvas-plane'
+import { cropShape } from './together'
 import type { Box } from './together/parts'
 
 /**
@@ -16,10 +17,10 @@ import type { Box } from './together/parts'
  *
  * A logo with a gap is made of two parts, cut at a natural boundary (a word
  * space, mark and wordmark; see `halves`). One of the team draws a part with
- * the draw tool. The other fetches the second part, a drawing as well, from
- * outside the picture, along the tiles, and sets it down beside the first.
- * Then they drag a selection over both drawings, and the real logo replaces
- * them both at once: one state for both parts until the merge.
+ * the draw tool. The other fetches the second part, finished, from outside
+ * the picture, along the tiles, and sets it down beside the first: the real
+ * logo's piece, a crop of its image, as in Together. Then they drag a
+ * selection over both, and the drawing becomes the real logo.
  *
  * A single mark is not sliced. One draws it, a little off its place; the
  * other selects the drawing and moves it home, and it resolves into the
@@ -57,22 +58,32 @@ export const canvasPlus: Scene = canvasScene(
 // ─────────────────────────── The neighbours: other work in progress ───────────────────────────
 
 /** The neighbouring tiles' work stays behind the logo: calm and faded. */
-const SCENERY_OPACITY = 0.6
+const SCENERY_OPACITY = 0.62
 /** The rows above and below the logo's, and the columns the picture can show while it is tilted. */
 const SCENERY_ROWS = [-3, -2, -1, 1, 2, 3]
 const SCENERY_COLUMNS = [-3, -2, -1, 0, 1, 2, 3, 4]
 
 const sceneryCache = new Map<string, TLShapePartial[]>()
 
+type Piece = (row: number, column: number) => void
+
 /**
  * Canvas Plus fills the neighbouring tiles with what other people are
- * working on, in tldraw's own shapes and colours: a cluster of sticky notes
- * with a doodle, a small diagram of boxes and arrows, a wireframe. No text,
- * no brands, no other logo; faded, so the customer's logo stays the one thing
- * to read. Canvas keeps its tiles blank, for the comparison.
+ * working on, as it looks in tldraw: strokes of the draw tool, shapes drawn
+ * by hand with a light fill, a cluster of sticky notes with a word on each,
+ * a short line of handwriting in tldraw's draw font, a doodle. No brands,
+ * no other logo; faded, so the customer's logo stays the one thing to read.
+ * Canvas keeps its tiles blank, for the comparison.
  *
  * The camera travels one tile per loop, so every tile of a row carries the
- * same work, and the logo's row stays blank but for the logo.
+ * same work (the seam), and the logo's row stays blank but for the logo. The
+ * rows differ, and a tall tile (9:16) holds two different pieces.
+ *
+ * Geo shapes and arrows are not used: their hand-drawn line wobbles by the
+ * shape's id, which differs from tile to tile and broke the seam. A closed
+ * draw stroke wobbles by its points only, so the shapes here are strokes of
+ * the draw tool, drawn a little uneven by a seeded wave. Their fill is
+ * tldraw's `solid`, the light tint of the colour (tldraw's `semi` is white).
  */
 function scenery(grid: Grid): TLShapePartial[] {
   const key = [grid.home.x, grid.home.y, grid.period.x, grid.period.y, grid.tile.w, grid.tile.h].join()
@@ -91,73 +102,200 @@ function scenery(grid: Grid): TLShapePartial[] {
     opacity: SCENERY_OPACITY,
     index: orderKey(100 + n++),
   })
-  // tldraw's hand-drawn line wobbles by the shape's id, and every tile of a row has to show the same: a ruled line.
-  const geo = (row: number, column: number, x: number, y: number, w: number, h: number, geo: string, color: TLDefaultColorStyle, fill: 'none' | 'semi' | 'solid', dash: 'solid' | 'dashed' = 'solid') =>
-    shapes.push({ ...base(row, column, x - w / 2, y - h / 2), type: 'geo', props: { geo, w: w * u, h: h * u, color, fill, dash, size: 's' } } as TLShapePartial)
-  const arrow = (row: number, column: number, a: Pt, b: Pt, bend = 0) =>
-    shapes.push({ ...base(row, column, a.x, a.y), type: 'arrow', props: { start: { x: 0, y: 0 }, end: { x: (b.x - a.x) * u, y: (b.y - a.y) * u }, color: 'grey', size: 's', bend: bend * u } } as TLShapePartial)
-  const line = (row: number, column: number, points: Pt[], color: TLDefaultColorStyle, closed = false) => {
+  /** One finished stroke of the draw tool, through points in tile units. */
+  const pen = (row: number, column: number, points: Pt[], color: TLDefaultColorStyle, options: { closed?: boolean; fill?: 'none' | 'solid'; size?: 's' | 'm' | 'l' } = {}) => {
     const at = points[0]
+    const props = drawProps(
+      points.map((p) => ({ x: (p.x - at.x) * u, y: (p.y - at.y) * u })),
+      { color, fill: options.fill ?? 'none', dash: 'draw', size: options.size ?? 'l' },
+      !!options.closed,
+    )
+    // Finished, as a stroke the pen has lifted from: an open one too.
+    shapes.push({ ...base(row, column, at.x, at.y), type: 'draw', props: { ...props, isComplete: true } } as TLShapePartial)
+  }
+  /** A sticky note with a word on it, `size` wide. */
+  const note = (row: number, column: number, x: number, y: number, color: TLDefaultColorStyle, label: string, size = 0.18) =>
     shapes.push({
-      ...base(row, column, at.x, at.y),
-      type: 'draw',
-      props: drawProps(points.map((p) => ({ x: (p.x - at.x) * u, y: (p.y - at.y) * u })), { color, fill: 'none', dash: 'draw', size: 's' }, closed),
+      ...base(row, column, x - size / 2, y - size / 2),
+      type: 'note',
+      props: { color, labelColor: 'black', size: 'xl', font: 'draw', align: 'middle', verticalAlign: 'middle', richText: toRichText(label), scale: (size * u) / 200 },
     } as TLShapePartial)
-  }
-  /** A line of handwriting: a soft wave, `w` long. */
-  const scribble = (x: number, y: number, w: number) => Array.from({ length: 17 }, (_, i) => ({ x: x + (w * i) / 16, y: y + Math.sin(i * 1.3) * 0.006 }))
+  /** A line of text in tldraw's draw font, its first letter at x. `height` is the line's in tile units. */
+  const text = (row: number, column: number, x: number, y: number, label: string, color: TLDefaultColorStyle = 'black', height = 0.05) =>
+    shapes.push({
+      ...base(row, column, x, y - height / 2),
+      type: 'text',
+      props: { color, size: 'm', font: 'draw', textAlign: 'start', autoSize: true, scale: (height * u) / 32, richText: toRichText(label) },
+    } as TLShapePartial)
 
-  const stickies = (row: number, column: number) => {
-    const size = 0.2
-    const notes: [number, number, TLDefaultColorStyle][] = [
-      [-0.27, -0.13, 'yellow'],
-      [-0.03, -0.16, 'light-blue'],
-      [0.21, -0.11, 'light-green'],
-      [-0.14, 0.1, 'orange'],
-    ]
-    for (const [x, y, color] of notes) {
-      shapes.push({ ...base(row, column, x - size / 2, y - size / 2), type: 'note', props: { color, size: 's', scale: (size * u) / 200 } } as TLShapePartial)
-      line(row, column, scribble(x - size * 0.32, y - size * 0.12, size * 0.6), 'black')
-      line(row, column, scribble(x - size * 0.32, y + size * 0.06, size * 0.42), 'black')
+  // ── Hand-drawn outlines: a little uneven, the same on every tile ──
+  /** A wave that closes on itself: the hand's unevenness along an outline. */
+  const wobble = (t: number, seed: number, amount: number) => amount * (Math.sin(t * Math.PI * 2 * 2 + seed) * 0.6 + Math.sin(t * Math.PI * 2 * 3 + seed * 1.7) * 0.4)
+  const box = (cx: number, cy: number, w: number, h: number, seed: number): Pt[] => {
+    const r = Math.min(w, h) * 0.12
+    const corners: Pt[] = []
+    const steps = 6
+    const quarter = (ox: number, oy: number, from: number) => {
+      for (let i = 0; i <= steps; i++) {
+        const a = from + (i / steps) * (Math.PI / 2)
+        corners.push({ x: ox + r * Math.cos(a), y: oy + r * Math.sin(a) })
+      }
     }
-    // A doodle beside them: a five-pointed star.
-    const star = Array.from({ length: 10 }, (_, i) => {
-      const r = i % 2 ? 0.035 : 0.08
-      const a = -Math.PI / 2 + (i * Math.PI) / 5
-      return { x: 0.2 + r * Math.cos(a), y: 0.12 + r * Math.sin(a) }
+    quarter(cx + w / 2 - r, cy - h / 2 + r, -Math.PI / 2)
+    quarter(cx + w / 2 - r, cy + h / 2 - r, 0)
+    quarter(cx - w / 2 + r, cy + h / 2 - r, Math.PI / 2)
+    quarter(cx - w / 2 + r, cy - h / 2 + r, Math.PI)
+    return roughen(dense(corners, 0.012), cx, cy, seed, 0.006)
+  }
+  const oval = (cx: number, cy: number, w: number, h: number, seed: number): Pt[] =>
+    roughen(
+      Array.from({ length: 48 }, (_, i) => ({ x: cx + (w / 2) * Math.cos((i / 48) * Math.PI * 2), y: cy + (h / 2) * Math.sin((i / 48) * Math.PI * 2) })),
+      cx,
+      cy,
+      seed,
+      0.006,
+    )
+  const diamond = (cx: number, cy: number, w: number, h: number, seed: number): Pt[] =>
+    roughen(dense([{ x: cx, y: cy - h / 2 }, { x: cx + w / 2, y: cy }, { x: cx, y: cy + h / 2 }, { x: cx - w / 2, y: cy }, { x: cx, y: cy - h / 2 }], 0.012).slice(0, -1), cx, cy, seed, 0.005)
+  /** Pushes every point of a closed outline in or out from its middle by the wave. */
+  function roughen(points: Pt[], cx: number, cy: number, seed: number, amount: number): Pt[] {
+    return points.map((p, i) => {
+      const d = Math.hypot(p.x - cx, p.y - cy) || 1
+      const k = wobble(i / points.length, seed, amount) / d
+      return { x: p.x + (p.x - cx) * k, y: p.y + (p.y - cy) * k }
     })
-    line(row, column, star, 'red', true)
   }
-  const diagram = (row: number, column: number) => {
-    const w = 0.19
-    const h = 0.12
-    geo(row, column, -0.31, -0.04, w, h, 'rectangle', 'blue', 'semi')
-    geo(row, column, 0, -0.04, w, h, 'ellipse', 'violet', 'semi')
-    geo(row, column, 0.31, -0.04, w, h, 'diamond', 'green', 'semi')
-    arrow(row, column, { x: -0.31 + w / 2 + 0.02, y: -0.04 }, { x: -w / 2 - 0.02, y: -0.04 })
-    arrow(row, column, { x: w / 2 + 0.02, y: -0.04 }, { x: 0.31 - w / 2 - 0.02, y: -0.04 })
-    arrow(row, column, { x: 0.31, y: -0.04 + h / 2 + 0.02 }, { x: -0.31, y: -0.04 + h / 2 + 0.02 }, -0.08)
+  function dense(points: Pt[], step: number): Pt[] {
+    const out: Pt[] = [points[0]]
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]
+      const b = points[i]
+      const k = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / step))
+      for (let j = 1; j <= k; j++) out.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k })
+    }
+    return out
   }
-  const wireframe = (row: number, column: number) => {
-    geo(row, column, 0, 0, 0.72, 0.46, 'rectangle', 'grey', 'none', 'dashed')
-    geo(row, column, 0, -0.17, 0.64, 0.06, 'rectangle', 'grey', 'semi')
-    geo(row, column, -0.17, 0.04, 0.26, 0.22, 'x-box', 'light-blue', 'none')
-    for (const [y, w] of [
-      [-0.04, 0.26],
-      [0.01, 0.22],
-      [0.06, 0.24],
-    ])
-      line(row, column, scribble(0.04, y, w), 'grey')
-    geo(row, column, 0.13, 0.14, 0.14, 0.05, 'rectangle', 'blue', 'solid')
+  /** A hand-drawn arrow from a to b, bowed by `bow`: the shaft, then the head in one stroke. */
+  const arrow = (row: number, column: number, a: Pt, b: Pt, color: TLDefaultColorStyle = 'grey', bow = 0.03) => {
+    const nx = -(b.y - a.y)
+    const ny = b.x - a.x
+    const l = Math.hypot(nx, ny) || 1
+    const shaft = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16
+      const b4 = 4 * t * (1 - t) * bow
+      return { x: a.x + (b.x - a.x) * t + (nx / l) * b4, y: a.y + (b.y - a.y) * t + (ny / l) * b4 }
+    })
+    pen(row, column, shaft, color, { size: 'm' })
+    const end = shaft[16]
+    const before = shaft[14]
+    const angle = Math.atan2(end.y - before.y, end.x - before.x)
+    const head = Math.min(0.026, Math.hypot(b.x - a.x, b.y - a.y) * 0.3)
+    pen(
+      row,
+      column,
+      [
+        { x: end.x - head * Math.cos(angle - 0.45), y: end.y - head * Math.sin(angle - 0.45) },
+        end,
+        { x: end.x - head * Math.cos(angle + 0.45), y: end.y - head * Math.sin(angle + 0.45) },
+      ],
+      color,
+      { size: 'm' },
+    )
   }
-  const kinds = {
-    [-3]: [diagram, stickies],
-    [-2]: [wireframe, diagram],
+  /** A line of quick handwriting nobody is meant to read: a soft wave, `w` long. */
+  const scribble = (x: number, y: number, w: number, seed = 0): Pt[] => {
+    const count = Math.max(9, Math.round(w / 0.012))
+    return Array.from({ length: count }, (_, i) => ({ x: x + (w * i) / (count - 1), y: y + Math.sin(i * 1.3 + seed) * 0.006 }))
+  }
+  const star = (cx: number, cy: number, r: number): Pt[] =>
+    dense(Array.from({ length: 10 }, (_, i) => {
+      const radius = i % 2 ? r * 0.45 : r
+      const a = -Math.PI / 2 + (i * Math.PI) / 5
+      return { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) }
+    }), 0.01)
+  const heart = (cx: number, cy: number, r: number): Pt[] =>
+    Array.from({ length: 40 }, (_, i) => {
+      const t = (i / 40) * Math.PI * 2
+      return { x: cx + (r * 16 * Math.sin(t) ** 3) / 17, y: cy - (r * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))) / 17 }
+    })
+
+  // ── The pieces of work, each about 0.8 by 0.6 tile units around the slot's middle ──
+  /** A cluster of sticky notes, mostly yellow, a word on each, with a star drawn beside them. */
+  const stickies: Piece = (row, column) => {
+    text(row, column, -0.36, -0.27, 'ideas', 'black', 0.055)
+    pen(row, column, scribble(-0.36, -0.235, 0.14, 2), 'black', { size: 'm' })
+    note(row, column, -0.24, -0.08, 'yellow', 'login')
+    note(row, column, -0.04, -0.11, 'yellow', 'dark?')
+    note(row, column, 0.17, -0.07, 'light-green', 'ship it!')
+    note(row, column, -0.15, 0.13, 'yellow', 'v2')
+    note(row, column, 0.06, 0.12, 'orange', 'ask Lu')
+    pen(row, column, star(0.3, 0.14, 0.055), 'red', { closed: true, fill: 'solid' })
+  }
+  /** A flow drawn by hand: three shapes with a semi fill and arrows between them, and its title. */
+  const flow: Piece = (row, column) => {
+    text(row, column, -0.38, -0.22, 'signup flow', 'black', 0.05)
+    pen(row, column, box(-0.27, 0, 0.18, 0.12, 1), 'blue', { closed: true, fill: 'solid' })
+    pen(row, column, oval(0, 0, 0.18, 0.13, 2), 'violet', { closed: true, fill: 'solid' })
+    pen(row, column, diamond(0.27, 0, 0.17, 0.15, 3), 'green', { closed: true, fill: 'solid' })
+    arrow(row, column, { x: -0.17, y: -0.005 }, { x: -0.1, y: -0.005 })
+    arrow(row, column, { x: 0.1, y: 0.004 }, { x: 0.17, y: 0.004 })
+    arrow(row, column, { x: 0.27, y: 0.09 }, { x: -0.25, y: 0.08 }, 'grey', -0.08)
+    text(row, column, -0.07, 0.2, 'retry', 'grey', 0.035)
+  }
+  /** A screen sketched by hand: its frame, a header, an image, lines of text, a button, and a note to it. */
+  const wireframe: Piece = (row, column) => {
+    pen(row, column, box(-0.08, 0, 0.42, 0.46, 4), 'grey', { closed: true, fill: 'solid' })
+    pen(row, column, box(-0.08, -0.17, 0.36, 0.06, 5), 'light-blue', { closed: true, fill: 'solid' })
+    const image = box(-0.18, 0.01, 0.15, 0.17, 6)
+    pen(row, column, image, 'grey', { closed: true })
+    pen(row, column, [{ x: -0.245, y: -0.065 }, { x: -0.115, y: 0.085 }], 'grey', { size: 'm' })
+    pen(row, column, [{ x: -0.115, y: -0.065 }, { x: -0.245, y: 0.085 }], 'grey', { size: 'm' })
+    pen(row, column, scribble(-0.07, -0.05, 0.16, 1), 'grey', { size: 'm' })
+    pen(row, column, scribble(-0.07, -0.005, 0.13, 3), 'grey', { size: 'm' })
+    pen(row, column, scribble(-0.07, 0.04, 0.15, 5), 'grey', { size: 'm' })
+    pen(row, column, box(0.0, 0.16, 0.14, 0.05, 7), 'blue', { closed: true, fill: 'solid' })
+    arrow(row, column, { x: 0.27, y: 0.13 }, { x: 0.1, y: 0.16 }, 'red', 0.03)
+    text(row, column, 0.2, 0.08, 'bigger?', 'red', 0.045)
+  }
+  /** A board of doodles: a heart, a sun, a cloud, and a word with a line under it. */
+  const doodles: Piece = (row, column) => {
+    text(row, column, -0.34, -0.2, 'moodboard', 'black', 0.06)
+    pen(row, column, scribble(-0.34, -0.16, 0.28, 4), 'orange', { size: 'm' })
+    pen(row, column, heart(-0.22, 0.08, 0.08), 'red', { closed: true, fill: 'solid' })
+    pen(row, column, oval(0.03, 0.06, 0.1, 0.1, 8), 'yellow', { closed: true, fill: 'solid' })
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2
+      pen(row, column, [{ x: 0.03 + 0.07 * Math.cos(a), y: 0.06 + 0.07 * Math.sin(a) }, { x: 0.03 + 0.1 * Math.cos(a), y: 0.06 + 0.1 * Math.sin(a) }], 'yellow', { size: 'm' })
+    }
+    const cloud = [0, 1, 2, 3, 4].flatMap((k) => {
+      const cx = 0.22 + [-0.06, -0.02, 0.03, 0.07, 0.01][k]
+      const cy = 0.12 + [0.01, -0.03, -0.035, 0.005, 0.03][k]
+      const r = [0.035, 0.04, 0.035, 0.03, 0.04][k]
+      const from = [Math.PI * 0.6, Math.PI * 1.0, Math.PI * 1.2, Math.PI * 1.5, Math.PI * -0.1][k]
+      return Array.from({ length: 9 }, (_, i) => ({ x: cx + r * Math.cos(from + (i / 8) * Math.PI), y: cy + r * Math.sin(from + (i / 8) * Math.PI) }))
+    })
+    pen(row, column, cloud, 'light-blue', { closed: true, fill: 'solid' })
+  }
+  /** A list being ticked off, with a yellow note beside it. */
+  const checklist: Piece = (row, column) => {
+    text(row, column, -0.32, -0.22, 'launch', 'black', 0.055)
+    for (let i = 0; i < 3; i++) {
+      const y = -0.1 + i * 0.09
+      pen(row, column, box(-0.29, y, 0.045, 0.045, 10 + i), 'black', { closed: true, size: 'm' })
+      pen(row, column, scribble(-0.24, y, [0.2, 0.15, 0.18][i], i), 'grey', { size: 'm' })
+      if (i < 2) pen(row, column, [{ x: -0.31, y: y - 0.002 }, { x: -0.293, y: y + 0.018 }, { x: -0.26, y: y - 0.035 }], 'green')
+    }
+    note(row, column, 0.2, -0.05, 'yellow', 'Friday!', 0.16)
+    pen(row, column, oval(0.2, -0.05, 0.22, 0.22, 9), 'red', { size: 'm' })
+  }
+  const kinds: Record<number, Piece[]> = {
+    [-3]: [flow, doodles],
+    [-2]: [checklist, stickies],
     [-1]: [stickies, wireframe],
-    [1]: [diagram, stickies],
-    [2]: [stickies, wireframe],
-    [3]: [wireframe, diagram],
-  } as Record<number, (typeof stickies)[]>
+    [1]: [flow, doodles],
+    [2]: [wireframe, checklist],
+    [3]: [doodles, stickies],
+  }
   for (const row of SCENERY_ROWS)
     for (const column of SCENERY_COLUMNS)
       for (slot = 0; slot < slots.length; slot++) kinds[row][slot](row, column)
@@ -180,6 +318,10 @@ const SELECT_HOLD = 0.25
 
 /** What a hand does at this speed setting besides the action itself. */
 const MANNER = { calm: { aside: false, nudge: false }, normal: { aside: true, nudge: false }, lively: { aside: false, nudge: true } }
+
+/** The fetched piece of the logo: above the strokes, below the real logo. */
+const FETCHED_ID = createShapeId('canvas-plus-fetched')
+const FETCHED_LAYER = 19000
 
 /** Whoever fetched stands still at most this long before the selection; the fetch is later where it would be longer. */
 const STAND = 0.8
@@ -297,10 +439,9 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
     return { from, strokes: planStrokes(fitted, settings, { from, to: penTo - k * 0.12, indices }) }
   })
   const strokes = penPlans.flatMap((pen) => pen.strokes)
-  // The fetched part is a drawing too, made before it was brought: both parts are in the same state until the merge.
-  const fetched = planStrokes(fitted, settings, { from: 0, to: 0.5, indices: left.contours })
+  // The fetched part is finished: the real logo's piece, a crop of its image, as Together's fetched parts are.
   const ids = (list: typeof strokes): TLShapeId[] => list.map((stroke) => strokeId(stroke.index))
-  const partIds = [ids(fetched), ids(strokes)]
+  const partIds = [[FETCHED_ID], ids(strokes)]
   // The real logo replaces both drawings at once, from the merge on.
   const fadeAt = (s: number) => resolveFade(span(s, merge, merge + RESOLVE))
 
@@ -329,10 +470,12 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
       const sketch = s >= merge ? fadeAt(s).sketch : 1
       const count = fitted.contours.length
       strokeShapes(shapes, strokes, s, sketch, next, count)
-      if (s >= dragFrom) {
+      // Under the real logo, which covers it exactly once it is whole.
+      if (s >= dragFrom && !(s >= merge && fadeAt(s).logo >= 0.99)) {
         const cursor = holder(s)
         const held = inHand(s) ? { ...carried, x: cursor.x - grab.x, y: cursor.y - grab.y } : s < nudgeFrom ? dropped : carried
-        strokeShapes(shapes, fetched, s, sketch, { x: next.x + held.x - carried.x, y: next.y + held.y - carried.y }, count)
+        const image = logoImageShape(site.editor, site.logo, next, 1, orderKey(FETCHED_LAYER))
+        shapes.push(cropShape(image, FETCHED_ID, held, left.box, 1, orderKey(FETCHED_LAYER)))
       }
       return shapes
     },

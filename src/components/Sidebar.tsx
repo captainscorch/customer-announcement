@@ -16,7 +16,6 @@ import {
   canInk,
   canvasColor,
   exportableVideoTypes,
-  fitNameTag,
   IMAGE_TYPES,
   isInked,
   logoNotice,
@@ -29,7 +28,7 @@ import {
 import { useMoreOptions } from '../app/AppShell'
 import { sceneUses, showsNames } from '../app/sceneControls'
 import { ACCEPTED_TYPES, type PreparedLogo } from '../lib/logo'
-import { customerOfLogo, SAMPLE_LOGOS } from '../lib/samples'
+import { SAMPLE_LOGOS } from '../lib/samples'
 import {
   DEFAULT_SETTINGS,
   LOGO_SCALE_MARKS,
@@ -40,10 +39,7 @@ import {
   MAX_CAPTION_LENGTH,
   MAX_COLLABORATOR_NAME_LENGTH,
   MAX_COLLABORATORS,
-  MAX_CUSTOMER_NAME_LENGTH,
   cleanCaption,
-  cleanCustomerName,
-  customerNameFor,
   type SceneId,
   type Settings,
 } from '../lib/settings'
@@ -125,7 +121,6 @@ const SPEED_ITEMS: PickerItem<Settings['speed']>[] = [
 
 export function Sidebar({
   header,
-  title,
   settings,
   update,
   onReset,
@@ -149,8 +144,6 @@ export function Sidebar({
   onExport,
 }: {
   header: ReactNode
-  /** The video's title, which is the customer's name where neither a logo nor the user gives one. */
-  title: string
   settings: Settings
   update: Update
   /** Puts the given settings back to their defaults. */
@@ -255,7 +248,6 @@ export function Sidebar({
 
       <div ref={scroller} className="ca-sidebar__scroll" onScroll={measure}>
         <LogoSection
-          title={title}
           settings={settings}
           update={update}
           logo={logo}
@@ -370,11 +362,13 @@ export function Sidebar({
           {uses('showToolbar') && (
             <Toggle label="Show toolbar" checked={settings.showToolbar} onChange={(v) => update('showToolbar', v)} />
           )}
-          <Toggle
-            label="tldraw logo"
-            checked={settings.showTldrawMark}
-            onChange={(v) => update('showTldrawMark', v)}
-          />
+          {uses('showTldrawMark') && (
+            <Toggle
+              label="tldraw logo"
+              checked={settings.showTldrawMark}
+              onChange={(v) => update('showTldrawMark', v)}
+            />
+          )}
         </Section>
 
         <Section title="Motion" aside="8 s loop" onReset={resetFor('speed')}>
@@ -496,7 +490,6 @@ const NOTICE_COPY: Record<Exclude<LogoNotice, 'light' | 'dark'>, string> = {
 }
 
 function LogoSection({
-  title,
   settings,
   update,
   logo,
@@ -506,7 +499,6 @@ function LogoSection({
   onFile,
   onSample,
 }: {
-  title: string
   settings: Settings
   update: Update
   logo: PreparedLogo | null
@@ -519,11 +511,6 @@ function LogoSection({
   const input = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
   const sample = logo ? SAMPLE_LOGOS.find((s) => s.fileName === logoSample) : undefined
-  // The name the video shows while none is typed in: the logo's, or else the title.
-  const automaticName = customerNameFor({ ...settings, customerName: '' }, title, customerOfLogo(logoName, logoSample))
-  // True from the moment the field is emptied until it is left, so the automatic name does not
-  // jump back in under the cursor.
-  const [nameEmptied, setNameEmptied] = useState(false)
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -615,27 +602,6 @@ function LogoSection({
       {/* Said before the upload and beside what was detected, not only once a file went wrong. */}
       <p className="ca-section__hint">A transparent SVG or PNG works best</p>
 
-      {sceneUses(settings.sceneId, 'customerName') && (
-        <Row label="Customer name">
-          <TextField
-            className="ca-field--row"
-            ariaLabel="Customer name"
-            // The field shows the name in use. Until one is typed in that is the logo's, and it
-            // changes with the logo; an edit makes it the user's, and emptying the field hands
-            // it back to the logo.
-            placeholder={automaticName || 'Name'}
-            value={nameEmptied ? '' : settings.customerName || automaticName}
-            maxLength={MAX_CUSTOMER_NAME_LENGTH}
-            onChange={(v) => {
-              const name = cleanCustomerName(v).trimStart()
-              setNameEmptied(!name)
-              update('customerName', name)
-            }}
-            onBlur={() => setNameEmptied(false)}
-          />
-        </Row>
-      )}
-      {sceneUses(settings.sceneId, 'customerName') && <NameTagHint name={settings.customerName || automaticName} />}
 
       {logo && (
         <Row label="Brand colors">
@@ -777,16 +743,3 @@ export function TextField({
   )
 }
 
-/**
- * What the guest's name tag says. A tag is at most 120 px wide, and a wider name is cut after its
- * last whole word that fits; the field says so, and shows what the video will.
- */
-function NameTagHint({ name }: { name: string }) {
-  const trimmed = name.trim()
-  const shown = trimmed ? fitNameTag(trimmed) : ''
-  return (
-    <p className="ca-section__hint" aria-live="polite">
-      {shown && shown !== trimmed ? `The name tag shows “${shown}”. A tag holds about 18 characters.` : 'On the guest’s name tag: about 18 characters'}
-    </p>
-  )
-}

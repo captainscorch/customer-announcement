@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -30,14 +30,13 @@ import { Stage } from '../components/Stage'
 import { SolidButton } from '../components/ui'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
 import { isAcceptedFile, LogoError, prepareLogo, type PreparedLogo } from '../lib/logo'
-import { customerOfLogo, loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
+import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import {
   DEFAULT_SETTINGS,
   LOGO_SCALE_MAX,
   LOGO_SCALE_MIN,
   UNTITLED,
   magneticLogoScale,
-  withCustomerName,
   type SceneId,
   type Settings,
 } from '../lib/settings'
@@ -139,12 +138,8 @@ export function Editor() {
     }
   }, [id])
 
-  // What the engine renders: the settings with the customer's name. It follows the logo, a sample's
-  // name or what the file is called, and so changes with the logo, until one is typed in by hand.
-  const videoSettings = useMemo(
-    () => (settings ? withCustomerName(settings, name, customerOfLogo(logoName, logoSample)) : null),
-    [settings, name, logoName, logoSample],
-  )
+  // What the engine renders.
+  const videoSettings = settings
 
   // ── Autosave ──
   // Only after a real change, so opening a video does not bump its "edited" time.
@@ -518,7 +513,6 @@ export function Editor() {
     <div className="ca-editor">
       <Sidebar
         header={header}
-        title={name}
         settings={settings}
         update={update}
         onReset={reset}

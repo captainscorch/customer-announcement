@@ -101,18 +101,29 @@ export const sketch: Scene = {
     // What the rewind takes back, one undo each: the strokes and the fills of the shapes with counters.
     const caption = layout.caption ? settings.caption.trim() : ''
     // The caption is one more step of the round: the text, typed in one go, is one undo.
-    const steps = countRoundSteps(fitted, settings) + (caption ? 1 : 0)
-    const beats = beatsOf(steps, settings.speed, caption)
+    let steps = countRoundSteps(fitted, settings) + (caption ? 1 : 0)
+    let beats = beatsOf(steps, settings.speed, caption)
     const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
     // How fast this hand moves the pen when it is not drawing.
     const limit = SPEED.cursor * TEMPO[settings.speed].haste
 
     // ── The pen's way: rest → first point → strokes → rest. While the logo stands, the pen stands beside it. ──
+    // The way in is timed for the first contour; where that one is left out, the first drawn one is near it in the logo.
     const first = count ? toPage(fitted.contours[0].points[0]) : layout.rest
-    const last = count ? toPage(fitted.contours[count - 1].points[0]) : layout.rest
     const waiting = layout.rest
-    const approachFrom = Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, first, undefined, limit)))
-    const strokes = planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.penTo, approach: approachFrom })
+    const plan = () => {
+      const approach = Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, first, undefined, limit)))
+      return { approach, strokes: planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.penTo, approach }) }
+    }
+    let { approach: approachFrom, strokes } = plan()
+    // Where the pen has no time for every contour it leaves the smallest out (see `planStrokes`): fewer steps to undo.
+    const drawnSteps = roundSteps(strokes).length + (caption ? 1 : 0)
+    if (drawnSteps !== steps) {
+      steps = drawnSteps
+      beats = beatsOf(steps, settings.speed, caption)
+      ;({ approach: approachFrom, strokes } = plan())
+    }
+    const last = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : layout.rest
     // With a caption the pen is done sooner and writes it: the text tool, a click where the line will stand, the keys.
     // It may still be writing while the sketch resolves, and is done, caret and all, before the loop's seam.
     const line = layout.caption && caption ? captionClick(layout.caption) : null
@@ -140,7 +151,7 @@ export const sketch: Scene = {
     const rewinding = s >= beats.reset && s < beats.drawFrom
     const shapes: TLShapePartial[] = []
     // The style panel follows the stroke in progress and keeps the last one's style until the pen sets out again.
-    let active = strokes[count - 1]
+    let active = strokes[strokes.length - 1]
     let pen: Pt | null = null
 
     if (s >= approachFrom && s < beats.penTo) {
@@ -149,7 +160,7 @@ export const sketch: Scene = {
         if (s >= item.travelFrom && s < item.drawTo) {
           if (s >= item.drawFrom) pen = toPage(pointOnLoop(item.contour.points, item.progress(s)))
           else if (item.from) pen = lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s))
-          else pen = glide(waiting, first, span(s, item.travelFrom, item.drawFrom))
+          else pen = glide(waiting, toPage(item.contour.points[0]), span(s, item.travelFrom, item.drawFrom))
         }
       }
     }
@@ -175,7 +186,7 @@ export const sketch: Scene = {
 
     // ── Pointer: at rest beside the logo, to the first point, along the strokes, back to rest ──
     // The strokes' times are summed up, so the last one may end a rounding error before `drawTo`.
-    const penUp = count ? Math.min(beats.penTo, strokes[count - 1].drawTo) : beats.penTo
+    const penUp = strokes.length ? Math.min(beats.penTo, strokes[strokes.length - 1].drawTo) : beats.penTo
     const writing = !!typing && s >= beats.penTo && s < free
     let pointer: Pt
     if (pen) pointer = pen

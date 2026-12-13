@@ -4,7 +4,7 @@ import { useAppDialogs } from '../components/dialogs'
 import { createProject, duplicateProject, putLogo, renameProject, updateProject } from '../lib/db'
 import { isAcceptedFile, prepareLogo } from '../lib/logo'
 import { loadSampleLogo, type SampleLogo } from '../lib/samples'
-import { nameFromLogoFile, UNTITLED, withCustomerName, type SceneId } from '../lib/settings'
+import { nameFromLogoFile, UNTITLED, type SceneId } from '../lib/settings'
 import { getFormat } from '../lib/types'
 import { useDeletions } from './deletions'
 import { renderPoster } from './engineAdapter'
@@ -49,7 +49,7 @@ export function useProjectActions() {
         await putLogo(project.id, file)
         const thumbnail = await renderPoster({
           logo,
-          settings: withCustomerName(settings, project.name),
+          settings,
           format: getFormat('landscape'),
           width: 640,
         }).catch(() => null)
@@ -69,7 +69,7 @@ export function useProjectActions() {
         await putLogo(project.id, file)
         const thumbnail = await renderPoster({
           logo,
-          settings: withCustomerName(project.settings, project.name),
+          settings: project.settings,
           format: getFormat('landscape'),
           width: 640,
         }).catch(() => null)

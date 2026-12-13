@@ -1,4 +1,3 @@
-import { hexToRgb, luminance } from '../../lib/color'
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import type { CaptionBox } from '../caption'
@@ -84,15 +83,6 @@ export function restingPlace(frame: Frame, name: string, wishes: Pt[], keep: { b
 
 /** The air a logo keeps around itself, as `restingPlace` takes it. */
 export const logoAir = (logo: Box) => ({ box: logo, air: clearSpace(logo) })
-
-/** The customer's cursor takes the brand's colour, unless its name tag would not read in it. As in the Canvas scenes. */
-export function customerColor(logo: PreparedLogo, settings: Settings): string {
-  const usable = (hex: string) => {
-    const l = luminance(hexToRgb(hex))
-    return l < 0.6 && (settings.theme === 'light' || l > 0.04)
-  }
-  return [...logo.trace.colors, ...logo.brandColors].find(usable) ?? (settings.theme === 'light' ? '#1d1d1d' : '#4465e9')
-}
 
 /** The team, in the order of `settings.collaborators`. Colours from tldraw's own user colours, the same people as in the other scenes. */
 export const TEAM_COLORS = ['#F2555A', '#11B3A3', '#9D5BD2']

@@ -1,4 +1,3 @@
-import { isDark } from './color'
 import { FORMATS } from './types'
 
 /**
@@ -45,13 +44,6 @@ export const TILE_SHADOWS = ['off', 'soft'] as const
 export interface Settings {
   /** Which scene from the engine's registry renders the video. */
   sceneId: SceneId
-  /**
-   * The customer's name as the video shows it: on the name tag of the cursor that draws the logo
-   * and on a sticky note. Stored empty while it follows the logo, and a name that is stored was
-   * typed in by hand; the editor fills the logo's name in before the engine reads it, see
-   * `withCustomerName`.
-   */
-  customerName: string
   /** 0.6 – 1.4. At 1 the logo is fitted automatically by its area. */
   logoScale: number
   /** Draw in the logo's own colors, or in one color of tldraw's palette. */
@@ -83,12 +75,8 @@ export interface Settings {
 }
 
 export const MAX_CAPTION_LENGTH = 40
-/**
- * What the field takes. The name stands on a cursor's tag, which tldraw makes at most 120 px wide:
- * about 18 characters. The engine cuts a wider name at a word (`fitNameTag`), so the field may take
- * more and says what the tag will show.
- */
-export const MAX_CUSTOMER_NAME_LENGTH = 32
+/** The longest name a video takes from its logo's file name, cut at a word (`nameFromLogoFile`). */
+export const MAX_LOGO_NAME_LENGTH = 32
 export const MAX_COLLABORATORS = 3
 export const MAX_COLLABORATOR_NAME_LENGTH = 16
 export const LOGO_SCALE_MIN = 0.6
@@ -106,7 +94,6 @@ export const LOGO_SCALE_SNAP = 0.03
 
 export const DEFAULT_SETTINGS: Settings = {
   sceneId: SCENE_IDS[0],
-  customerName: '',
   logoScale: 1,
   colorSource: 'logo',
   paletteColor: 'black',
@@ -146,17 +133,12 @@ export function cleanCaption(value: string): string {
   return value.replace(/\s*[\r\n]+\s*/g, ' ').slice(0, MAX_CAPTION_LENGTH)
 }
 
-/** Keeps a name on one line and inside the limit. */
-export function cleanCustomerName(value: string): string {
-  return value.replace(/\s*[\r\n]+\s*/g, ' ').slice(0, MAX_CUSTOMER_NAME_LENGTH)
-}
-
 /** A name that is read from somewhere, inside the limit: cut after a whole word, never in one. */
 function nameWithin(value: string): string {
   const line = value.replace(/\s*[\r\n]+\s*/g, ' ').trim()
-  if (line.length <= MAX_CUSTOMER_NAME_LENGTH) return line
-  const cut = line.slice(0, MAX_CUSTOMER_NAME_LENGTH + 1).replace(/\s+\S*$/, '')
-  return cut || line.slice(0, MAX_CUSTOMER_NAME_LENGTH)
+  if (line.length <= MAX_LOGO_NAME_LENGTH) return line
+  const cut = line.slice(0, MAX_LOGO_NAME_LENGTH + 1).replace(/\s+\S*$/, '')
+  return cut || line.slice(0, MAX_LOGO_NAME_LENGTH)
 }
 
 /** The title a video has before it is given one. It is nobody's name. */
@@ -213,51 +195,21 @@ export function nameFromLogoFile(fileName: string | null | undefined): string {
 }
 
 /**
- * The customer's name a video shows: the one typed in, or else the logo's (`fromLogo`, a sample's
- * name or what `nameFromLogoFile` reads), or else the video's title.
- */
-export function customerNameFor(settings: Settings, title: string, fromLogo = ''): string {
-  const typed = settings.customerName.trim()
-  if (typed) return typed
-  if (fromLogo.trim()) return nameWithin(fromLogo)
-  const fromTitle = title.trim()
-  return fromTitle === UNTITLED ? '' : nameWithin(fromTitle)
-}
-
-/** The settings as the engine reads them: with the customer's name filled in. */
-export function withCustomerName(settings: Settings, title: string, fromLogo = ''): Settings {
-  const customerName = customerNameFor(settings, title, fromLogo)
-  return customerName === settings.customerName ? settings : { ...settings, customerName }
-}
-
-/** The prototype stored the logo size as a share of the frame's short side, 0.34 by default. */
-const LEGACY_LOGO_SCALE = 0.34
-
-/** True for settings saved by the prototype, before scenes existed. */
-export function isLegacySettings(raw: unknown): boolean {
-  return !raw || typeof raw !== 'object' || !('sceneId' in raw)
-}
-
-/**
- * Turns whatever is stored into valid settings: fills in what is missing, drops what is out of
- * bounds and carries the prototype's logo size, caption, theme and formats over.
+ * Turns whatever is stored into valid settings: fills in what is missing and drops what is out of
+ * bounds or unknown, so a setting that was removed simply goes.
  */
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const d = DEFAULT_SETTINGS
-  const legacy = isLegacySettings(raw)
 
   const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
     allowed.includes(value as T) ? (value as T) : fallback
   const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
 
-  let logoScale = typeof r.logoScale === 'number' && Number.isFinite(r.logoScale) ? r.logoScale : d.logoScale
-  if (legacy && typeof r.logoScale === 'number') logoScale = r.logoScale / LEGACY_LOGO_SCALE
+  const logoScale = typeof r.logoScale === 'number' && Number.isFinite(r.logoScale) ? r.logoScale : d.logoScale
+  const caption = r.caption
 
-  const caption = legacy ? r.captionText : r.caption
-  const legacyTheme = typeof r.bgColor === 'string' && isDark(r.bgColor) ? 'dark' : 'light'
-
-  // A format that no longer exists (the prototype's 1280 × 720 and 1.91:1) is dropped without a word.
+  // A format id that is not known is dropped without a word.
   const known = new Set(FORMATS.map((f) => f.id))
   const formats = Array.isArray(r.formats)
     ? [...new Set(r.formats.filter((id): id is string => typeof id === 'string' && known.has(id)))]
@@ -274,11 +226,10 @@ export function normalizeSettings(raw: unknown): Settings {
 
   return {
     sceneId: oneOf(r.sceneId, SCENE_IDS, d.sceneId),
-    customerName: typeof r.customerName === 'string' ? cleanCustomerName(r.customerName) : d.customerName,
     logoScale: clampLogoScale(logoScale),
     colorSource: oneOf(r.colorSource, COLOR_SOURCES, d.colorSource),
     paletteColor: oneOf(r.paletteColor, PALETTE_COLORS, d.paletteColor),
-    theme: oneOf(r.theme, THEMES, legacy ? legacyTheme : d.theme),
+    theme: oneOf(r.theme, THEMES, d.theme),
     logoInk: oneOf(r.logoInk, LOGO_INKS, d.logoInk),
     speed: oneOf(r.speed, SPEEDS, d.speed),
     strokeSize: oneOf(r.strokeSize, STROKE_SIZES, d.strokeSize),
@@ -289,8 +240,7 @@ export function normalizeSettings(raw: unknown): Settings {
     caption: typeof caption === 'string' ? cleanCaption(caption) : d.caption,
     showToolbar: flag(r.showToolbar, d.showToolbar),
     showTldrawMark: flag(r.showTldrawMark, d.showTldrawMark),
-    // A video saved with the strong shadow, which is gone, keeps a shadow.
-    tileShadow: r.tileShadow === 'strong' ? 'soft' : oneOf(r.tileShadow, TILE_SHADOWS, d.tileShadow),
+    tileShadow: oneOf(r.tileShadow, TILE_SHADOWS, d.tileShadow),
     formats,
   }
 }

@@ -82,7 +82,8 @@ try {
               const shapes = editor.getCurrentPageShapes()
               const drawing = shapes.some((shape) => shape.type === 'draw' && !shape.props.isComplete)
               // The finished logo: one whole image, nothing of a sketch beside it.
-              const images = shapes.filter((shape) => shape.type === 'image')
+              // tldraw's own logo in Connect is an image too, and not the customer's.
+              const images = shapes.filter((shape) => shape.type === 'image' && !shape.id.includes('connect-mark'))
               const sketched = shapes.some((shape) => shape.type === 'draw' && /sketch-|stroke-/.test(shape.id))
               // The Canvas scene looks at the page through a matrix of its own.
               const plane = /matrix\(([^)]+)\)/.exec(editor.getContainer().style.getPropertyValue('--canvas-plane'))

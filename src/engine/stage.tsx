@@ -241,7 +241,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       clearScene(editor)
     }
     syncLocalCursor(editor, cursor, settings.showCursors)
-    mark.style.display = hasMark && settings.showTldrawMark ? '' : 'none'
+    mark.style.display = hasMark && settings.showTldrawMark && !scene.showsTldraw ? '' : 'none'
   }
 
   // Playback never queues paints: while one runs, the newest frame waits.

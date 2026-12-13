@@ -11,6 +11,8 @@ export interface Scene {
   name: string
   /** Loop position (0 – 1) that shows the finished logo. Exports and previews start here. */
   posterT: number
+  /** The scene shows tldraw's logo itself, so the "made with tldraw" badge would say it twice: it is never shown. */
+  showsTldraw?: boolean
   /**
    * Set the store for loop position `t` in [0, 1) of the 8 second loop.
    * Must be pure: the same `t` gives the same store whatever came before,

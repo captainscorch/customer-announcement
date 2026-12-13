@@ -1,8 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { DEFAULT_SETTINGS, UNTITLED, isLegacySettings, normalizeSettings, type Settings } from './settings'
+import { DEFAULT_SETTINGS, UNTITLED, normalizeSettings, type Settings } from './settings'
 import type { ProjectRecord } from './types'
 
-/** A project as it sits in the database: its settings may still have the prototype's shape. */
+/** A project as it sits in the database: its settings are read through `normalizeSettings`. */
 type StoredProject = Omit<ProjectRecord, 'settings'> & { settings: unknown }
 
 interface Schema extends DBSchema {
@@ -25,23 +25,9 @@ function fromStore(stored: StoredProject): ProjectRecord {
   return { ...stored, settings: normalizeSettings(stored.settings) }
 }
 
-/**
- * Rewrites projects saved by the prototype with today's settings. Runs when projects are read, so
- * it needs no database version bump and an older build can still open the same database.
- */
-async function migrateLegacy(stored: StoredProject[]): Promise<void> {
-  const legacy = stored.filter((p) => isLegacySettings(p.settings))
-  if (!legacy.length) return
-  const db = await dbPromise
-  const tx = db.transaction('projects', 'readwrite')
-  for (const p of legacy) tx.store.put(fromStore(p))
-  await tx.done
-}
-
 export async function listProjects(): Promise<ProjectRecord[]> {
   const db = await dbPromise
   const all = (await db.getAll('projects')).filter((p) => !p.deletedAt)
-  await migrateLegacy(all)
   return all.map(fromStore).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
@@ -49,7 +35,6 @@ export async function getProject(id: string): Promise<ProjectRecord | undefined>
   const db = await dbPromise
   const p = await db.get('projects', id)
   if (!p || p.deletedAt) return undefined
-  await migrateLegacy([p])
   return fromStore(p)
 }
 
