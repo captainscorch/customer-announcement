@@ -23,6 +23,7 @@ import { SolidButton } from '../components/ui'
 import { listProjects } from '../lib/db'
 import { ACCEPTED_TYPES, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
+import { EMPTY_STILL, stillOf } from '../lib/styleStills'
 import { DEFAULT_SETTINGS, withCustomerName, type SceneId, type Settings } from '../lib/settings'
 import { getFormat, type ProjectRecord } from '../lib/types'
 
@@ -212,24 +213,17 @@ const STYLE_LINES: Record<SceneId, string> = {
   'canvas-plus': 'The flight, built by two',
   together: 'Three people build it',
   sketch: 'One pen draws it',
+  'make-real': 'A sketch, made real',
+  'zoom-out': 'One of many on the board',
+  connect: 'An arrow to tldraw',
 }
 
 /** The sample the empty dashboard shows its styles with. */
 const SAMPLE = SAMPLE_LOGOS.find((sample) => sample.fileName === 'google.svg') ?? SAMPLE_LOGOS[0]
 const POSTER_FORMAT = getFormat('landscape')
 
-/**
- * The same frames, rendered ahead by `scripts/style-stills.mjs` and shipped with the app. The
- * engine needs a second or two for its own: it loads and traces the sample and mounts an editor
- * per style. Until then a card shows its still, so the cards never stand there empty.
- */
-const STILLS = import.meta.glob<string>('../assets/styles/*.webp', { query: '?url', import: 'default', eager: true })
-/** The stage with no logo on it: the canvas and tldraw's toolbar. */
-const EMPTY_STILL = STILLS['../assets/styles/empty.webp']
-/** A style's still. One that has none yet shows the empty stage until the engine has drawn its frame. */
-const stillOf = (sceneId: SceneId): string | undefined => STILLS[`../assets/styles/${sceneId}.webp`] ?? EMPTY_STILL
-// Fetched with the dashboard, so they are there the moment the last video is deleted.
-for (const url of Object.values(STILLS)) new Image().src = url
+// The stills (src/lib/styleStills.ts) stand in until the engine has drawn its own frames, which
+// takes a second or two: it loads and traces the sample and mounts an editor per style.
 
 /**
  * The frames the engine rendered in this visit, kept for the next time the dashboard is empty:

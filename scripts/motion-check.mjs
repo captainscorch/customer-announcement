@@ -44,7 +44,7 @@ const trace = option('trace', '')
 
 const FRAMES = 240
 /** Who draws in each scene: the ids of the pointer or of the presence records. */
-const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-0', 'team-1', 'team-2'], 'canvas-plus': ['team-0', 'team-1', 'team-2'] }
+const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-0', 'team-1', 'team-2'], 'canvas-plus': ['team-0', 'team-1', 'team-2'], 'make-real': ['pointer'], 'zoom-out': ['zoom-3'], connect: [] }
 
 const browser = await launch()
 const rows = []
@@ -65,14 +65,17 @@ try {
             for (let i = 0; i <= FRAMES; i++) {
               stage.show((posterT + i / FRAMES) % 1)
               const cursors = {}
-              if (scene === 'sketch') {
+              const camera = editor.getCamera()
+              if (scene === 'sketch' || scene === 'make-real') {
                 const pointer = editor.store.get('pointer:pointer')
                 const at = editor.pageToViewport(pointer)
                 cursors.pointer = { x: at.x * scale, y: at.y * scale }
               }
               for (const record of editor.store.allRecords()) {
                 if (record.typeName !== 'instance_presence' || !record.cursor) continue
-                const at = { x: record.cursor.x * scale, y: record.cursor.y * scale }
+                // Presence is in page coordinates; where the camera has moved (Zoom Out), the picture shows it elsewhere.
+                const seen = camera.x === 0 && camera.y === 0 && camera.z === 1 ? record.cursor : editor.pageToViewport(record.cursor)
+                const at = { x: seen.x * scale, y: seen.y * scale }
                 // Outside the picture nobody sees the cursor, or how it gets from one place to another.
                 if (inPicture(at)) cursors[record.id.replace('instance_presence:', '')] = at
               }
@@ -88,7 +91,8 @@ try {
               let logo = null
               if (images.length === 1 && !sketched && flat && images[0].opacity === 1 && !images[0].props.crop && !editor.getErasingShapeIds().length) {
                 const at = plane ? { x: images[0].x + m[4], y: images[0].y + m[5] } : editor.pageToViewport(images[0])
-                logo = { x: at.x * scale, y: at.y * scale, w: images[0].props.w * scale, h: images[0].props.h * scale }
+                const zoom = plane ? 1 : camera.z
+                logo = { x: at.x * scale, y: at.y * scale, w: images[0].props.w * scale * zoom, h: images[0].props.h * scale * zoom }
               }
               // A filled outline whose counter is not there, not closed or not cut out yet.
               const drawn = new Map()
@@ -105,7 +109,11 @@ try {
                   if (!counter || !counter.props.isClosed || counter.props.fill !== 'semi') covered = true
                 })
               }
-              out.push({ cursors, drawing, logo, covered })
+              // Everything on the page and the camera, as one number: frames that equal frame 0 in it show the finished picture.
+              const text = JSON.stringify([camera, shapes.map((shape) => [shape.id, shape.x, shape.y, shape.opacity, shape.props]).sort((a, b) => (a[0] < b[0] ? -1 : 1)), editor.store.allRecords().filter((record) => record.typeName === 'binding').length])
+              let page = 5381
+              for (let c = 0; c < text.length; c++) page = ((page << 5) + page + text.charCodeAt(c)) | 0
+              out.push({ cursors, drawing, logo, covered, page })
             }
             return out
           },
@@ -160,7 +168,9 @@ try {
         const backAt = held.lastIndexOf(false) + 1
         // One run across the seam: held from frame 0 to the reset and from the logo's return to the end.
         const oneRun = held.every((on, i) => on === (i < resetAt || i >= backAt))
-        const hold = { seconds: count / 30, share: count / FRAMES, resetAt: resetAt / 30, backAt: backAt / 30, oneRun }
+        // The finished picture: frames whose page is frame 0's, shapes and camera, whatever the cursors do.
+        const finished = frames.slice(0, FRAMES).filter((f) => f.page === frames[0].page).length / 30
+        const hold = { seconds: count / 30, share: count / FRAMES, resetAt: resetAt / 30, backAt: backAt / 30, oneRun, finished }
 
         // Frame 0: who stands in the logo's clear space.
         const air = poster ? poster.h * 0.25 : 0
@@ -173,7 +183,7 @@ try {
         const row = { scene, logo, format, speed, travel: best.travel, pen: best.pen, total: Math.round(total), moves, hold, crowding, covered, seam }
         rows.push(row)
         const show = (b) => (b.v ? `${b.v.toFixed(1).padStart(6)} px/frame (${b.id} at ${b.second.toFixed(2)} s)` : '     –')
-        const holdText = poster ? `hold ${hold.seconds.toFixed(2)} s (${Math.round(hold.share * 100)} %), gone ${hold.resetAt.toFixed(2)}–${hold.backAt.toFixed(2)} s${oneRun ? '' : ' NOT ONE RUN'}` : 'frame 0 is not the finished logo'
+        const holdText = poster ? `hold ${hold.seconds.toFixed(2)} s (${Math.round(hold.share * 100)} %), gone ${hold.resetAt.toFixed(2)}–${hold.backAt.toFixed(2)} s${oneRun ? '' : ' NOT ONE RUN'}, finished ${finished.toFixed(2)} s` : 'frame 0 is not the finished logo'
         const crowdText = crowding.length ? `   IN CLEAR SPACE on frame 0: ${crowding.join(', ')}` : ''
         const coverText = covered ? `   FILL OVER A COUNTER in ${covered} frame(s)` : ''
         const seamText = seam ? `   SEAM: ${seam} px differ between the last frame and the first` : ''

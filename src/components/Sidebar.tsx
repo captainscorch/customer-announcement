@@ -47,6 +47,7 @@ import {
   type SceneId,
   type Settings,
 } from '../lib/settings'
+import { stillOf } from '../lib/styleStills'
 import { FORMATS, needsCover } from '../lib/types'
 import {
   FormatIcon,
@@ -294,6 +295,8 @@ export function Sidebar({
                   onClick={() => update('sceneId', scene.id)}
                 >
                   <span className="ca-style__poster">
+                    {/* The shipped still is there on the first paint; the engine's frame of this logo covers it once drawn. */}
+                    {stillOf(scene.id) && <img src={stillOf(scene.id)} alt="" draggable={false} />}
                     {stylePosters[scene.id] && <img src={stylePosters[scene.id]} alt="" draggable={false} />}
                   </span>
                   <span className="ca-style__name">{scene.name}</span>

@@ -22,6 +22,12 @@ const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
   canvas: ['strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
   // Canvas with another build on the tile ahead: the same stage, flight and team, so the same controls.
   'canvas-plus': ['strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
+  // The viewer's own hand sketches the logo and presses the button. The sketch is always an outline in tldraw's hand-drawn line.
+  'make-real': ['strokeSize', 'showToolbar', 'showCursors'],
+  // Nothing is drawn: the camera zooms out to a board where the team works, and the customer's cursor stays by the logo.
+  'zoom-out': ['customerName', 'showToolbar', 'showCursors', 'collaborators'],
+  // The customer brings the logo, the team draws the arrow to the tldraw card and labels it.
+  connect: ['customerName', 'showToolbar', 'showCursors', 'collaborators'],
 }
 
 export function sceneUses(sceneId: SceneId, control: SceneControl): boolean {

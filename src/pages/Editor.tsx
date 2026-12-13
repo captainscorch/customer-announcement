@@ -214,7 +214,8 @@ export function Editor() {
     const timer = setTimeout(async () => {
       const { settings, logo } = posterInput.current
       if (!settings) return
-      const entries = await Promise.all(
+      // Each style's frame is shown as soon as it is drawn, not when the slowest is.
+      await Promise.all(
         scenes.map(async (scene) => {
           const blob = await renderPoster({
             logo,
@@ -222,17 +223,16 @@ export function Editor() {
             format: POSTER_FORMAT,
             width: 256,
           }).catch(() => null)
-          return [scene.id, blob ? URL.createObjectURL(blob) : undefined] as const
+          if (!blob) return
+          const url = URL.createObjectURL(blob)
+          if (cancelled) return URL.revokeObjectURL(url)
+          setStylePosters((previous) => {
+            const before = previous[scene.id]
+            if (before) URL.revokeObjectURL(before)
+            return { ...previous, [scene.id]: url }
+          })
         }),
       )
-      if (cancelled) {
-        for (const [, url] of entries) if (url) URL.revokeObjectURL(url)
-        return
-      }
-      setStylePosters((previous) => {
-        for (const url of Object.values(previous)) if (url) URL.revokeObjectURL(url)
-        return Object.fromEntries(entries)
-      })
     }, 250)
     return () => {
       cancelled = true

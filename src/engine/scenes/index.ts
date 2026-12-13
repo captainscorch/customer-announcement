@@ -1,11 +1,14 @@
 import type { Scene, SceneInfo } from '../types'
 import { canvas } from './canvas'
 import { canvasPlus } from './canvas-plus'
+import { connect } from './connect'
+import { makeReal } from './make-real'
 import { sketch } from './sketch'
 import { together } from './together'
+import { zoomOut } from './zoom-out'
 
 /** Every video style. Add a scene here and it shows up in the app. */
-const registry: Scene[] = [sketch, together, canvas, canvasPlus]
+const registry: Scene[] = [sketch, together, canvas, canvasPlus, makeReal, zoomOut, connect]
 
 /** For pickers: id, name and poster position of every scene. */
 export const scenes: SceneInfo[] = registry.map(({ id, name, posterT }) => ({ id, name, posterT }))
