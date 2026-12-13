@@ -17,7 +17,7 @@ import { launch, openHarness } from './browser.mjs'
 
 const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/assets/styles')
 // The ids of SCENE_IDS in src/lib/settings.ts.
-const scenes = ['canvas', 'canvas-plus', 'together', 'sketch', 'make-real', 'zoom-out', 'connect']
+const scenes = ['canvas', 'canvas-plus', 'together', 'sketch', 'make-real', 'zoom-out', 'connect', 'connect-plus']
 const WIDTH = 640
 
 fs.mkdirSync(outDir, { recursive: true })

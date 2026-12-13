@@ -461,8 +461,9 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         setShapes(editor, shapes)
         // tldraw dims a shape that is being erased. The state is the viewer's own; tldraw has none for a collaborator's eraser.
         editor.setErasingShapes(erasing)
-        // The hand: this canvas is being looked at and moved, the drawing is the team's.
-        setTool(editor, 'hand')
+        // The viewer moves the canvas with the trackpad, which needs no tool and no drag: the select tool stays in hand.
+        // The hand tool would claim a drag that no pointer in the picture makes.
+        setTool(editor, 'select')
         setScribbles(editor, [])
         // tldraw's hand cursor would be painted at the local pointer; keep it out of the picture.
         setPointer(editor, { x: -4000, y: -4000 })
@@ -1065,7 +1066,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
 const looks = new WeakMap<Editor, Map<string, TileLook>>()
 
 /** The shadow of a tile in the flat picture, in CSS pixels: how far it is blurred and how far it falls. */
-const LIGHT_SHADOW = { blur: 30, offset: 10 }
+const LIGHT_SHADOW = { blur: 44, offset: 16 }
 /**
  * On the dark ground a shadow is short and tight. The ground is nearly black
  * (11 of 255), so the whole shadow has six levels of grey to fade through.
@@ -1076,7 +1077,7 @@ const LIGHT_SHADOW = { blur: 30, offset: 10 }
  * and the shadow is a soft edge again. The light ground has thirty levels for
  * the same fade and keeps the long shadow.
  */
-const DARK_SHADOW = { blur: 6, offset: 4 }
+const DARK_SHADOW = { blur: 9, offset: 6 }
 
 /**
  * The tiles as on tldraw's website: white slabs that float over a quieter
@@ -1084,7 +1085,9 @@ const DARK_SHADOW = { blur: 6, offset: 4 }
  * shadow. The tones are tldraw's own (its panel white, its muted greys); the
  * ground is a step darker than tldraw's `low` grey, because on that grey a
  * white tile is 6 % lighter than what it lies on and the picture reads as one
- * pale surface. Flat, the shadow is short, so the logo's tile stays calm.
+ * pale surface. The shadow is large, soft and a little stronger than a UI
+ * panel's, as under the tiles of tldraw's marketing hero: it is what sets a tile
+ * off its ground. On the dark ground the tile's face is lifted a step instead.
  */
 function tileLook(editor: Editor, settings: Settings, radius: number): TileLook {
   const key = `${settings.theme}|${settings.tileShadow}|${radius}`
@@ -1095,7 +1098,8 @@ function tileLook(editor: Editor, settings: Settings, radius: number): TileLook 
 
   const dark = settings.theme === 'dark'
   const token = (name: string, fallback: string) => toHex(getComputedStyle(editor.getContainer()).getPropertyValue(name).trim() || fallback)
-  const face = token('--tl-color-panel', dark ? '#202124' : '#fcfcfc')
+  const panel = token('--tl-color-panel', dark ? '#202124' : '#fcfcfc')
+  const face = dark && settings.tileShadow !== 'off' ? mix(panel, '#ffffff', 0.04) : panel
   const ground = dark ? mix(token('--tl-color-background', '#101011'), '#000000', 0.25) : mix(token('--tl-color-low', '#eef0f2'), '#1e293b', 0.07)
   const ink = dark ? '0, 0, 0' : '30, 41, 59'
   const look: TileLook = {
@@ -1108,8 +1112,8 @@ function tileLook(editor: Editor, settings: Settings, radius: number): TileLook 
       settings.tileShadow === 'off'
         ? null
         : {
-            color: `rgba(${ink}, ${dark ? 0.55 : 0.16})`,
-            contact: `rgba(${ink}, ${dark ? 0.4 : 0.1})`,
+            color: `rgba(${ink}, ${dark ? 0.7 : 0.24})`,
+            contact: `rgba(${ink}, ${dark ? 0.5 : 0.14})`,
             ...(dark ? DARK_SHADOW : LIGHT_SHADOW),
             lift: 3.6,
           },

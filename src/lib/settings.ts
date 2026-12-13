@@ -6,7 +6,7 @@ import { FORMATS } from './types'
  * out of every picker (`scenes` in `src/app/engineAdapter.ts`), so a style can be named here
  * before the engine brings it: `canvas-plus` is a second Canvas, to compare the first with.
  */
-export const SCENE_IDS = ['canvas', 'canvas-plus', 'together', 'sketch', 'make-real', 'zoom-out', 'connect'] as const
+export const SCENE_IDS = ['canvas', 'canvas-plus', 'together', 'sketch', 'make-real', 'zoom-out', 'connect', 'connect-plus'] as const
 export type SceneId = (typeof SCENE_IDS)[number]
 
 /** tldraw's twelve palette colors, in the order of its style panel. */

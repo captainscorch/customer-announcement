@@ -216,6 +216,7 @@ const STYLE_LINES: Record<SceneId, string> = {
   'make-real': 'A sketch, made real',
   'zoom-out': 'One of many on the board',
   connect: 'An arrow to tldraw',
+  'connect-plus': 'Built, then connected',
 }
 
 /** The sample the empty dashboard shows its styles with. */

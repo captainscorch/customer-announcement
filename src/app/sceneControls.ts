@@ -29,6 +29,7 @@ const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
   // The team erases the arrow to tldraw's logo, draws it anew and labels it. tldraw's logo is in the picture, so the
   // "made with tldraw" badge would say it twice and is not offered.
   connect: ['showToolbar', 'showCursors', 'collaborators'],
+  'connect-plus': ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators'],
 }
 
 export function sceneUses(sceneId: SceneId, control: SceneControl): boolean {

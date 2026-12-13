@@ -524,10 +524,10 @@ function showButton(editor: Editor, box: Box, state: ButtonState, busyFor: numbe
   el.style.width = `${box.w}px`
   el.style.height = `${box.h}px`
   const off = state === 'off'
-  el.style.background = off ? 'var(--tl-color-muted-2)' : 'var(--tl-color-selected)'
+  // Hovered and pressed as the app's own main buttons: tldraw's hover and press tints over its blue (`.ca-solid`).
+  const tint = state === 'hover' ? 'var(--tl-color-muted-2)' : state === 'pressed' ? 'var(--tl-color-muted-1)' : 'transparent'
+  el.style.background = off ? 'var(--tl-color-muted-2)' : `linear-gradient(${tint}, ${tint}), var(--tl-color-selected)`
   el.style.color = off ? 'var(--tl-color-text-3)' : 'var(--tl-color-selected-contrast)'
-  el.style.filter = state === 'hover' ? 'brightness(1.08)' : state === 'pressed' ? 'brightness(0.88)' : 'none'
-  el.style.transform = state === 'pressed' ? 'scale(0.96)' : 'none'
   label.style.opacity = state === 'busy' ? '0' : '1'
   spinner.style.display = state === 'busy' ? '' : 'none'
   spinner.style.transform = `rotate(${turn}deg)`

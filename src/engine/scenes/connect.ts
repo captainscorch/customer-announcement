@@ -42,14 +42,14 @@ import { captionRoom, logoAir, restingPlace, TEAM_COLORS, type Box } from './pla
  * `holdFrom` the second by which the label is written, so the diagram stands
  * for 2.6, 2.3 and 2.0 s across the loop's seam.
  */
-const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
+export const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
   calm: { reset: 1.2, holdFrom: 6.6 },
   normal: { reset: 1, holdFrom: 6.7 },
   lively: { reset: 0.85, holdFrom: 6.85 },
 }
-const LABEL = 'builds with'
+export const LABEL = 'builds with'
 /** Keys per second on the arrow's label. */
-const RATE = 11
+export const RATE = 11
 /** tldraw's logo is this many times as wide as it is high (6530 by 1601). */
 const MARK_RATIO = 6530 / 1601
 /** Its height, in CSS px of the stage: about a third of the customer's logo's area, within these bounds. */
@@ -64,12 +64,12 @@ const GAP = 10 + 3.5
 /** How far Peter pulls tldraw's logo out of line, side by side (down) and one above the other (sideways). */
 const NUDGE = { beside: { x: 10, y: 34 }, upright: { x: 46, y: 8 } }
 /** The arrow tool makes an arrow once the pointer has moved this far from where it went down. */
-const MIN_DRAG = 12
+export const MIN_DRAG = 12
 
-const MARK_ID = createShapeId('connect-mark')
-const ARROW_ID = createShapeId('connect-arrow')
-const CAPTION_ID = createShapeId('caption')
-const TEAM = ['connect-1', 'connect-2', 'connect-3']
+export const MARK_ID = createShapeId('connect-mark')
+export const ARROW_ID = createShapeId('connect-arrow')
+export const CAPTION_ID = createShapeId('caption')
+export const TEAM = ['connect-1', 'connect-2', 'connect-3']
 
 /** tldraw's logo in ink, and in white for the dark canvas. */
 const markSvg = tldrawLogoSvg.slice(tldrawLogoSvg.indexOf('<svg'))
@@ -133,7 +133,7 @@ export const connect: Scene = {
 
 // ─────────────────────────── Layout ───────────────────────────
 
-interface Layout {
+export interface Layout {
   logo: Box
   /** tldraw's logo, in line with the customer's. */
   mark: Box
@@ -149,7 +149,7 @@ interface Layout {
  * leaves the customer's logo larger. It is as large as in the other scenes
  * where the frame has the room, and smaller where tldraw's logo needs it.
  */
-function layoutOf(frame: Frame, logo: PreparedLogo, settings: Settings): Layout {
+export function layoutOf(frame: Frame, logo: PreparedLogo, settings: Settings): Layout {
   const { safe } = frame
   const room = captionRoom(frame, settings)
   const below = room.gap + room.height
@@ -191,9 +191,9 @@ function layoutOf(frame: Frame, logo: PreparedLogo, settings: Settings): Layout 
   }
 }
 
-const middleOf = (box: Box): Pt => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
-const between = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
-const toward = (a: Pt, b: Pt, d: number): Pt => {
+export const middleOf = (box: Box): Pt => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
+export const between = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
+export const toward = (a: Pt, b: Pt, d: number): Pt => {
   const l = distance(a, b) || 1
   return { x: a.x + ((b.x - a.x) * d) / l, y: a.y + ((b.y - a.y) * d) / l }
 }
@@ -205,7 +205,7 @@ const shifted = (box: Box, by: Pt): Box => ({ ...box, x: box.x + by.x, y: box.y 
  * so a mark with empty corners or a wordmark that ends low has the arrow as
  * close as a word that fills its box.
  */
-function startOf(logo: PreparedLogo, box: Box, target: Pt): Pt {
+export function startOf(logo: PreparedLogo, box: Box, target: Pt): Pt {
   const { trace } = logo
   const k = box.w / trace.width
   const points: Pt[] = []
@@ -228,7 +228,7 @@ function startOf(logo: PreparedLogo, box: Box, target: Pt): Pt {
  * `start` to the box's middle meets the box, `GAP` short of it (tldraw's
  * `getStraightArrowInfo` for an image, which has no stroke of its own).
  */
-function boundEnd(start: Pt, box: Box): Pt {
+export function boundEnd(start: Pt, box: Box): Pt {
   const c = middleOf(box)
   const dx = c.x - start.x
   const dy = c.y - start.y
@@ -242,7 +242,7 @@ function boundEnd(start: Pt, box: Box): Pt {
 
 // ─────────────────────────── Shapes ───────────────────────────
 
-function markShape(editor: Editor, box: Box, theme: 'light' | 'dark'): TLShapePartial {
+export function markShape(editor: Editor, box: Box, theme: 'light' | 'dark'): TLShapePartial {
   const id = MARK_ASSET[theme]
   if (!editor.getAsset(id)) {
     editor.createAssets([AssetRecordType.create({ id, type: 'image', props: { name: 'tldraw', src: MARK_SRC[theme], w: 6530, h: 1601, mimeType: 'image/svg+xml', isAnimated: false } })])
@@ -263,7 +263,7 @@ function markShape(editor: Editor, box: Box, theme: 'light' | 'dark'): TLShapePa
  * to tldraw's logo itself; `tip` is then the point it draws it to anyway.
  * Above both logos, where tldraw puts an arrow that is bound to them.
  */
-function arrowShape(start: Pt, tip: Pt, label: string): TLShapePartial {
+export function arrowShape(start: Pt, tip: Pt, label: string): TLShapePartial {
   const x = Math.round(start.x * 10) / 10
   const y = Math.round(start.y * 10) / 10
   return {
@@ -298,7 +298,7 @@ function arrowShape(start: Pt, tip: Pt, label: string): TLShapePartial {
  * tldraw's logo, not to a point on it, so the arrow ends at its edge. `create`
  * false takes it away where it is not wanted, true adds it where it is.
  */
-function setBindings(editor: Editor, bound: boolean, create: boolean) {
+export function setBindings(editor: Editor, bound: boolean, create: boolean) {
   if (!editor.getShape(ARROW_ID)) return
   const have = editor.getBindingsFromShape(ARROW_ID, 'arrow') as TLArrowBinding[]
   if (!create) {

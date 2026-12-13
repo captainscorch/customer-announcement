@@ -22,8 +22,8 @@ const INSET = 8
 /**
  * A square or upright picture has less room beside the toolbar than the
  * badge is wide. There the badge is made smaller, down to this share of its
- * size, instead of being moved up over the toolbar: above it, it stood five
- * times as far from the bottom edge as from the right one.
+ * size. Where even that does not fit, it goes to the top right corner of the
+ * safe zone: tldraw's toolbar stays centred, it never makes room for the badge.
  */
 const MIN_SCALE = 0.8
 
@@ -59,8 +59,11 @@ export function createMark(): HTMLCanvasElement {
  * tldraw's toolbar. One rule for every format: a feed that rounds or crops
  * the corners, or a reel that covers the bottom strip, leaves the sender's
  * mark in the picture, and its padding is the same to the right and below.
- * Only if something else of tldraw's stands in that corner (the license
- * notice of an unlicensed build) does the badge move up, above it. The SDK's license
+ * Where there is no room beside the centred toolbar it stands in the top right
+ * corner, as far from the top as from the right. The badge is an overlay of
+ * the stage: tldraw's toolbar never moves for it. Only if something else of
+ * tldraw's stands in that corner (the license notice of an unlicensed build)
+ * does the badge move aside, above or below it. The SDK's license
  * notice is not the engine's to move and stays in the corner of the editor.
  * Resolves to where the mark stands, in CSS pixels of the stage. Resolves to
  * null, and leaves the mark hidden, if the license shows tldraw's own
@@ -85,7 +88,8 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   // What stands beside the badge's place and reaches into it: the toolbar, in a narrow picture.
   const beside = obstacles.filter((o) => o.top < bottom + CLEARANCE && o.bottom > bottom - MARK.height - CLEARANCE && o.left < right - MARK.width - CLEARANCE && o.right > right - MARK.width - CLEARANCE)
   const room = Math.min(MARK.width, ...beside.map((o) => right - o.right - CLEARANCE))
-  const size = room >= MARK.width * MIN_SCALE ? room / MARK.width : 1
+  const fits = room >= MARK.width * MIN_SCALE
+  const size = fits ? room / MARK.width : 1
   // In whole export pixels and in the badge's own 3:1, both outer edges rounded down alike: the gap
   // below is then exactly the gap to the right, where a CSS pixel split by the scale cost half a pixel.
   const heightPx = Math.floor(MARK.height * size * scale)
@@ -94,12 +98,14 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   const height = heightPx / scale
 
   const left = right - width
-  let top = bottom - height
-  // Move up until nothing is in the way; every step clears one obstacle for good.
+  // Bottom right beside the toolbar, or top right, `INSET` from the safe zone's edges either way.
+  const below = fits
+  let top = below ? bottom - height : Math.ceil((safe.top + INSET) * scale) / scale
+  // Clear of whatever else of tldraw's stands there (the license notice): up from the bottom, down from the top.
   for (let step = 0; step <= obstacles.length; step++) {
     const hit = obstacles.find((o) => o.left < right + CLEARANCE && o.right > left - CLEARANCE && o.top < top + height + CLEARANCE && o.bottom > top - CLEARANCE)
     if (!hit) break
-    top = hit.top - CLEARANCE - height
+    top = below ? hit.top - CLEARANCE - height : hit.bottom + CLEARANCE
   }
 
   const image = new Image()

@@ -70,15 +70,32 @@ body {
 
 /* ── Buttons ── */
 
-/* The main action: tldraw's selected-tool look. */
+/*
+ * The main action: tldraw's selected-tool look. Hovered and pressed, it takes the tints tldraw lays
+ * over any hovered (`--tl-color-muted-2`) and pressed (`--tl-color-muted-1`) button, over its blue:
+ * neither the SDK's filled tool nor tldraw.com's `tla-button__primary` has a blue of its own for them.
+ */
 .ca-solid {
+  --ca-solid-tint: transparent;
   color: var(--tl-color-selected-contrast);
   padding: 0 16px;
 }
 
 .ca-solid::after {
-  background: var(--tl-color-selected);
+  background:
+    linear-gradient(var(--ca-solid-tint), var(--ca-solid-tint)),
+    var(--tl-color-selected);
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .ca-solid:not(:disabled, [data-disabled]):hover {
+    --ca-solid-tint: var(--tl-color-muted-2);
+  }
+}
+
+.ca-solid:not(:disabled, [data-disabled]):active {
+  --ca-solid-tint: var(--tl-color-muted-1);
 }
 
 .ca-solid:disabled::after {

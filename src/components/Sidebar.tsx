@@ -176,11 +176,12 @@ export function Sidebar({
     return changed ? () => onReset(keys) : undefined
   }
 
-  // On rails unless "More options" is on: the video's theme and the extra large stroke are put
-  // away. One that a video already uses stays, so no setting is out of reach.
+  // Visible are the dials Steve names: style, logo and its color, size, color source, fill, caption,
+  // motion, shadow, formats and export. Everything else waits behind "More options". One that a
+  // video already sets off its default stays in sight, so no setting is out of reach.
   const { moreOptions, setMoreOptions } = useMoreOptions()
-  const showTheme = moreOptions || settings.theme !== DEFAULT_SETTINGS.theme
-  const strokeItems = moreOptions || settings.strokeSize === 'xl' ? STROKE_ITEMS : STROKE_ITEMS.filter((item) => item.value !== 'xl')
+  const offDefault = (...keys: (keyof Settings)[]) => keys.some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]))
+  const more = (...keys: (keyof Settings)[]) => moreOptions || offDefault(...keys)
 
   // In ink the pen draws in tldraw's black, whatever color is set here: the row would change nothing.
   const inked = isInked(logo, settings)
@@ -331,25 +332,27 @@ export function Sidebar({
               onChange={(v) => update('paletteColor', v)}
             />
           )}
-          <Row label="Stroke">
-            <IconPicker
-              title="Stroke"
-              value={settings.strokeSize}
-              items={strokeItems}
-              onChange={(v) => update('strokeSize', v)}
-            />
-          </Row>
+          {more('strokeSize') && (
+            <Row label="Stroke">
+              <IconPicker
+                title="Stroke"
+                value={settings.strokeSize}
+                items={STROKE_ITEMS}
+                onChange={(v) => update('strokeSize', v)}
+              />
+            </Row>
+          )}
           {uses('fill') && (
             <Row label="Fill">
               <IconPicker title="Fill" value={settings.fill} items={FILL_ITEMS} onChange={(v) => update('fill', v)} />
             </Row>
           )}
-          {uses('dash') && (
+          {uses('dash') && more('dash') && (
             <Row label="Dash">
               <IconPicker title="Dash" value={settings.dash} items={DASH_ITEMS} onChange={(v) => update('dash', v)} />
             </Row>
           )}
-          {showTheme && (
+          {more('theme') && (
             <Row label="Theme">
               <TextPicker title="Theme" value={settings.theme} items={THEME_ITEMS} onChange={(v) => update('theme', v)} />
             </Row>
@@ -359,10 +362,10 @@ export function Sidebar({
               <TextPicker title="Tile shadow" value={settings.tileShadow} items={SHADOW_ITEMS} onChange={(v) => update('tileShadow', v)} />
             </Row>
           )}
-          {uses('showToolbar') && (
+          {uses('showToolbar') && more('showToolbar') && (
             <Toggle label="Show toolbar" checked={settings.showToolbar} onChange={(v) => update('showToolbar', v)} />
           )}
-          {uses('showTldrawMark') && (
+          {uses('showTldrawMark') && more('showTldrawMark') && (
             <Toggle
               label="tldraw logo"
               checked={settings.showTldrawMark}
@@ -381,7 +384,7 @@ export function Sidebar({
           />
         </Section>
 
-        {uses('showCursors') && (
+        {uses('showCursors') && more('showCursors', 'collaborators') && (
           <Section
             title="People"
             onReset={uses('collaborators') ? resetFor('showCursors', 'collaborators') : resetFor('showCursors')}
