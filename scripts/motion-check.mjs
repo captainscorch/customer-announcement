@@ -43,8 +43,8 @@ const jsonOut = option('json', '')
 const trace = option('trace', '')
 
 const FRAMES = 240
-/** Who draws in each scene: the id of the pointer or of the presence record. */
-const PEN = { sketch: 'pointer', together: 'together-1', canvas: 'customer' }
+/** Who draws in each scene: the ids of the pointer or of the presence records. */
+const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-1', 'team-2'], 'canvas-plus': ['team-1'] }
 
 const browser = await launch()
 const rows = []
@@ -127,7 +127,7 @@ try {
         }, FRAMES)
         await page.close()
 
-        const penId = PEN[scene]
+        const penIds = PEN[scene] ?? []
         const drawFrames = frames.map((f, i) => (f.drawing ? i : -1)).filter((i) => i >= 0)
         const penFrom = drawFrames[0] ?? -1
         const penTo = drawFrames[drawFrames.length - 1] ?? -1
@@ -141,12 +141,12 @@ try {
             if (!before) continue
             const v = Math.hypot(now.x - before.x, now.y - before.y)
             // The pen draws while a line grows: in this frame, or in the one before it that the line was closed in.
-            const kind = id === penId && i >= penFrom && i <= penTo + 1 && (frames[i].drawing || frames[i - 1].drawing) ? 'pen' : 'travel'
+            const kind = penIds.includes(id) && i >= penFrom && i <= penTo + 1 && (frames[i].drawing || frames[i - 1].drawing) ? 'pen' : 'travel'
             if (v > best[kind].v) best[kind] = { v, id, second: i / 30 }
             if (id === trace && v > 20) console.log(`  ${id} frame ${i} (${(i / 30).toFixed(2)} s) ${v.toFixed(1)} px ${kind}`)
             total += v
             // A move: a cursor that was at rest sets off. The pen's hops between contours are one stretch of work, not moves.
-            const sets = v > 1 && !moving[id] && kind === 'travel' && !(id === penId && i >= penFrom && i <= penTo + 1)
+            const sets = v > 1 && !moving[id] && kind === 'travel' && !(penIds.includes(id) && i >= penFrom && i <= penTo + 1)
             if (sets) moves++
             moving[id] = v > 1
           }

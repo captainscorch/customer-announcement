@@ -35,7 +35,8 @@ export const SPEEDS = ['calm', 'normal', 'lively'] as const
 export const STROKE_SIZES = ['s', 'm', 'l', 'xl'] as const
 export const FILLS = ['none', 'semi', 'solid', 'pattern'] as const
 export const DASHES = ['draw', 'solid', 'dashed', 'dotted'] as const
-export const TILE_SHADOWS = ['off', 'soft', 'strong'] as const
+/** On or off. A third, stronger shadow was a quarter more blur and reach, and nobody could tell it from soft. */
+export const TILE_SHADOWS = ['off', 'soft'] as const
 
 /**
  * What a user can dial in for one video. The engine reads these; a scene may ignore
@@ -276,7 +277,8 @@ export function normalizeSettings(raw: unknown): Settings {
     caption: typeof caption === 'string' ? cleanCaption(caption) : d.caption,
     showToolbar: flag(r.showToolbar, d.showToolbar),
     showTldrawMark: flag(r.showTldrawMark, d.showTldrawMark),
-    tileShadow: oneOf(r.tileShadow, TILE_SHADOWS, d.tileShadow),
+    // A video saved with the strong shadow, which is gone, keeps a shadow.
+    tileShadow: r.tileShadow === 'strong' ? 'soft' : oneOf(r.tileShadow, TILE_SHADOWS, d.tileShadow),
     formats,
   }
 }

@@ -1,6 +1,6 @@
 import { domToCanvas } from 'modern-screenshot'
 import { Box, type TLShapeId } from 'tldraw'
-import { capturePlane } from './scenes/canvas-plane'
+import { capturePlane, capturePlaneUi } from './scenes/canvas-plane'
 import type { Painter, StageParts } from './stage'
 
 /**
@@ -101,7 +101,17 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
       if (ui?.key !== key) {
         ui = { key, image: await domToCanvas(uiLayer, { width: editorBox.w, height: editorBox.h, scale }) }
       }
+      // A Canvas scene tilts the interface with its viewport; the raster is the flat layer, drawn through the same turn.
+      const turn = capturePlaneUi(editor)
+      fctx.save()
+      if (turn) {
+        const k = editorBox.w / container.offsetWidth
+        fctx.translate(editorBox.x + turn.x * k, editorBox.y + turn.y * k)
+        fctx.transform(turn.a, turn.b, turn.c, turn.d, 0, 0)
+        fctx.translate(-(editorBox.x + turn.x * k), -(editorBox.y + turn.y * k))
+      }
       fctx.drawImage(ui.image, editorBox.x, editorBox.y, editorBox.w, editorBox.h)
+      fctx.restore()
     }
 
     // The SDK's license notice is part of the picture, as in the other capture path.

@@ -2,12 +2,12 @@ import { createShapeId, type Editor, type TLShapeId, type TLShapePartial } from 
 import type { PreparedLogo } from '../../../lib/logo'
 import type { Settings } from '../../../lib/settings'
 import { LOOP_SECONDS } from '../../../lib/types'
+import { captionClick, captionShapes, planTyping, typedBy, typingTime, type Typing } from '../../caption'
 import { fitLogo } from '../../fit'
 import { getFrame } from '../../frame'
 import { along, bowAround, entering, hand, leaving, lerp, lerpPt, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
 import { strokeColor } from '../../palette'
 import {
-  captionShape,
   drawProps,
   logoImageShape,
   LOGO_SHAPE_ID,
@@ -178,14 +178,12 @@ export const together: Scene = {
       const image = logoImageShape(editor, logo, layout.logo, 1, orderKey(0))
       const build = buildOf(logo, layout, settings)
       const layers = build.layers
-      const caption = (opacity: number) =>
-        layout.caption && opacity >= 0.01
-          ? [captionShape(CAPTION_ID, settings.caption.trim(), layout.caption, { color: 'black', size: layout.caption.size }, opacity, orderKey(layers + 5))]
-          : []
+      // The caption stands until the logo is cleared, and is written anew in the round, by whoever is free first.
+      const caption = layout.caption ? captionShapes(CAPTION_ID, settings.caption.trim(), layout.caption, 'black', s < clear ? null : build.typing, s, orderKey(layers + 5)) : []
 
       // ── Shapes: the finished logo, except while it is being built ──
       const moment = s >= clear && s < build.merge ? build.at(s, image) : null
-      shapes = moment ? [...moment.shapes, ...caption(moment.captionOpacity)] : [{ ...image, index: orderKey(layers + 4) }, ...caption(1)]
+      shapes = moment ? [...moment.shapes, ...caption] : [{ ...image, index: orderKey(layers + 4) }, ...caption]
 
       // ── People: rest beside the logo → clear it → build → step aside ──
       CAST.forEach((member, who) => {
@@ -222,7 +220,6 @@ interface Act {
 
 interface Moment {
   shapes: TLShapePartial[]
-  captionOpacity: number
   people: [Act, Act, Act]
 }
 
@@ -235,6 +232,8 @@ interface Build {
   finisher: number
   /** The second each one leaves their resting place. */
   leave: [number, number, number]
+  /** When the caption is written, or null without one. */
+  typing: Typing | null
   /** Where cursor `who` is at second `u`, counted from `leave[who]` through one whole loop. */
   cursor(who: number, u: number): Pt
   /** The shapes at second `s` between Delete and the merge, and who holds what. `image` is the whole logo as an image shape. */
@@ -280,6 +279,38 @@ function cursorsOf(legs: Leg[][], parked: number[], park: Pt[], pen: (u: number)
   }
 }
 
+/**
+ * The way back to one's place for whoever is free first, by way of the caption if there is one: over to where its line
+ * will stand, a click with the text tool, a step off the line, the keys, and then back. The others build on meanwhile.
+ *
+ * @param from The second they are free, at `a`.
+ * @param by The second the logo is whole: the caption stands by then, typed faster if it has to be.
+ */
+function writing(layout: Layout, settings: Settings, from: number, by: number, a: Pt, home: Pt, go: (a: Pt, b: Pt, min?: number) => number, bow?: number): { legs: Leg[]; parked: number; typing: Typing | null } {
+  const text = settings.caption.trim()
+  if (!layout.caption || !text) {
+    const parked = from + go(a, home)
+    return { legs: [{ from, to: parked, a, b: home, bow }], parked, typing: null }
+  }
+  const line = captionClick(layout.caption)
+  // Off the line, so the arrow and its name tag do not stand on what is being written.
+  const off = { x: line.x + 16, y: line.y + 26 }
+  const click = from + go(a, line)
+  // Written with all the time it wants, unless the logo is whole before that: the hold shows the caption too.
+  const back = go(off, home)
+  const typing = planTyping(text, click, Math.min(click + typingTime(text), by, LOOP_SECONDS - SEAM - 0.05 - back - 0.2))
+  const leave = typedBy(typing) + 0.2
+  return {
+    legs: [
+      { from, to: click, a, b: line },
+      { from: click + 0.1, to: click + 0.1 + go(line, off, 0.2), a: line, b: off, bow: 0 },
+      { from: leave, to: leave + back, a: off, b: home },
+    ],
+    parked: leave + back,
+    typing,
+  }
+}
+
 /** The one who clears the logo: over to it by `reset`, a click, Delete. Returns the point on the logo and the move there. */
 function clearing(layout: Layout, from: Pt, reset: number, limit: number): { target: Pt; leg: Leg } {
   // Where the logo is nearest to them, well inside it: the way there has to fit into the lead-in.
@@ -298,7 +329,8 @@ function clearing(layout: Layout, from: Pt, reset: number, limit: number): { tar
  */
 function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
   const { frame, park } = layout
-  const beats = BEATS[settings.speed]
+  // The speed's manners, as far as the round has time for them: see "The round's length" below.
+  let beats = BEATS[settings.speed]
   const clear = beats.reset + SELECT_HOLD
   // How fast this hand moves, alone and with something in tow.
   const tempo = TEMPO[settings.speed]
@@ -346,8 +378,9 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   }
   const pickUp = { x: carryFrom.x + grab.x, y: carryFrom.y + grab.y }
   // Set down where it belongs, or a little short of it and too high, to be pushed home later.
-  const dropped = beats.nudge ? { x: carry.x + side * NUDGE.x, y: carry.y - NUDGE.y, w: carry.w, h: carry.h } : carry
-  const setDown = { x: dropped.x + grab.x, y: dropped.y + grab.y }
+  const droppedAt = (nudge: boolean): Box => (nudge ? { x: carry.x + side * NUDGE.x, y: carry.y - NUDGE.y, w: carry.w, h: carry.h } : carry)
+  const setDownAt = (nudge: boolean) => ({ x: droppedAt(nudge).x + grab.x, y: droppedAt(nudge).y + grab.y })
+  let setDown = setDownAt(beats.nudge)
   const home = { x: carry.x + grab.x, y: carry.y + grab.y }
   // Where the cursor crosses the edge on its way to fetch: just far enough that its tag is gone.
   const outPoint = { x: side < 0 ? -(layout.reach[MOVES] + 8) : frame.width + 8, y: lerp(park[MOVES].y, pickUp.y, 0.6) }
@@ -366,7 +399,8 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const centre = { x: layout.logo.x + layout.logo.w / 2, y: layout.logo.y + layout.logo.h / 2 }
   const out: Leg = { from: clear, to: clear + go(park[MOVES], outPoint), a: park[MOVES], b: outPoint, pace: leaving }
   const dragFrom = Math.max(clear + 0.45, out.to)
-  const dragTo = dragFrom + Math.max(0.75, travelTime(pickUp, setDown, 0, dragLimit, PEAK.entering))
+  const dragTime = (to: Pt) => Math.max(0.75, travelTime(pickUp, to, 0, dragLimit, PEAK.entering))
+  let dragTo = dragFrom + dragTime(setDown)
   const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
   // What whoever fetched does between setting the part down and the brush. `wait` is how long they stand aside.
   const between = (wait: number) => {
@@ -397,14 +431,29 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   }
 
   // ── The round's length: the longest chain of moves is the fetcher's, and the last one is back in place before the loop's seam ──
-  const soonest = between(0.3)
-  const chain = soonest.free + soonest.toBrush + 0.05 + brushTime + 0.03
-  const merge = Math.max(chain, Math.min(beats.merge, LOOP_SECONDS - SEAM - SETTLE - go(brushTo, park[MOVES])))
+  // A lively hand steps aside and comes back to push the part home. Where a wide part's long ways leave no time for
+  // that before the merge the speed asks for, the push is left out, then the step aside: the hold keeps its length and
+  // everybody is back in place before the seam. Such a round is no busier than a normal one.
+  const latest = Math.min(BEATS[settings.speed].merge, LOOP_SECONDS - SEAM - SETTLE - go(brushTo, park[MOVES]))
+  const chainOf = () => {
+    const soonest = between(0.3)
+    return { soonest, chain: soonest.free + soonest.toBrush + 0.05 + brushTime + 0.03 }
+  }
+  let { soonest, chain } = chainOf()
+  for (const plainer of [{ nudge: false }, { nudge: false, aside: false }]) {
+    if (chain <= latest) break
+    beats = { ...beats, ...plainer }
+    setDown = setDownAt(beats.nudge)
+    dragTo = dragFrom + dragTime(setDown)
+    ;({ soonest, chain } = chainOf())
+  }
+  const merge = Math.max(chain, latest)
   const brushEnd = merge - 0.03
   const brushStart = brushEnd - brushTime
   // With time to spare, a part is pushed home in the middle of the round, not right after it came in.
   const plan = between(0.3 + Math.max(0, brushStart - 0.15 - soonest.toBrush - soonest.free) * 0.55)
   const { nudgeFrom, nudgeTo } = plan
+  const dropped = droppedAt(beats.nudge)
   // Over to where the brush starts: at once for a calm hand, which waits there; just in time for the others.
   const toCorner = beats.aside ? Math.max(plan.free, brushStart - 0.15 - plan.toBrush) : plan.free
   const stepOut = merge + SETTLE
@@ -444,7 +493,18 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const pulling = pullOf(pullFrom, pullTime, beats.pulls)
   const pullTo = pulling.to
   const midCorner = lerpPt(smallCorner, fullCorner, FIRST_PULL)
-  parked[RESIZES] = pullTo + 0.2 + go(fullCorner, park[RESIZES])
+  // Whoever pulled a part to size is done in the middle of the round, and writes the caption. Where the pull comes
+  // late (a part that is pushed home first, a lively hand), whoever drew is free sooner and writes it instead.
+  const afterPull = writing(layout, settings, pullTo + 0.2, merge, fullCorner, park[RESIZES], go, bowAround(fullCorner, park[RESIZES], centre))
+  const afterDraw = writing(layout, settings, drawTo + 0.1, merge, lastPoint, park[DRAWS], go)
+  const unhurried = (typing: Typing | null) => !typing || typing.to - typing.from >= [...settings.caption.trim()].length / 12
+  const penWrites = !unhurried(afterPull.typing) && afterDraw.typing !== null && afterDraw.typing.click < afterPull.typing!.click
+  const written = penWrites ? afterDraw : afterPull
+  if (penWrites) {
+    parked[DRAWS] = written.parked
+    drawer.splice(-1, 1, ...written.legs)
+    parked[RESIZES] = pullTo + 0.2 + go(fullCorner, park[RESIZES])
+  } else parked[RESIZES] = written.parked
   const resizer: Leg[] = [
     approach,
     { from: clear + 0.2, to: clear + 0.2 + go(target, smallCorner), a: target, b: smallCorner },
@@ -454,7 +514,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
           { from: pulling.secondFrom, to: pulling.to, a: midCorner, b: fullCorner, bow: 0 },
         ]
       : [{ from: pulling.from, to: pulling.to, a: smallCorner, b: fullCorner, bow: 0 }]),
-    { from: pullTo + 0.2, to: parked[RESIZES], a: fullCorner, b: park[RESIZES], bow: bowAround(fullCorner, park[RESIZES], centre) },
+    ...(penWrites ? [{ from: pullTo + 0.2, to: parked[RESIZES], a: fullCorner, b: park[RESIZES], bow: bowAround(fullCorner, park[RESIZES], centre) }] : written.legs),
   ]
   const scaleAt = (s: number) => lerp(smallScale, 1, pulling.at(s))
 
@@ -465,6 +525,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
     merge,
     finisher: MOVES,
     leave: [drawer[0].from, clear, approach.from],
+    typing: written.typing,
     cursor,
 
     at(s, image) {
@@ -497,7 +558,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
       }
       const resizer: Act = { selected: s >= paste && s < pullTo + 0.08 ? [partId(resized)] : [] }
 
-      return { shapes, captionOpacity: fade.logo, people: [{ selected: [] }, mover, resizer] }
+      return { shapes, people: [{ selected: [] }, mover, resizer] }
     },
   }
 }
@@ -568,14 +629,16 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
 
   const centre = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
   const stepOut = merge + SETTLE
-  const parked = [drawTo + 0.05 + go(lastPoint, park[DRAWS]), handover + 0.05 + go(dropPoint, park[MOVES]), stepOut + go(fullCorner, park[RESIZES])]
+  // Whoever drew is done first, and writes the caption while the drawing is moved and pulled to size.
+  const written = writing(layout, settings, drawTo + 0.05, merge, lastPoint, park[DRAWS], go)
+  const parked = [written.parked, handover + 0.05 + go(dropPoint, park[MOVES]), stepOut + go(fullCorner, park[RESIZES])]
 
   const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo })
   const drawer: Leg[] = [
     { from: clear + 0.1, to: drawFrom, a: park[DRAWS], b: firstPoint },
     // The pen itself does the drawing (`penOn`); this only says where it stands afterwards.
     { from: drawTo - 0.01, to: drawTo, a: firstPoint, b: lastPoint },
-    { from: drawTo + 0.05, to: parked[DRAWS], a: lastPoint, b: park[DRAWS] },
+    ...written.legs,
   ]
   // A calm hand stays in its place until the drawing is done. The others come over and watch it from beside the drawing.
   const toGrip = go(beats.aside ? hover : park[MOVES], gripPoint)
@@ -611,6 +674,7 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
     merge,
     finisher: RESIZES,
     leave: [clear + 0.1, mover[0].from, approach.from],
+    typing: written.typing,
     cursor: cursorsOf([drawer, mover, resizer], parked, park, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, draft, 1) : null)),
 
     at(s, image) {
@@ -622,7 +686,7 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
 
       const mover: Act = { selected: s >= grip && s < handover ? drawing : [] }
       const resizer: Act = { selected: s >= handover ? drawing : [] }
-      return { shapes, captionOpacity: fade.logo, people: [{ selected: [] }, mover, resizer] }
+      return { shapes, people: [{ selected: [] }, mover, resizer] }
     },
   }
 }
@@ -666,7 +730,7 @@ function penOn(strokes: Stroke[], s: number, origin: Pt, scale: number): Pt | nu
 }
 
 /** A part of the logo: the image shape, cropped as tldraw's crop tool would. `crop` is in fractions of the image. */
-function cropShape(image: TLShapePartial, id: TLShapeId, box: Box, crop: Box, opacity: number, index: ReturnType<typeof orderKey>): TLShapePartial {
+export function cropShape(image: TLShapePartial, id: TLShapeId, box: Box, crop: Box, opacity: number, index: ReturnType<typeof orderKey>): TLShapePartial {
   const props = {
     ...(image.props as object),
     w: box.w,

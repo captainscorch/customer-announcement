@@ -115,11 +115,6 @@ const SPEED_ITEMS: PickerItem<Settings['speed']>[] = [
   { value: 'normal', label: 'Normal' },
   { value: 'lively', label: 'Lively' },
 ]
-const SHADOW_ITEMS: PickerItem<Settings['tileShadow']>[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'soft', label: 'Soft' },
-  { value: 'strong', label: 'Strong' },
-]
 
 export function Sidebar({
   header,
@@ -343,14 +338,7 @@ export function Sidebar({
             </Row>
           )}
           {uses('tileShadow') && (
-            <Row label="Shadow">
-              <TextPicker
-                title="Shadow"
-                value={settings.tileShadow}
-                items={SHADOW_ITEMS}
-                onChange={(v) => update('tileShadow', v)}
-              />
-            </Row>
+            <Toggle label="Tile shadow" checked={settings.tileShadow !== 'off'} onChange={(v) => update('tileShadow', v ? 'soft' : 'off')} />
           )}
           {uses('showToolbar') && (
             <Toggle label="Show toolbar" checked={settings.showToolbar} onChange={(v) => update('showToolbar', v)} />

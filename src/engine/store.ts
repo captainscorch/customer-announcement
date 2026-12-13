@@ -217,7 +217,7 @@ export function showUndone(editor: Editor, key: readonly unknown[], entries: (()
 }
 
 /** Select a tool, as a click on the toolbar does. */
-export function setTool(editor: Editor, id: 'select' | 'draw' | 'eraser' | 'hand') {
+export function setTool(editor: Editor, id: 'select' | 'draw' | 'eraser' | 'hand' | 'text') {
   if (editor.getCurrentToolId() !== id) editor.setCurrentTool(id)
 }
 

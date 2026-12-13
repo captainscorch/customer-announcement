@@ -2,11 +2,11 @@ import { createShapeId, type Editor, type TLShapePartial } from 'tldraw'
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { FPS, LOOP_SECONDS } from '../../lib/types'
+import { captionClick, captionShapes, planTyping, typedBy, typingTime } from '../caption'
 import { fitLogo } from '../fit'
 import { getFrame, logoSize, type Frame } from '../frame'
 import { clearSpace, glide, lerpPt, partialLoop, pointOnLoop, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
 import {
-  captionShape,
   drawProps,
   logoImageShape,
   orderKey,
@@ -99,8 +99,10 @@ export const sketch: Scene = {
     const fitted = fitLogo(logo, layout.logo.w, STROKE_WIDTH[settings.strokeSize] + 1)
     const count = fitted.contours.length
     // What the rewind takes back, one undo each: the strokes and the fills of the shapes with counters.
-    const steps = countRoundSteps(fitted, settings)
-    const beats = beatsOf(steps, settings.speed)
+    const caption = layout.caption ? settings.caption.trim() : ''
+    // The caption is one more step of the round: the text, typed in one go, is one undo.
+    const steps = countRoundSteps(fitted, settings) + (caption ? 1 : 0)
+    const beats = beatsOf(steps, settings.speed, caption)
     const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
     // How fast this hand moves the pen when it is not drawing.
     const limit = SPEED.cursor * TEMPO[settings.speed].haste
@@ -108,11 +110,18 @@ export const sketch: Scene = {
     // ── The pen's way: rest → first point → strokes → rest. While the logo stands, the pen stands beside it. ──
     const first = count ? toPage(fitted.contours[0].points[0]) : layout.rest
     const last = count ? toPage(fitted.contours[count - 1].points[0]) : layout.rest
-    // Off the logo as soon as it is done, and at rest before the loop's seam.
-    const parked = Math.min(LOOP_SECONDS - SEAM, beats.drawTo + travelTime(last, layout.rest, undefined, limit))
     const waiting = layout.rest
     const approachFrom = Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, first, undefined, limit)))
-    const strokes = planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.drawTo, approach: approachFrom })
+    const strokes = planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.penTo, approach: approachFrom })
+    // With a caption the pen is done sooner and writes it: the text tool, a click where the line will stand, the keys.
+    // It may still be writing while the sketch resolves, and is done, caret and all, before the loop's seam.
+    const line = layout.caption && caption ? captionClick(layout.caption) : null
+    const click = beats.penTo + (line ? travelTime(last, line, undefined, limit) : 0)
+    const typing = line ? planTyping(caption, click, LOOP_SECONDS - SEAM - 0.05 - travelTime(line, layout.rest, undefined, limit)) : null
+    // Off the logo as soon as the work is done, and at rest before the loop's seam.
+    const free = typing ? typedBy(typing) : beats.penTo
+    const from = line ?? last
+    const parked = Math.min(LOOP_SECONDS - SEAM, free + travelTime(from, layout.rest, undefined, limit))
 
     const stroke = (item: Stroke, points: Pt[], done: boolean, opacity: number, style = item.style): TLShapePartial => ({
       id: strokeId(item.index),
@@ -124,13 +133,9 @@ export const sketch: Scene = {
       opacity,
       props: drawProps(points, style, done),
     })
-    const finished = (opacity: number): TLShapePartial[] => {
-      const shapes = [logoImageShape(editor, logo, layout.logo, opacity, orderKey(count * 4))]
-      if (layout.caption) {
-        shapes.push(captionShape(CAPTION_ID, settings.caption.trim(), layout.caption, { color: 'black', size: layout.caption.size }, opacity, orderKey(count * 4 + 1)))
-      }
-      return shapes
-    }
+    const finished = (opacity: number): TLShapePartial[] => [logoImageShape(editor, logo, layout.logo, opacity, orderKey(count * 4))]
+    /** The caption as it stands at second `q`; written out for `Infinity`. */
+    const written = (q: number): TLShapePartial[] => (layout.caption && caption ? captionShapes(CAPTION_ID, caption, layout.caption, 'black', q === Infinity ? null : typing, q, orderKey(count * 4 + 1)) : [])
 
     const rewinding = s >= beats.reset && s < beats.drawFrom
     const shapes: TLShapePartial[] = []
@@ -138,7 +143,7 @@ export const sketch: Scene = {
     let active = strokes[count - 1]
     let pen: Pt | null = null
 
-    if (s >= approachFrom && s < beats.drawTo) {
+    if (s >= approachFrom && s < beats.penTo) {
       for (const item of strokes) {
         if (s >= item.travelFrom) active = item
         if (s >= item.travelFrom && s < item.drawTo) {
@@ -164,14 +169,18 @@ export const sketch: Scene = {
       // ── The real logo, from the resolve until the round is undone ──
       const logoOpacity = held ? 1 : fade.logo
       if ((held || s >= beats.drawTo) && logoOpacity >= 0.01) shapes.push(...finished(logoOpacity))
+      // ── The caption: standing while the logo stands, written anew once the pen is done ──
+      shapes.push(...written(s < beats.reset ? Infinity : s))
     }
 
     // ── Pointer: at rest beside the logo, to the first point, along the strokes, back to rest ──
     // The strokes' times are summed up, so the last one may end a rounding error before `drawTo`.
-    const penUp = count ? Math.min(beats.drawTo, strokes[count - 1].drawTo) : beats.drawTo
+    const penUp = count ? Math.min(beats.penTo, strokes[count - 1].drawTo) : beats.penTo
+    const writing = !!typing && s >= beats.penTo && s < free
     let pointer: Pt
     if (pen) pointer = pen
-    else if (s >= penUp && s < parked) pointer = glide(last, layout.rest, span(s, beats.drawTo, parked))
+    else if (line && s >= penUp && s < free) pointer = glide(last, line, span(s, beats.penTo, click))
+    else if (s >= penUp && s < parked) pointer = glide(from, layout.rest, span(s, free, parked))
     // The rest runs across the loop's seam: the lead-in is the end of it.
     else pointer = layout.rest
 
@@ -185,6 +194,8 @@ export const sketch: Scene = {
         if (step.kind === 'fill') editor.updateShapes(drawn)
         else editor.createShapes(drawn)
       })
+      // The caption is written before the sketch resolves: one step, as tldraw keeps a text that was typed in one go.
+      if (caption) entries.push(() => editor.createShapes(written(Infinity)))
       entries.push(() => {
         editor.deleteShapes(strokes.map((item) => strokeId(item.index)))
         editor.createShapes(finished(1))
@@ -196,7 +207,8 @@ export const sketch: Scene = {
       setCamera(editor, { x: 0, y: 0 })
       if (!rewinding) setShapes(editor, shapes)
       editor.setErasingShapes([])
-      setTool(editor, 'draw')
+      // The toolbar shows what the hand holds: the text tool while the caption is written, the pen otherwise.
+      setTool(editor, writing ? 'text' : 'draw')
       setCursor(editor, 'cross')
       if (active) setNextStyles(editor, active.style)
       setScribbles(editor, [])
@@ -227,19 +239,26 @@ interface Beats {
   /** The first undo. */
   reset: number
   drawFrom: number
+  /** The last stroke is done. Without a caption that is when the sketch starts to resolve. */
+  penTo: number
+  /** The sketch starts to resolve into the logo. */
   drawTo: number
   /** The logo stands finished and still from here until `reset`, across the loop's seam. */
   holdFrom: number
 }
 
-function beatsOf(count: number, speed: Settings['speed']): Beats {
+/** With a caption the pen gives up to this much of its time to writing it; what the caption needs beyond that, it gets while the sketch resolves and after. */
+const WRITING = 0.9
+
+function beatsOf(count: number, speed: Settings['speed'], caption = ''): Beats {
   const { reset, holdFrom } = BEATS[speed]
   const { every, each } = repeatOf(count)
   // The frame the last stroke comes off in.
   const emptyAt = (frameOf(reset) + REWIND.wait + (Math.ceil(count / each) - 1) * every) / FPS
   // A logo of few contours is undone sooner, and the time that saves goes to the pen, not to the hold.
   const drawFrom = Math.min(reset + DRAW_FROM.latest, Math.max(reset + DRAW_FROM.earliest, emptyAt + DRAW_FROM.gap))
-  return { reset, drawFrom, drawTo: holdFrom - RESOLVE, holdFrom }
+  const drawTo = holdFrom - RESOLVE
+  return { reset, drawFrom, penTo: caption ? drawTo - Math.min(WRITING, typingTime(caption)) : drawTo, drawTo, holdFrom }
 }
 
 interface Composition {

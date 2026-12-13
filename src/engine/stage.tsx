@@ -13,6 +13,7 @@ import { syncLocalCursor } from './cursor'
 import './engine.css'
 import { measureFrame, setFrame } from './frame'
 import { stageLayout, type StageLayout } from './layout'
+import { dressed } from './ink'
 import { createMark, placeMark } from './mark'
 import { canvasColor, logoThemes } from './palette'
 import { nextFrame, settle } from './settle'
@@ -55,7 +56,7 @@ export interface Stage {
   readonly canvas: HTMLCanvasElement
   readonly editor: Editor
   readonly mode: CaptureMode
-  /** Swap the scene or the settings. The logo, the format and the theme need a new stage. */
+  /** Swap the scene or the settings, the logo's ink included. The logo, the format and the theme need a new stage. */
   update(next: { scene?: Scene; settings?: Settings }): void
   /**
    * Paint the picture at another width, in pixels. The stage is laid out as
@@ -108,6 +109,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   const { theme } = options.settings
   let scene = options.scene
   let settings: Settings = { ...options.settings, theme }
+  // What a scene gets: the logo in ink where that is set, see `dressed`. The editor's own setup reads the settings as they are.
+  let shown = dressed(logo, settings)
   const mode: CaptureMode = options.capture ?? (supportsElementCapture() ? 'element' : 'hybrid')
   const layout = stageLayout(format)
   const background = canvasColor(theme)
@@ -214,7 +217,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   let repaint = false
 
   const apply = (t: number) => {
-    if (logo) scene.apply(editor, t, logo, settings)
+    if (shown.logo) scene.apply(editor, t, shown.logo, shown.settings)
     else {
       scene.leave?.(editor)
       clearScene(editor)
@@ -250,6 +253,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       }
       if (next.settings) {
         settings = { ...next.settings, theme }
+        shown = dressed(logo, settings)
       }
     },
     resize(pixelWidth) {

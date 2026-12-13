@@ -1,4 +1,12 @@
-import { CollaboratorCursorOverlayUtil, CollaboratorHintOverlayUtil, type TLComponents, type TldrawOptions } from 'tldraw'
+import {
+  CollaboratorBrushOverlayUtil,
+  CollaboratorCursorOverlayUtil,
+  CollaboratorHintOverlayUtil,
+  CollaboratorShapeIndicatorOverlayUtil,
+  type TLComponents,
+  type TldrawOptions,
+} from 'tldraw'
+import { planeMatrix } from './scenes/canvas-plane'
 import type { CaptureMode } from './stage'
 
 /**
@@ -46,8 +54,32 @@ class NoCollaboratorHint extends CollaboratorHintOverlayUtil {
   }
 }
 
+/**
+ * A collaborator's selection outline and brush are on the page, like the shapes they are about,
+ * but tldraw paints them on its overlay canvas, which the Canvas scenes' plane does not move
+ * (`canvas-plane.ts`). While a plane is up, these two paint through its matrix: the same tldraw
+ * drawing, laid on the tilted page. Cursors and name tags stay upright, as before.
+ */
+class PlaneCollaboratorBrush extends CollaboratorBrushOverlayUtil {
+  override render(...args: Parameters<CollaboratorBrushOverlayUtil['render']>) {
+    onPlane(this.editor, args[0])
+    super.render(...args)
+  }
+}
+class PlaneCollaboratorIndicators extends CollaboratorShapeIndicatorOverlayUtil {
+  override render(...args: Parameters<CollaboratorShapeIndicatorOverlayUtil['render']>) {
+    onPlane(this.editor, args[0])
+    super.render(...args)
+  }
+}
+function onPlane(editor: Parameters<typeof planeMatrix>[0], ctx: CanvasRenderingContext2D) {
+  const m = planeMatrix(editor)
+  if (m) ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f)
+}
+
 export function videoOverlays(mode: CaptureMode) {
-  return mode === 'hybrid' ? [NoCollaboratorHint, CollaboratorCursorOverlayUtil] : [NoCollaboratorHint]
+  const overlays = [NoCollaboratorHint, PlaneCollaboratorBrush, PlaneCollaboratorIndicators]
+  return mode === 'hybrid' ? [...overlays, CollaboratorCursorOverlayUtil] : overlays
 }
 
 /** On mid-size layouts tldraw would move undo, redo and delete into the toolbar; they stay out. */

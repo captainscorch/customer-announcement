@@ -1,4 +1,4 @@
-import type { Editor } from 'tldraw'
+import { atom, type Atom, type Editor } from 'tldraw'
 import { getFrame } from '../frame'
 import type { Pt } from '../trace'
 
@@ -17,9 +17,13 @@ import type { Pt } from '../trace'
  * same matrix into a canvas that lies under the editor. Everything on them is
  * tldraw.
  *
- * tldraw's interface is not part of the plane. The toolbar belongs to the
- * viewport, as in the app: it stays flat and where tldraw puts it while the
- * canvas tilts and travels under it.
+ * tldraw's interface is not on the page, it belongs to the viewport, as in
+ * the app: the canvas travels under the toolbar. But the viewport is what
+ * tilts, as the app's screen does in tldraw's own hero picture, so the
+ * interface layer takes the turn of the matrix without its travel: the
+ * toolbar lies in the same tilted plane as the tiles, keeps its place in the
+ * viewport, and floats over them with a shadow that falls straight down the
+ * picture like theirs.
  *
  * Both capture paths show it: Chrome's HTML-in-canvas paints the transformed
  * layer as it is; the hybrid fallback draws tldraw's SVG export through the
@@ -110,12 +114,32 @@ interface Plane {
   /** The stage in the editor's coordinates: tldraw's UI may leave room above and below it. */
   stage: Rect
   matrix: Affine | null
+  /** The turn of the interface layer and the point it turns about, or null while it is flat. */
+  ui: (Pick<Affine, 'a' | 'b' | 'c' | 'd'> & Pt) | null
   /** What the tile canvas shows, so a resting camera costs no repaint. */
   painted: string
   release: () => void
 }
 
 const planes = new WeakMap<Editor, Plane>()
+const matrices = new WeakMap<Editor, Atom<Affine | null>>()
+
+/**
+ * The matrix the page is shown through, or null while tldraw's canvas is flat.
+ * For what tldraw paints on the page outside its shapes layer: a
+ * collaborator's selection outline and brush lie on the plane like the
+ * shapes they belong to (`chrome.ts`). A signal, so tldraw's overlay canvas
+ * repaints when the plane moves.
+ */
+export function planeMatrix(editor: Editor): Affine | null {
+  return matrixOf(editor).get()
+}
+
+function matrixOf(editor: Editor) {
+  let known = matrices.get(editor)
+  if (!known) matrices.set(editor, (known = atom<Affine | null>('canvas plane', null)))
+  return known
+}
 const stages = new WeakMap<Editor, Rect>()
 
 /** The whole picture in the editor's coordinates: the editor's own box, unless a stage gives the editor only a part of it. */
@@ -147,6 +171,8 @@ const CSS = `
 .tl-container[data-canvas-plane] .tl-background { background: none !important; }
 .tl-container[data-canvas-plane] .tl-shapes { transform: var(--canvas-plane) !important; transform-origin: 0 0 !important; }
 .tl-container[data-canvas-plane] .tl-shape { display: block !important; }
+.tl-container[data-canvas-plane] .tlui-layout { transform: var(--canvas-ui, none) !important; transform-origin: var(--canvas-ui-origin, 0 0) !important; overflow: visible !important; contain: layout style !important; }
+.tl-container[data-canvas-plane] .tlui-main-toolbar__tools { box-shadow: var(--tl-shadow-2), var(--canvas-ui-shadow, 0 0 0 transparent) !important; }
 .canvas-plane-tiles { position: absolute; display: block; pointer-events: none; }
 `
 
@@ -177,12 +203,15 @@ function ensurePlane(editor: Editor): Plane {
     tiles,
     stage: rect,
     matrix: null,
+    ui: null,
     painted: '',
     release() {
       style.remove()
       tiles.remove()
       container.removeAttribute('data-canvas-plane')
       container.style.removeProperty('--canvas-plane')
+      for (const name of UI_PROPERTIES) container.style.removeProperty(name)
+      matrixOf(editor).set(null)
       planes.delete(editor)
     },
   }
@@ -193,16 +222,42 @@ function ensurePlane(editor: Editor): Plane {
 const n = (v: number) => Math.round(v * 1e4) / 1e4
 const css = (m: Affine) => `matrix(${n(m.a)},${n(m.b)},${n(m.c)},${n(m.d)},${n(m.e)},${n(m.f)})`
 
+const UI_PROPERTIES = ['--canvas-ui', '--canvas-ui-origin', '--canvas-ui-shadow']
+
+/** The toolbar's shadow at full tilt, in CSS pixels down the picture. Flat, it has tldraw's own and no more. */
+const UI_SHADOW = { offset: 16, blur: 22 }
+
 /**
  * Show the page through `matrix` and paint `tiles` (page rectangles) under it.
  *
  * @param tilt 0 – 1, how much of a tile's thickness and of the shadow's drop shows.
+ * @param pivot The point of the viewport the view turns about, in the editor's coordinates.
  */
-export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number) {
+export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number, pivot: Pt) {
   const plane = ensurePlane(editor)
   plane.matrix = matrix
+
+  // The interface layer: the matrix's turn about the pivot, and a shadow that falls down the picture, so in the layer's
+  // own turned coordinates it points where the turn puts "down".
+  const flat = tilt < 1e-4
+  plane.ui = flat ? null : { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, x: pivot.x, y: pivot.y }
+  const det = matrix.a * matrix.d - matrix.b * matrix.c
+  const fall = UI_SHADOW.offset * tilt
+  const ui = flat
+    ? ['none', '0 0', '0 0 0 transparent']
+    : [
+        `matrix(${n(matrix.a)},${n(matrix.b)},${n(matrix.c)},${n(matrix.d)},0,0)`,
+        `${n(pivot.x)}px ${n(pivot.y)}px`,
+        look.shadow ? `${n((-matrix.c * fall) / det)}px ${n((matrix.a * fall) / det)}px ${n(UI_SHADOW.blur * tilt)}px ${look.shadow.color}` : '0 0 0 transparent',
+      ]
+  UI_PROPERTIES.forEach((name, i) => {
+    if (plane.container.style.getPropertyValue(name) !== ui[i]) plane.container.style.setProperty(name, ui[i])
+  })
   const value = css(matrix)
-  if (plane.container.style.getPropertyValue('--canvas-plane') !== value) plane.container.style.setProperty('--canvas-plane', value)
+  if (plane.container.style.getPropertyValue('--canvas-plane') !== value) {
+    plane.container.style.setProperty('--canvas-plane', value)
+    matrixOf(editor).set(matrix)
+  }
 
   // As sharp as the picture: the tiles are painted at its pixel size, which a preview may change.
   const { pixelRatio } = getFrame(editor)
@@ -218,6 +273,11 @@ export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: Ti
   if (plane.painted === painted) return
   plane.painted = painted
   paintTiles(plane, matrix, tiles, look, tilt)
+}
+
+/** The turn of tldraw's interface layer while a plane is tilted, for a painter that draws the layer itself. */
+export function capturePlaneUi(editor: Editor) {
+  return planes.get(editor)?.ui ?? null
 }
 
 /** Take the plane down: tldraw's own canvas, flat and with its background, is back. Does nothing if no plane is up. */

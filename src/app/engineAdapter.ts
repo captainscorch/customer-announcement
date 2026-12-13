@@ -87,23 +87,12 @@ export function logoNotice(logo: PreparedLogo | null, settings: Pick<Settings, '
 // ── Logo color ──
 
 /**
- * The engine's own answer, from its third round on (branch `motion`, `src/engine/ink.ts`). This
- * file was written before that branch was merged here, so the export is asked for by name: with
- * the engine that has it, it is used, and the stand-in below never runs. Once the branches are
- * one, this is `engine.canInk` and the stand-in can go.
- */
-const engineCanInk = (engine as unknown as { canInk?: (logo: PreparedLogo | null) => boolean }).canInk
-
-/**
  * Whether a logo can be shown in one color, tldraw's black (`settings.logoInk: 'ink'`): it is one
  * color already, a white, a black or a single-color mark. A logo of several colors would become
- * a silhouette, and an image shown as a tile a black rectangle.
+ * a silhouette, and an image shown as a tile a black rectangle. The engine decides
+ * (`src/engine/ink.ts`), so the row, the notice and the video agree.
  */
-export function canInk(logo: PreparedLogo | null): boolean {
-  if (engineCanInk) return engineCanInk(logo)
-  // The stand-in: one ink color in the trace. The engine also forgives a few stray pixels.
-  return !!logo && !logo.isTile && logo.trace.colors.length < 2
-}
+export const canInk: (logo: PreparedLogo | null) => boolean = engine.canInk
 
 /** Whether the video shows the logo in ink: it is asked for, and the logo can be. */
 export function isInked(logo: PreparedLogo | null, settings: Pick<Settings, 'logoInk'>): boolean {

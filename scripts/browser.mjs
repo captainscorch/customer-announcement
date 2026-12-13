@@ -1,10 +1,16 @@
 // Shared headless-Chrome launcher for the engine scripts. Needs `npm run dev`
 // running (the harness is a dev-only page) and a local Chrome.
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import puppeteer from 'puppeteer-core'
 
 export const BASE = process.env.ENGINE_URL ?? 'http://localhost:5173'
+/**
+ * A folder of logos that are not in the repository, for a check with a real mark: `LOGO_DIR=/path`. A file in it is
+ * served to the harness as if it lay in test/fixtures/logos, so `--logos=<file name without ending>` finds it.
+ */
+const LOGO_DIR = process.env.LOGO_DIR ?? ''
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 export async function launch({ width = 1920, height = 1080 } = {}) {
@@ -26,6 +32,15 @@ export async function openHarness(browser, query) {
     if (!text.includes('[vite]') && !text.includes('React DevTools')) console.log('  [page]', text.slice(0, 300))
   })
   page.on('pageerror', (error) => console.log('  [pageerror]', error.message))
+  if (LOGO_DIR) {
+    await page.setRequestInterception(true)
+    page.on('request', (request) => {
+      const name = /\/test\/fixtures\/logos\/([\w.-]+\.(svg|png))$/.exec(new URL(request.url()).pathname)
+      const file = name && path.join(LOGO_DIR, name[1])
+      if (file && fs.existsSync(file)) void request.respond({ status: 200, contentType: name[2] === 'svg' ? 'image/svg+xml' : 'image/png', body: fs.readFileSync(file) })
+      else void request.continue()
+    })
+  }
   await page.goto(`${BASE}/harness.html?${new URLSearchParams(query)}`, { waitUntil: 'domcontentloaded' })
   await page.waitForFunction(() => document.documentElement.dataset.ready === '1', { timeout: 60_000 })
   return page
