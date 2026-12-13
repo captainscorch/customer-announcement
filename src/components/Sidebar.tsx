@@ -13,9 +13,11 @@ import {
 } from 'tldraw'
 import {
   canExport,
+  canInk,
   canvasColor,
   exportableVideoTypes,
   IMAGE_TYPES,
+  isInked,
   logoNotice,
   scenes,
   VIDEO_TYPES,
@@ -100,6 +102,10 @@ const COLOR_SOURCE_ITEMS: PickerItem<Settings['colorSource']>[] = [
   { value: 'logo', label: 'From logo' },
   { value: 'palette', label: 'tldraw palette' },
 ]
+const LOGO_INK_ITEMS: PickerItem<Settings['logoInk']>[] = [
+  { value: 'original', label: 'Original' },
+  { value: 'ink', label: 'Black' },
+]
 const THEME_ITEMS: PickerItem<Settings['theme']>[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
@@ -180,6 +186,9 @@ export function Sidebar({
   const { moreOptions, setMoreOptions } = useMoreOptions()
   const showTheme = moreOptions || settings.theme !== DEFAULT_SETTINGS.theme
   const strokeItems = moreOptions || settings.strokeSize === 'xl' ? STROKE_ITEMS : STROKE_ITEMS.filter((item) => item.value !== 'xl')
+
+  // In ink the pen draws in tldraw's black, whatever color is set here: the row would change nothing.
+  const inked = isInked(logo, settings)
 
   const lookKeys: (keyof Settings)[] = ['colorSource', 'paletteColor', 'theme', 'strokeSize', 'showTldrawMark']
   if (uses('fill')) lookKeys.push('fill')
@@ -293,15 +302,17 @@ export function Sidebar({
         </Section>
 
         <Section title="Look" onReset={resetFor(...lookKeys)}>
-          <Row label="Color">
-            <TextPicker
-              title="Color"
-              value={settings.colorSource}
-              items={COLOR_SOURCE_ITEMS}
-              onChange={(v) => update('colorSource', v)}
-            />
-          </Row>
-          {settings.colorSource === 'palette' && (
+          {!inked && (
+            <Row label="Color">
+              <TextPicker
+                title="Color"
+                value={settings.colorSource}
+                items={COLOR_SOURCE_ITEMS}
+                onChange={(v) => update('colorSource', v)}
+              />
+            </Row>
+          )}
+          {!inked && settings.colorSource === 'palette' && (
             <PalettePicker
               value={settings.paletteColor}
               theme={settings.theme}
@@ -507,21 +518,30 @@ function LogoSection({
 
   // At most one notice. A file that was refused comes before anything about the logo in use; of
   // what the engine says about that logo, the adapter picks the most pressing. A video is light
-  // and its theme never changes without the user: a light logo gets the question and the one
-  // action, and the Theme row is there for the way back for as long as the video is dark.
-  const about = logoError ? null : logoNotice(logo, settings.theme)
+  // and its theme never changes without the user. A light logo gets the question and the ways
+  // out: in black, if it is of one color, or on the dark canvas. The rows "Logo color" and
+  // "Theme" are there for the way back.
+  const inkable = canInk(logo)
+  const about = logoError ? null : logoNotice(logo, settings)
+  const useDarkCanvas = { label: 'Use dark canvas', onClick: () => update('theme', 'dark') }
   let notice: ReactNode = null
   if (logoError) {
     notice = <Notice tone="danger">{logoError}</Notice>
+  } else if (about === 'light' && inkable) {
+    notice = (
+      <Notice tone="warning" actions={[{ label: 'Draw it in black', onClick: () => update('logoInk', 'ink') }, useDarkCanvas]}>
+        This logo is light. Draw it in black, or use the dark canvas?
+      </Notice>
+    )
   } else if (about === 'light') {
     notice = (
-      <Notice tone="warning" action={{ label: 'Use dark canvas', onClick: () => update('theme', 'dark') }}>
+      <Notice tone="warning" actions={[useDarkCanvas]}>
         This logo is light. Use the dark canvas?
       </Notice>
     )
   } else if (about === 'dark') {
     notice = (
-      <Notice tone="warning" action={{ label: 'Use light canvas', onClick: () => update('theme', 'light') }}>
+      <Notice tone="warning" actions={[{ label: 'Use light canvas', onClick: () => update('theme', 'light') }]}>
         This logo is dark. Use the light canvas?
       </Notice>
     )
@@ -553,7 +573,12 @@ function LogoSection({
         />
         {logo ? (
           <div className="ca-logo__file">
-            <span className="ca-logo__thumb" style={{ background: canvasColor(settings.theme) }}>
+            <span
+              className="ca-logo__thumb"
+              style={{ background: canvasColor(settings.theme) }}
+              // In ink the thumbnail is the logo in black, or in the dark canvas's white, as the video shows it.
+              data-ink={isInked(logo, settings) ? settings.theme : undefined}
+            >
               <LogoThumb logo={logo} />
             </span>
             <span className="ca-logo__name" title={logoName ?? undefined}>
@@ -606,6 +631,13 @@ function LogoSection({
           ) : (
             <span className="ca-muted ca-row__text">Black and white only</span>
           )}
+        </Row>
+      )}
+
+      {/* Whenever the logo is of one color, not only while it is hard to see: a white mark can be switched at any time. */}
+      {inkable && (
+        <Row label="Logo color">
+          <TextPicker title="Logo color" value={settings.logoInk} items={LOGO_INK_ITEMS} onChange={(v) => update('logoInk', v)} />
         </Row>
       )}
 

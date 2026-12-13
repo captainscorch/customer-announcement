@@ -20,6 +20,8 @@ const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
   // The customer's cursor draws the logo onto the next tile while the camera travels there; the
   // team's cursors come along, and a sticky note greets the customer by name.
   canvas: ['customerName', 'strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
+  // Canvas with another build on the tile ahead: the same stage, flight and guest, so the same controls.
+  'canvas-plus': ['customerName', 'strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
 }
 
 export function sceneUses(sceneId: SceneId, control: SceneControl): boolean {

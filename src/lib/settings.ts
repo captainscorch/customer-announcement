@@ -2,13 +2,15 @@ import { isDark } from './color'
 import { FORMATS } from './types'
 
 /**
- * The video styles the engine offers, in the order the app shows them: on the empty dashboard, in
- * the editor's style picker. The first is the one a new video starts in.
+ * The video styles, in the order the app shows them: on the empty dashboard, in the editor's style
+ * picker. The first is the one a new video starts in. An id the engine has no scene for is left
+ * out of every picker (`scenes` in `src/app/engineAdapter.ts`), so a style can be named here
+ * before the engine brings it: `canvas-plus` is a second Canvas, to compare the first with.
  */
-export const SCENE_IDS = ['canvas', 'together', 'sketch'] as const
+export const SCENE_IDS = ['canvas', 'canvas-plus', 'together', 'sketch'] as const
 export type SceneId = (typeof SCENE_IDS)[number]
 
-/** tldraw's twelve palette colours, in the order of its style panel. */
+/** tldraw's twelve palette colors, in the order of its style panel. */
 export const PALETTE_COLORS = [
   'black',
   'grey',
@@ -27,6 +29,8 @@ export type PaletteColor = (typeof PALETTE_COLORS)[number]
 
 export const COLOR_SOURCES = ['logo', 'palette'] as const
 export const THEMES = ['light', 'dark'] as const
+/** The engine's values, see `LOGO_INKS` in `src/engine/ink.ts`. */
+export const LOGO_INKS = ['original', 'ink'] as const
 export const SPEEDS = ['calm', 'normal', 'lively'] as const
 export const STROKE_SIZES = ['s', 'm', 'l', 'xl'] as const
 export const FILLS = ['none', 'semi', 'solid', 'pattern'] as const
@@ -49,11 +53,16 @@ export interface Settings {
   customerName: string
   /** 0.6 – 1.4. At 1 the logo is fitted automatically by its area. */
   logoScale: number
-  /** Draw in the logo's own colours, or in one colour of tldraw's palette. */
+  /** Draw in the logo's own colors, or in one color of tldraw's palette. */
   colorSource: (typeof COLOR_SOURCES)[number]
-  /** A tldraw colour name such as `black` or `blue`, used when `colorSource` is `palette`. */
+  /** A tldraw color name such as `black` or `blue`, used when `colorSource` is `palette`. */
   paletteColor: PaletteColor
   theme: (typeof THEMES)[number]
+  /**
+   * The logo as it was uploaded, or in one color, tldraw's black. Only a logo of one color can
+   * be shown in ink; for any other the engine leaves it as it is. A new logo starts as `original`.
+   */
+  logoInk: (typeof LOGO_INKS)[number]
   speed: (typeof SPEEDS)[number]
   /** tldraw's own style values for the strokes. */
   strokeSize: (typeof STROKE_SIZES)[number]
@@ -97,6 +106,7 @@ export const DEFAULT_SETTINGS: Settings = {
   colorSource: 'logo',
   paletteColor: 'black',
   theme: 'light',
+  logoInk: 'original',
   speed: 'normal',
   strokeSize: 'm',
   fill: 'pattern',
@@ -256,6 +266,7 @@ export function normalizeSettings(raw: unknown): Settings {
     colorSource: oneOf(r.colorSource, COLOR_SOURCES, d.colorSource),
     paletteColor: oneOf(r.paletteColor, PALETTE_COLORS, d.paletteColor),
     theme: oneOf(r.theme, THEMES, legacy ? legacyTheme : d.theme),
+    logoInk: oneOf(r.logoInk, LOGO_INKS, d.logoInk),
     speed: oneOf(r.speed, SPEEDS, d.speed),
     strokeSize: oneOf(r.strokeSize, STROKE_SIZES, d.strokeSize),
     fill: oneOf(r.fill, FILLS, d.fill),

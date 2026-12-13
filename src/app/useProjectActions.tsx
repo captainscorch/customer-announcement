@@ -20,8 +20,8 @@ export function useProjectActions() {
 
   return useMemo(
     () => ({
-      /** Asks for a name, then opens the new video in the editor. */
-      create() {
+      /** Asks for a name, then opens the new video in the editor: in the given style, or else in a new video's. */
+      create(sceneId?: SceneId) {
         askName({
           title: 'New video',
           hint: 'Usually the customer’s name. You can change it later.',
@@ -29,6 +29,7 @@ export function useProjectActions() {
           actionLabel: 'Create',
           async onSubmit(name) {
             const project = await createProject(name)
+            if (sceneId) await updateProject(project.id, { settings: { ...project.settings, sceneId } })
             navigate(`/p/${project.id}`)
           },
         })
@@ -62,7 +63,7 @@ export function useProjectActions() {
        * user, if the file is no SVG or PNG or cannot be read; nothing is created then.
        */
       async createFromFile(file: File) {
-        if (!isAcceptedFile(file)) throw new Error('Please drop an SVG or PNG file.')
+        if (!isAcceptedFile(file)) throw new Error('Please choose an SVG or PNG file.')
         const logo = await prepareLogo(file)
         const project = await createProject(nameFromFile(file.name))
         await putLogo(project.id, file)

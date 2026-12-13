@@ -114,9 +114,9 @@ export async function encodeVideo(
 
   try {
     for (let i = 0; i < FRAME_COUNT; i++) {
-      if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError')
+      if (signal?.aborted) throw new DOMException('Export canceled', 'AbortError')
       const canvas = await frameAt(i)
-      if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError')
+      if (signal?.aborted) throw new DOMException('Export canceled', 'AbortError')
 
       const sample = new VideoSample(canvas, { timestamp: i / FPS, duration: 1 / FPS })
       try {

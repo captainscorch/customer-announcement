@@ -42,14 +42,14 @@ export function getScene(id: SceneId): SceneOption {
   return scenes.find((s) => s.id === id) ?? scenes[0]
 }
 
-// ── Colours ──
+// ── Colors ──
 
-/** The hex value tldraw draws a palette colour with in the given theme. */
+/** The hex value tldraw draws a palette color with in the given theme. */
 export function paletteColorValue(color: PaletteColor, theme: Settings['theme']): string {
   return getColorValue(DEFAULT_THEME.colors[theme], color, 'solid')
 }
 
-/** The canvas colour of a theme. */
+/** The canvas color of a theme. */
 export function canvasColor(theme: Settings['theme']): string {
   return DEFAULT_THEME.colors[theme].background
 }
@@ -66,20 +66,48 @@ export type LogoNotice = engine.LogoWarning | 'dark' | 'liveText'
 const NOTICE_ORDER: LogoNotice[] = ['light', 'dark', 'tile', 'lowRes', 'liveText', 'intricate', 'faint']
 
 /**
- * The one thing worth saying about a logo in a video of this theme, or null. The engine renders
- * every logo and never changes the theme by itself: it says what it sees (`logoWarnings`,
+ * The one thing worth saying about a logo in a video with these settings, or null. The engine
+ * renders every logo and never changes the theme by itself: it says what it sees (`logoWarnings`,
  * `isLostOn`), and the editor shows the first of it.
  */
-export function logoNotice(logo: PreparedLogo | null, theme: Settings['theme']): LogoNotice | null {
+export function logoNotice(logo: PreparedLogo | null, settings: Pick<Settings, 'theme' | 'logoInk'>): LogoNotice | null {
   if (!logo) return null
   const found = new Set<LogoNotice>(engine.logoWarnings(logo))
+  // In ink the logo is tldraw's black, which is dark on the light canvas and light on the dark one: it is never lost.
+  if (isInked(logo, settings)) found.delete('light')
   // On the dark canvas a light logo is where it belongs. A dark one is lost there instead.
-  if (theme === 'dark') {
+  else if (settings.theme === 'dark') {
     found.delete('light')
     if (engine.isLostOn(logo, 'dark')) found.add('dark')
   }
   if (logo.hasLiveText) found.add('liveText')
   return NOTICE_ORDER.find((notice) => found.has(notice)) ?? null
+}
+
+// ── Logo color ──
+
+/**
+ * The engine's own answer, from its third round on (branch `motion`, `src/engine/ink.ts`). This
+ * file was written before that branch was merged here, so the export is asked for by name: with
+ * the engine that has it, it is used, and the stand-in below never runs. Once the branches are
+ * one, this is `engine.canInk` and the stand-in can go.
+ */
+const engineCanInk = (engine as unknown as { canInk?: (logo: PreparedLogo | null) => boolean }).canInk
+
+/**
+ * Whether a logo can be shown in one color, tldraw's black (`settings.logoInk: 'ink'`): it is one
+ * color already, a white, a black or a single-color mark. A logo of several colors would become
+ * a silhouette, and an image shown as a tile a black rectangle.
+ */
+export function canInk(logo: PreparedLogo | null): boolean {
+  if (engineCanInk) return engineCanInk(logo)
+  // The stand-in: one ink color in the trace. The engine also forgives a few stray pixels.
+  return !!logo && !logo.isTile && logo.trace.colors.length < 2
+}
+
+/** Whether the video shows the logo in ink: it is asked for, and the logo can be. */
+export function isInked(logo: PreparedLogo | null, settings: Pick<Settings, 'logoInk'>): boolean {
+  return settings.logoInk === 'ink' && canInk(logo)
 }
 
 // ── Preview ──

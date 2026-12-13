@@ -12,7 +12,12 @@ import './styles.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    {/*
+      Without transitions: the router would otherwise change the page in a React transition, which
+      every more urgent update interrupts. A playing preview reports its position on every frame,
+      so on a busy machine "All videos" changed the address and left the editor on screen.
+    */}
+    <BrowserRouter useTransitions={false}>
       <AppShell>
         <Routes>
           <Route path="/" element={<Dashboard />} />

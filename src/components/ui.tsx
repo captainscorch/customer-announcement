@@ -242,7 +242,7 @@ const COLOR_LABELS: Record<PaletteColor, string> = {
   red: 'Red',
 }
 
-/** tldraw's twelve colours, drawn the way its style panel draws them. */
+/** tldraw's twelve colors, drawn the way its style panel draws them. */
 export function PalettePicker({
   value,
   theme,
@@ -400,7 +400,7 @@ export function ValueSlider({
           <div className="ca-slider__marks">
             {marks.map((mark) => {
               const share = (mark.value - min) / (max - min)
-              // Where the thumb's centre is at this value: the thumb stays inside the track.
+              // Where the thumb's center is at this value: the thumb stays inside the track.
               const left = `calc(${SLIDER_PADDING + THUMB / 2}px + ${share} * (100% - ${SLIDER_PADDING * 2 + THUMB}px))`
               return (
                 <button
@@ -436,15 +436,15 @@ export function SolidButton({ className, children, ...props }: Omit<TLUiButtonPr
   )
 }
 
-/** A short message inside a section, with an optional way out. */
+/** A short message inside a section, with at most two ways out: the first is the one suggested, in tldraw's primary color. */
 export function Notice({
   tone = 'info',
   children,
-  action,
+  actions,
 }: {
   tone?: 'info' | 'warning' | 'danger'
   children: ReactNode
-  action?: { label: string; onClick: () => void }
+  actions?: { label: string; onClick: () => void }[]
 }) {
   const icon: TLUiIconType = tone === 'info' ? 'info-circle' : 'warning-triangle'
   return (
@@ -452,10 +452,14 @@ export function Notice({
       <TldrawUiIcon icon={icon} label="" small />
       <div className="ca-notice__body">
         <p>{children}</p>
-        {action && (
-          <TldrawUiButton type="primary" className="ca-notice__action" onClick={action.onClick}>
-            <TldrawUiButtonLabel>{action.label}</TldrawUiButtonLabel>
-          </TldrawUiButton>
+        {actions && actions.length > 0 && (
+          <div className="ca-notice__actions">
+            {actions.map((action, i) => (
+              <TldrawUiButton key={action.label} type={i === 0 ? 'primary' : 'normal'} className="ca-notice__action" onClick={action.onClick}>
+                <TldrawUiButtonLabel>{action.label}</TldrawUiButtonLabel>
+              </TldrawUiButton>
+            ))}
+          </div>
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 /*
- * App layout on top of tldraw.css. Every colour, radius, space and shadow is one of tldraw's
+ * App layout on top of tldraw.css. Every color, radius, space and shadow is one of tldraw's
  * tokens (`--tl-*`), set on `.tl-container` by the theme class that AppShell puts there, so the
  * dark theme needs no rules of its own. Classes with the `tlui-` prefix are tldraw's.
  */
@@ -97,7 +97,7 @@ body {
 
 /*
  * A menu item that destroys something: red like tldraw's danger button, and a red wash where a plain
- * item has tldraw's grey one. tldraw's own menus show such items like any other.
+ * item has tldraw's gray one. tldraw's own menus show such items like any other.
  */
 .ca-menu-danger,
 .ca-menu-danger .tlui-button__label {
@@ -166,34 +166,106 @@ body {
   white-space: nowrap;
 }
 
-/* The element the app asks whether a toast is pointed at or focused. It takes no room of its own. */
+/* ── Toasts ── */
+
+/* The element the app asks whether the stack is pointed at or focused. It takes no room of its own. */
 .ca-toasts {
   display: contents;
 }
 
 /*
  * Toasts stand in the bottom right corner, tldraw's 8 px from both edges. tldraw's viewport keeps
- * 64 px free below them, which is the room of the bar at the bottom of its editor. The dashboard
- * has nothing there; the editor has its transport bar, and keeps tldraw's 64 px.
+ * 64 px free below them, the room of the bar at the bottom of its editor, and lists them in a
+ * column. Here they lie on one another in one cell of a grid, which also makes them all as wide as
+ * the widest. In the editor the corner is the end of the transport's row, so a toast shares the
+ * row's baseline; without room after the zoom button the app lifts the stack above the row
+ * (`--ca-toasts-lift`, see AppToastsProvider).
  */
 .ca-app .tlui-toast__viewport {
-  padding-bottom: var(--tl-space-3);
-}
-
-.ca-app:has(.ca-editor) .tlui-toast__viewport {
-  padding-bottom: 64px;
+  display: grid;
+  place-content: end;
+  padding-bottom: max(var(--tl-space-3), var(--ca-toasts-lift, 0px));
 }
 
 /*
- * The undo toast: tldraw's toast panel as one row. Title, "Undo" as a text button, and a close
- * button with tldraw's cross. tldraw's own toast with an action stacks the buttons under the
- * title, with 16 px around it and "Close" as a second labelled button.
+ * A toast: tldraw's toast panel as one row of 40 px. Title, the action as a text button, and a
+ * close button with tldraw's cross.
+ *
+ * The stack: `--ca-toast-behind` counts a toast's place from the front, 0 for the newest. Closed,
+ * each toast behind stands 8 px higher and 5 % narrower than the one before it, so its upper edge
+ * shows, and only the first three do. Open, while the stack is pointed at or has the focus, every
+ * toast has its own place, 8 px above the next. `--ca-toast-open` is 0 or 1 for the two states.
  */
 .ca-toast {
+  --ca-toast-open: 0;
+  position: relative;
+  grid-area: 1 / 1;
   align-items: center;
+  height: 40px;
   min-width: 0;
   max-width: min(360px, calc(100vw - 2 * var(--tl-space-3)));
   padding-left: var(--tl-space-4);
+  transform-origin: 50% 0;
+  transform: translateY(calc(var(--ca-toast-behind, 0) * -1 * (var(--tl-space-3) + var(--ca-toast-open) * 40px)))
+    scale(calc(1 - (1 - var(--ca-toast-open)) * var(--ca-toast-behind, 0) * 0.05));
+}
+
+.tlui-toast__viewport:is(:hover, :focus-within) .ca-toast {
+  --ca-toast-open: 1;
+}
+
+/* What is behind shows its edge, not its words. */
+.ca-toast[data-behind] > * {
+  opacity: var(--ca-toast-open);
+}
+
+.ca-toast[data-buried] {
+  opacity: var(--ca-toast-open);
+}
+
+.ca-app .tlui-toast__viewport:not(:hover, :focus-within) > .ca-toast[data-buried] {
+  pointer-events: none;
+}
+
+/* The 8 px between two toasts belong to the lower one, so the pointer never leaves an open stack on its way up. */
+.ca-toast::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--tl-space-3)) 0 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ca-toast {
+    transition:
+      transform 200ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 200ms ease;
+  }
+
+  .ca-toast > * {
+    transition: opacity 200ms ease;
+  }
+
+  /* A toast that is swiped away follows the pointer. */
+  .ca-toast[data-swipe='move'] {
+    transition: none;
+  }
+}
+
+/* Nothing can point: the stack is always open. */
+@media (hover: none) {
+  .ca-toast {
+    --ca-toast-open: 1;
+  }
+
+  .ca-app .tlui-toast__viewport > .ca-toast[data-buried] {
+    pointer-events: all;
+  }
+}
+
+.ca-toast__icon {
+  flex-shrink: 0;
+  margin-right: var(--tl-space-3);
+  color: var(--tl-color-danger);
 }
 
 .ca-toast__title {
@@ -205,7 +277,12 @@ body {
   font-weight: 500;
 }
 
-.ca-toast__undo.tlui-button {
+/* A toast without an action keeps the distance to its close button that the action would give. */
+.ca-toast__title:has(+ .ca-toast__close) {
+  margin-right: var(--tl-space-4);
+}
+
+.ca-toast__action.tlui-button {
   flex-shrink: 0;
   margin-left: var(--tl-space-2);
   padding: 0 var(--tl-space-4);
@@ -323,10 +400,12 @@ body {
 }
 
 /*
- * The bar with the metrics of tldraw.com's file view: 40 px controls, 4 px from the top, and the
- * name 8 px after the menu button, at tldraw's 12 px and medium weight. The sides have the same
- * 4 px, so the menu button and the main action stand as far from the side as from the top: their
- * shapes, which tldraw insets by 4 px, are 8 px from both.
+ * The bar follows tldraw.com's top-left panel: the name stands in the corner where tldraw.com has
+ * its wordmark, and the menu is behind three dots after it. The metrics are that panel's: 40 px
+ * controls 4 px from the top, the menu button drawn 4 px into the name's trailing space, its dots
+ * in the quiet text color until it is pointed at or open. Two values are the dashboard's own: the
+ * panel is 4 px from the side, as far as from the top (tldraw.com has 2 px), and the name starts
+ * 12 px in, on the leading edge of the cards below (tldraw.com's wordmark has 10 px).
  */
 .ca-dashboard__bar {
   position: sticky;
@@ -339,14 +418,50 @@ body {
   background: var(--tl-color-background);
 }
 
-.ca-app .ca-dashboard__title {
+.ca-dashboard__name {
   flex: 1;
+  display: flex;
+  align-items: center;
   min-width: 0;
-  padding-inline-start: var(--tl-space-3);
-  color: var(--tl-color-text-1);
+}
+
+.ca-dashboard__name > .ca-title {
+  padding-inline: var(--tl-space-4) var(--tl-space-3);
+}
+
+.ca-dashboard__name > .ca-more {
+  margin-inline-start: calc(-1 * var(--tl-space-2));
+}
+
+/* What a page is called, in the dashboard's bar and in the editor's: the strongest text on it. */
+.ca-app .ca-title,
+.ca-field--title .tlui-input {
+  font-weight: 600;
+  color: var(--tl-color-text-0);
+}
+
+.ca-app .ca-title {
+  min-width: 0;
+  line-height: 40px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The three dots that open a page's menu, as tldraw.com draws them: quiet until pointed at or open. */
+.ca-app .ca-more {
+  flex-shrink: 0;
+  color: var(--tl-color-text-3);
+}
+
+.ca-app .ca-more[data-state='open'] {
+  color: var(--tl-color-text-1);
+}
+
+@media (hover: hover) {
+  .ca-app .ca-more:hover {
+    color: var(--tl-color-text-1);
+  }
 }
 
 .ca-dashboard__tools {
@@ -411,8 +526,8 @@ body {
 }
 
 /*
- * In the dark app a dark video's thumbnail is nearly the colour of the page. A hairline in tldraw's
- * divider colour marks its edge; it lies over the picture, whose own edge is the canvas. Below, the
+ * In the dark app a dark video's thumbnail is nearly the color of the page. A hairline in tldraw's
+ * divider color marks its edge; it lies over the picture, whose own edge is the canvas. Below, the
  * thumbnail has its divider already.
  */
 .tl-theme__dark .ca-card__thumb::after {
@@ -458,7 +573,7 @@ body {
 }
 
 /*
- * The card's menu, over the two lines of text and centred on them. It is tldraw's icon button as it
+ * The card's menu, over the two lines of text and centered on them. It is tldraw's icon button as it
  * comes: 40 px, with the 32 px hover square that every icon button of tldraw has.
  */
 .ca-card__menu {
@@ -494,18 +609,98 @@ body {
   margin-top: var(--tl-space-3);
 }
 
-/* The first visit: the three styles as cards, the same cards a video gets later. */
-.ca-empty--start {
-  padding-top: var(--tl-space-9);
+/*
+ * The first visit. One large place to drop a logo, and under it, smaller, the three styles as
+ * cards. Both as wide as three small cards.
+ */
+.ca-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tl-space-7);
+  max-width: 672px;
+  margin: 0 auto;
+  padding-top: var(--tl-space-7);
 }
 
-.ca-app .ca-empty__styles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 248px));
-  gap: var(--tl-space-5);
+/*
+ * The place to drop a logo, as a piece of tldraw's canvas: the dots of its grid, a dashed edge as
+ * around anything that takes a drop, and the plus of the "New video" card with the cursor that
+ * draws it. It follows the app's theme, as the page around it does.
+ */
+.ca-start__zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  width: 100%;
-  margin: var(--tl-space-6) 0 var(--tl-space-5);
+  min-height: clamp(280px, 44vh, 400px);
+  padding: var(--tl-space-7) var(--tl-space-5) var(--tl-space-8);
+  border: 1px dashed var(--tl-color-text-disabled);
+  border-radius: var(--tl-radius-4);
+  background-color: var(--tl-color-background);
+  /* The dots thin out toward the middle, where the words are. */
+  background-image:
+    radial-gradient(ellipse 46% 60% at center, var(--tl-color-background) 55%, transparent),
+    radial-gradient(circle, color-mix(in srgb, var(--tl-color-grid) 34%, transparent) 1px, transparent 1.25px);
+  background-size:
+    100% 100%,
+    16px 16px;
+  background-position: center;
+  text-align: center;
+  color: var(--tl-color-text-3);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .ca-start__zone:hover {
+    border-color: var(--tl-color-text-3);
+  }
+}
+
+.ca-start__zone[data-busy] {
+  cursor: default;
+}
+
+.ca-app .ca-start__zone h2 {
+  margin-top: var(--tl-space-2);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tl-color-text-0);
+}
+
+.ca-start__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-2);
+  margin-top: var(--tl-space-5);
+}
+
+/* The second button stands on the canvas, where tldraw's "normal" button has no shape of its own. */
+.ca-start__actions .tlui-button__normal:not(.ca-solid)::after {
+  background: var(--tl-color-panel);
+  box-shadow: var(--tl-shadow-1);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .ca-start__actions .tlui-button__normal:not(.ca-solid, :disabled):hover::after {
+    background: linear-gradient(var(--tl-color-muted-2), var(--tl-color-muted-2)), var(--tl-color-panel);
+  }
+}
+
+/* One word, like the title of a section in the editor. Without it the cards read as videos that exist. */
+.ca-app .ca-start__styles h3 {
+  padding: 0 var(--tl-space-1) var(--tl-space-3);
+  color: var(--tl-color-text-3);
+}
+
+/*
+ * One row for as many styles as fit at 148 px or more: three, and four as well. More wrap into
+ * rows of the same width, and the cards of a row share its space.
+ */
+.ca-app .ca-start__styles ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: var(--tl-space-4);
 }
 
 .ca-card--style {
@@ -561,21 +756,6 @@ body {
   padding-inline-end: var(--tl-space-4);
 }
 
-.ca-card__sub--error {
-  color: var(--tl-color-danger);
-}
-
-/* A file held over the card: tldraw's selection outline, as around a shape that takes a drop. */
-.ca-card--new[data-over] {
-  outline: 2px solid var(--tl-color-selected);
-  outline-offset: 2px;
-  box-shadow: var(--tl-shadow-2);
-}
-
-.ca-card--new[data-over] .ca-card__sub {
-  color: var(--tl-color-selected);
-}
-
 /*
  * The plus on the canvas, in the canvas's own units (320 × 180). Two strokes in tldraw's draw
  * style, black on the light canvas, and the cursor that draws them, in the app's accent.
@@ -611,7 +791,7 @@ body {
   transform: translate(178px, 100px);
 }
 
-.ca-card--new:is(:hover, :has(:focus-visible), [data-over], [data-busy]) .ca-plus {
+.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus {
   opacity: 1;
 }
 
@@ -655,20 +835,6 @@ body {
   }
 }
 
-/* A file is held over the card, or the video is being made: the plus is there, nobody draws. */
-.ca-card--new:is([data-over], [data-busy]) .ca-plus__stroke {
-  stroke-dashoffset: 0;
-  transition: none;
-}
-
-.ca-card--new:is([data-over], [data-busy]) .ca-plus__cursor {
-  display: none;
-}
-
-.ca-card--new[data-over] .ca-plus__stroke {
-  stroke: var(--tl-color-selected);
-}
-
 /* Less motion asked for, or nothing that can point: the plus stands on the canvas. */
 @media (prefers-reduced-motion: reduce), (hover: none) {
   .ca-plus {
@@ -689,16 +855,96 @@ body {
   }
 }
 
-.ca-empty__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--tl-space-2);
+/*
+ * The plus where it stands alone, on the empty dashboard and while a file is held over the window:
+ * it is there from the start, in the color of the text. On the empty dashboard the cursor comes
+ * and draws it once more when the place is pointed at or focused.
+ */
+:is(.ca-start__zone, .ca-drop) .ca-plus {
+  position: static;
+  width: 132px;
+  height: 108px;
+  opacity: 1;
 }
 
-@media (max-width: 640px) {
-  .ca-app .ca-empty__styles {
-    grid-template-columns: minmax(0, 320px);
+:is(.ca-start__zone, .ca-drop) .ca-plus__stroke {
+  stroke: var(--tl-color-text-0);
+  stroke-dashoffset: 0;
+  transition: none;
+}
+
+:is(.ca-start__zone, .ca-drop) .ca-plus__cursor {
+  opacity: 0;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ca-start__zone:is(:hover, :focus-within):not([data-busy]) .ca-plus__stroke {
+    animation: ca-plus-stroke 220ms cubic-bezier(0.4, 0, 0.4, 1) 200ms backwards;
   }
+
+  .ca-start__zone:is(:hover, :focus-within):not([data-busy]) .ca-plus__stroke--down {
+    animation-delay: 560ms;
+  }
+
+  .ca-start__zone:is(:hover, :focus-within):not([data-busy]) .ca-plus__cursor {
+    opacity: 1;
+    animation: ca-plus-cursor 920ms both;
+    transition: opacity 160ms ease;
+  }
+}
+
+@keyframes ca-plus-stroke {
+  from {
+    stroke-dashoffset: 1.2;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/*
+ * A file is held over the dashboard. The page steps back, a frame in tldraw's selection color
+ * marks it as what takes the drop, as around a shape that takes one, and a panel says what a drop
+ * does. It is the only thing under the pointer then, so the app hears when the file leaves the window.
+ */
+.ca-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  padding: var(--tl-space-3);
+  background: color-mix(in srgb, var(--tl-color-background) 82%, transparent);
+}
+
+.ca-drop__frame {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border: 1px dashed var(--tl-color-selected);
+  border-radius: var(--tl-radius-4);
+  /* Half of tldraw's selection fill: over a whole page the full one is a wall of blue. */
+  background: color-mix(in srgb, var(--tl-color-selection-fill) 50%, transparent);
+  pointer-events: none;
+}
+
+.ca-drop__label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--tl-space-4) var(--tl-space-8) var(--tl-space-7);
+  border-radius: var(--tl-radius-4);
+  background: var(--tl-color-panel);
+  box-shadow: var(--tl-shadow-3);
+  color: var(--tl-color-text-3);
+}
+
+.ca-drop__label strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tl-color-text-0);
+}
+
+.ca-drop .ca-plus__stroke {
+  stroke: var(--tl-color-selected);
 }
 
 /* ── Editor ── */
@@ -739,7 +985,6 @@ body {
 }
 
 .ca-field--title .tlui-input {
-  color: var(--tl-color-text-0);
   text-overflow: ellipsis;
 }
 
@@ -987,7 +1232,7 @@ body {
 }
 
 /*
- * Marks under the track: a tick where the thumb's centre is at that value, a letter under it. The
+ * Marks under the track: a tick where the thumb's center is at that value, a letter under it. The
  * tick is part of the button, so the whole mark is one target. Under the letters there is tldraw's
  * 8 px before the next row's shape begins, so a row that follows is as far from the letters as it
  * is from another row's label.
@@ -1098,6 +1343,12 @@ body {
   min-width: 0;
 }
 
+.ca-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--tl-space-5);
+}
+
 .ca-notice__action.tlui-button {
   height: 24px;
   min-width: 0;
@@ -1165,19 +1416,35 @@ body {
   }
 }
 
-.ca-logo--drop .ca-dropzone,
-.ca-logo--drop .ca-logo__file {
+.ca-logo--drop .ca-dropzone {
   border-color: var(--tl-color-selected);
   background: var(--tl-color-selection-fill);
 }
 
+/*
+ * The row of the logo in use. Its shape shows while a file is held over it, and is set in from the
+ * sidebar's edges by 4 px, like the hover shape of every row here. The thumbnail lies 4 px inside
+ * it on three sides, so the shape's corners are the thumbnail's with those 4 px added, and both
+ * arcs share a center. "Replace" stays where the controls of the other rows end.
+ */
 .ca-logo__file {
   display: flex;
   align-items: center;
   gap: var(--tl-space-3);
-  padding-left: var(--tl-space-3);
-  border: 1px dashed transparent;
-  border-radius: var(--tl-radius-3);
+  margin: 0 var(--tl-space-2);
+  padding-left: var(--tl-space-2);
+  border-radius: calc(var(--tl-radius-2) + var(--tl-space-2));
+  outline: 1px dashed transparent;
+  outline-offset: -1px;
+}
+
+.ca-logo__file > .tlui-button {
+  margin-right: calc(-1 * var(--tl-space-2));
+}
+
+.ca-logo--drop .ca-logo__file {
+  outline-color: var(--tl-color-selected);
+  background: var(--tl-color-selection-fill);
 }
 
 .ca-logo__thumb {
@@ -1186,6 +1453,15 @@ body {
   height: 32px;
   border-radius: var(--tl-radius-2);
   background: var(--tl-color-muted-2);
+}
+
+/* The logo in ink: tldraw's black on the light canvas, its white on the dark one. Every pixel keeps its opacity. */
+.ca-logo__thumb[data-ink='light'] canvas {
+  filter: brightness(0);
+}
+
+.ca-logo__thumb[data-ink='dark'] canvas {
+  filter: brightness(0) invert(0.95);
 }
 
 .ca-logo__thumb canvas {
@@ -1221,11 +1497,16 @@ body {
   margin: 2px 0 4px;
 }
 
+/* Three to a row. Four make two rows of two: a fourth alone in its row would look like an afterthought. */
 .ca-styles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--tl-space-3);
   padding: 0 var(--tl-space-4);
+}
+
+.ca-styles:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .ca-style {
@@ -1341,7 +1622,7 @@ body {
 
 /*
  * The selected format tab has one highlight that slides to the tab that was picked: the preview
- * changes with it, so the eye is led there. Shape and colour are those of tldraw's own highlight
+ * changes with it, so the eye is led there. Shape and color are those of tldraw's own highlight
  * (`.tlui-button[data-isactive]::after`), which the tabs themselves no longer draw. Short, and not
  * at all with reduced motion. Only these tabs: tldraw's interface is crisp on purpose, and every
  * other row of choices keeps its static highlight.
@@ -1395,7 +1676,7 @@ body {
   min-height: 0;
 }
 
-/* The frames, centred. At a fixed zoom a frame can be larger than the viewport; then it scrolls. */
+/* The frames, centered. At a fixed zoom a frame can be larger than the viewport; then it scrolls. */
 .ca-stage__scroll {
   position: absolute;
   inset: 0;
@@ -1664,12 +1945,7 @@ body {
 
 .ca-app .ca-viewer__title {
   flex: 1;
-  min-width: 0;
   padding-inline: var(--tl-space-2) var(--tl-space-3);
-  color: var(--tl-color-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ca-viewer .ca-stage {
@@ -1685,10 +1961,7 @@ body {
     height: auto;
   }
 
-  .ca-app .ca-dashboard__title {
-    line-height: 40px;
-  }
-
+  .ca-dashboard__name,
   .ca-dashboard__tools {
     flex: 1 0 100%;
   }

@@ -3,17 +3,17 @@ import { traceLogo, type LogoTrace } from '../engine/trace'
 import { openBackground } from './background'
 import { contrastRatio, hexToRgb, luminance, rgbToHex, saturation, type RGB } from './color'
 
-/** Longest side of the rasterised logo. Large enough to stay crisp at 1920px output. */
+/** Longest side of the rasterized logo. Large enough to stay crisp at 1920px output. */
 const MAX_RASTER = 2048
 
 export interface PreparedLogo {
-  /** Trimmed, rasterised logo. */
+  /** Trimmed, rasterized logo. */
   image: HTMLCanvasElement
   width: number
   height: number
-  /** Most common saturated colours, best first. */
+  /** Most common saturated colors, best first. */
   brandColors: string[]
-  /** A sample of visible pixel colours, used for contrast checks. */
+  /** A sample of visible pixel colors, used for contrast checks. */
   samples: RGB[]
   /** True when the image came without transparency and is shown whole, as a tile with round corners. */
   isTile: boolean
@@ -21,7 +21,7 @@ export interface PreparedLogo {
   hasLiveText: boolean
   /** The trimmed logo as a PNG data URL, the source of the tldraw image asset. */
   src: string
-  /** Contours and exact ink colours, what the scenes draw with. */
+  /** Contours and exact ink colors, what the scenes draw with. */
   trace: LogoTrace
 }
 
@@ -38,7 +38,7 @@ async function isSvg(blob: Blob): Promise<boolean> {
   return /<svg|<\?xml/i.test(head)
 }
 
-/** Ensure the SVG has explicit width/height so it rasterises at a useful size. */
+/** Ensure the SVG has explicit width/height so it rasterizes at a useful size. */
 async function normalizeSvg(blob: Blob): Promise<Blob> {
   const text = await blob.text()
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml')

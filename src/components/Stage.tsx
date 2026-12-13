@@ -16,6 +16,7 @@ import {
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
 import { renderPoster, safeZone, ScenePreview } from '../app/engineAdapter'
+import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
@@ -49,6 +50,7 @@ function zoomStep(scale: number, direction: 1 | -1): number | undefined {
 export function Stage({
   settings,
   logo,
+  logoVersion,
   formats,
   activeFormat,
   onSelectFormat,
@@ -59,6 +61,8 @@ export function Stage({
 }: {
   settings: Settings
   logo: PreparedLogo | null
+  /** Counts the logos this video has been given since it was opened: an upload, a replacement, a sample. */
+  logoVersion: number
   /** The formats ticked for export. */
   formats: Format[]
   activeFormat: Format
@@ -75,8 +79,11 @@ export function Stage({
   const [overview, setOverview] = useState(false)
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [dragOver, setDragOver] = useState(false)
-  // A new style or a new format starts at its poster frame and plays from there.
-  const restart = `${settings.sceneId}|${activeFormat.id}`
+  // A toast stands beside the transport, on its baseline, while there is room after the zoom button.
+  const { dock } = useAppToasts()
+  // A new style, a new format or a new logo starts at its poster frame and plays from there, also
+  // if the loop was paused: whoever changes the logo wants to see it drawn.
+  const restart = `${settings.sceneId}|${activeFormat.id}|${logoVersion}`
   const { t, playing, setPlaying, seek, hold, onTime } = usePlayback(restart)
 
   useLayoutEffect(() => {
@@ -289,7 +296,7 @@ export function Stage({
         )}
       </div>
 
-      <div className="ca-stage__bottom">
+      <div ref={dock} className="ca-stage__bottom">
         {showOverview ? (
           <div className="ca-panel ca-panel--note">Stills of the finished logo. Pick a format to play it.</div>
         ) : (
@@ -452,7 +459,7 @@ const HIGHLIGHT_INSET = 4
 /**
  * The highlight of the selected format tab, as one shape that slides to the tab that was picked
  * instead of one background vanishing and another appearing: the preview changes with the tab, and
- * the eye follows the selection there. It has the shape and colour of tldraw's own highlight, takes
+ * the eye follows the selection there. It has the shape and color of tldraw's own highlight, takes
  * its first place without a slide, and jumps when reduced motion is on (see styles.css).
  *
  * Only the format tabs have it. Every other row of choices keeps tldraw's static highlight.

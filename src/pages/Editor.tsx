@@ -249,6 +249,8 @@ export function Editor() {
         setLogoName(file.name)
         setLogoSample(sample)
         setLogoVersion((v) => v + 1)
+        // "In black" was said of the logo before. A new one is shown as it is.
+        setSettings((s) => (s && s.logoInk !== 'original' ? { ...s, logoInk: 'original' } : s))
       } catch (e) {
         setLogoError((e as Error).message)
       }
@@ -309,7 +311,7 @@ export function Editor() {
           <TldrawUiButton type="icon" title="All videos" onClick={() => navigate('/')}>
             <TldrawUiButtonIcon icon="chevron-left" />
           </TldrawUiButton>
-          <h1 className="ca-viewer__title">{current.name}</h1>
+          <h1 className="ca-title ca-viewer__title">{current.name}</h1>
           <SolidButton disabled={!canExport() || !logo || formats.length === 0} onClick={startExport}>
             <TldrawUiButtonIcon icon="download" small />
             <TldrawUiButtonLabel>Download</TldrawUiButtonLabel>
@@ -319,6 +321,7 @@ export function Editor() {
         <Stage
           settings={videoSettings}
           logo={logo}
+          logoVersion={logoVersion}
           formats={formats}
           activeFormat={activeFormat}
           onSelectFormat={setActiveFormatId}
@@ -342,7 +345,7 @@ export function Editor() {
       </span>
       <TldrawUiDropdownMenuRoot id="project-menu">
         <TldrawUiDropdownMenuTrigger>
-          <TldrawUiButton type="icon" title="More">
+          <TldrawUiButton type="icon" className="ca-more" title="More">
             <TldrawUiButtonIcon icon="dots-vertical" small />
           </TldrawUiButton>
         </TldrawUiDropdownMenuTrigger>
@@ -404,6 +407,7 @@ export function Editor() {
       <Stage
         settings={videoSettings}
         logo={logo}
+        logoVersion={logoVersion}
         formats={formats}
         activeFormat={activeFormat}
         onSelectFormat={setActiveFormatId}

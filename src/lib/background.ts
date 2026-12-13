@@ -5,10 +5,10 @@ import { luminance, saturation, type RGB } from './color'
  * with a background rectangle. Traced as they are, every one of them would be
  * drawn as a rectangle.
  *
- * - `removed`: the image sat on a plain white, black or grey backdrop. That
- *   colour is made transparent everywhere, so the counters of letters open up
+ * - `removed`: the image sat on a plain white, black or gray backdrop. That
+ *   color is made transparent everywhere, so the counters of letters open up
  *   too, and the logo is traced like any other.
- * - `tile`: anything else (a brand colour to the edge, a photo, a gradient) is
+ * - `tile`: anything else (a brand color to the edge, a photo, a gradient) is
  *   part of the logo. The image keeps its content and gets round corners, so
  *   it stands on the canvas as a tile.
  * - `none`: the image has transparency already and is left alone.
@@ -17,7 +17,7 @@ export type Backdrop = 'none' | 'removed' | 'tile'
 
 /** RGB distance below which a pixel is the backdrop itself. */
 const KEY = 28
-/** Share of the border that has to show the backdrop colour for it to count as plain. */
+/** Share of the border that has to show the backdrop color for it to count as plain. */
 const PLAIN_BORDER = 0.97
 /** Corner radius of a tile, as a share of its short side. */
 const TILE_RADIUS = 0.12
@@ -44,7 +44,7 @@ export function openBackground(canvas: HTMLCanvasElement): Backdrop {
   return 'tile'
 }
 
-/** The colour of the border if the whole border shows one neutral colour, else null. */
+/** The color of the border if the whole border shows one neutral color, else null. */
 function plainBackdrop(data: Uint8ClampedArray, width: number, height: number): RGB | null {
   const border: number[] = []
   const stepX = Math.max(1, Math.floor(width / 256))
@@ -56,13 +56,13 @@ function plainBackdrop(data: Uint8ClampedArray, width: number, height: number): 
   const color: RGB = [median(0), median(1), median(2)]
   const same = border.filter((i) => distance(data, i, color) < KEY).length
   if (same < border.length * PLAIN_BORDER) return null
-  // A saturated colour to the edge is a brand's tile, not an empty backdrop.
+  // A saturated color to the edge is a brand's tile, not an empty backdrop.
   const neutral = saturation(color) < 0.15 || luminance(color) > 0.9
   return neutral ? color : null
 }
 
 /**
- * Make the backdrop colour transparent and soften the edge it leaves. Returns
+ * Make the backdrop color transparent and soften the edge it leaves. Returns
  * false, with nothing changed, if what remains is not a logo on a backdrop.
  */
 function removeBackdrop(data: Uint8ClampedArray, width: number, height: number, backdrop: RGB): boolean {
@@ -85,7 +85,7 @@ function removeBackdrop(data: Uint8ClampedArray, width: number, height: number, 
         continue
       }
       if (!isBackdrop(x - 1, y) && !isBackdrop(x + 1, y) && !isBackdrop(x, y - 1) && !isBackdrop(x, y + 1)) continue
-      // An edge pixel is ink blended into the backdrop: give it the colour of the
+      // An edge pixel is ink blended into the backdrop: give it the color of the
       // ink beside it and the share of ink as alpha, so no pale fringe is left.
       let solid = p
       for (let dy = -2; dy <= 2; dy++) {

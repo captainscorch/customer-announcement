@@ -4,6 +4,7 @@ import { ContainerProvider, DefaultDialogs, TldrawUiContextProvider, type TLUiAs
 import pauseIcon from '../assets/icons/pause.svg?no-inline'
 import playIcon from '../assets/icons/play.svg?no-inline'
 import { DeletionsProvider } from './deletions'
+import { AppToastsProvider } from './toasts'
 
 export type AppTheme = 'light' | 'dark'
 /** What the user picked: one of the two themes, or whatever the system shows. */
@@ -153,7 +154,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <TldrawUiContextProvider assetUrls={assetUrls} locale="en">
             <AppThemeContext.Provider value={themeContext}>
               <MoreOptionsContext.Provider value={moreContext}>
-                <DeletionsProvider>{children}</DeletionsProvider>
+                <AppToastsProvider>
+                  <DeletionsProvider>{children}</DeletionsProvider>
+                </AppToastsProvider>
                 <DefaultDialogs />
               </MoreOptionsContext.Provider>
             </AppThemeContext.Provider>
