@@ -1093,6 +1093,10 @@ const DARK_SHADOW = { blur: 9, offset: 6 }
  * pale surface. The shadow is large, soft and a little stronger than a UI
  * panel's, as under the tiles of tldraw's marketing hero: it is what sets a tile
  * off its ground. On the dark ground the tile's face is lifted a step instead.
+ *
+ * Contrast (WCAG ratio, from the tokens): light ground #d8dce0, face 1.34
+ * against it, edge 2.11; dark ground #0c0c0d, face 1.53, edge 1.39. A tight
+ * contact shadow under the edge marks where the slab stands.
  */
 function tileLook(editor: Editor, settings: Settings, radius: number): TileLook {
   const key = `${settings.theme}|${settings.tileShadow}|${radius}`
@@ -1104,13 +1108,14 @@ function tileLook(editor: Editor, settings: Settings, radius: number): TileLook 
   const dark = settings.theme === 'dark'
   const token = (name: string, fallback: string) => toHex(getComputedStyle(editor.getContainer()).getPropertyValue(name).trim() || fallback)
   const panel = token('--tl-color-panel', dark ? '#202124' : '#fcfcfc')
-  const face = dark && settings.tileShadow !== 'off' ? mix(panel, '#ffffff', 0.04) : panel
-  const ground = dark ? mix(token('--tl-color-background', '#101011'), '#000000', 0.25) : mix(token('--tl-color-low', '#eef0f2'), '#1e293b', 0.07)
+  const face = dark && settings.tileShadow !== 'off' ? mix(panel, '#ffffff', 0.08) : panel
+  const ground = dark ? mix(token('--tl-color-background', '#101011'), '#000000', 0.25) : mix(token('--tl-color-low', '#eef0f2'), '#1e293b', 0.1)
   const ink = dark ? '0, 0, 0' : '30, 41, 59'
   const look: TileLook = {
     ground,
     face,
-    side: dark ? mix(face, '#000000', 0.35) : mix(ground, '#1e293b', 0.2),
+    // The edge separates the tile from its ground: a mid grey under a white face, a lit rim close to the face on black.
+    side: dark ? mix(face, '#000000', 0.15) : mix(ground, '#1e293b', 0.38),
     radius,
     depth: 12,
     shadow:
@@ -1118,7 +1123,7 @@ function tileLook(editor: Editor, settings: Settings, radius: number): TileLook 
         ? null
         : {
             color: `rgba(${ink}, ${dark ? 0.7 : 0.24})`,
-            contact: `rgba(${ink}, ${dark ? 0.5 : 0.14})`,
+            contact: `rgba(${ink}, ${dark ? 0.8 : 0.26})`,
             ...(dark ? DARK_SHADOW : LIGHT_SHADOW),
             lift: 3.6,
           },

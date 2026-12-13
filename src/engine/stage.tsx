@@ -3,7 +3,7 @@ import '@fontsource/inter/500.css'
 import '@fontsource/inter/600.css'
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { createRoot } from 'react-dom/client'
-import { atom, DefaultFontFaces, Tldraw, useTldrawCurrentUser, type Atom, type Editor, type TLUiAssetUrlOverrides, type TLUserPreferences } from 'tldraw'
+import { atom, DefaultFontFaces, Tldraw, useTldrawCurrentUser, type Atom, type Editor, type TLShapeId, type TLUiAssetUrlOverrides, type TLUserPreferences } from 'tldraw'
 import 'tldraw/tldraw.css'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
@@ -204,6 +204,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
         onMount={(mounted) => {
           clearTimeout(timeout)
           watchLicense(mounted)
+          keepEveryShapeLive(mounted)
           resolve(mounted)
         }}
       />,
@@ -313,6 +314,20 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       setTimeout(() => root.unmount())
     },
   }
+}
+
+/**
+ * tldraw culls what lies outside its viewport, and an image shape resolves its
+ * asset only once it is not culled: a part dragged in from outside the picture,
+ * or lying on a neighbouring tile of the Canvas plane, would show as an empty
+ * box until its image arrives, frames after it came into view. The stage culls
+ * nothing, so every image shape loads its asset when it is created, wherever it
+ * is, and the frame it first shows in already has the picture. A video holds a
+ * few dozen shapes; rendering the ones out of view costs nothing to speak of.
+ */
+function keepEveryShapeLive(editor: Editor) {
+  const none = new Set<TLShapeId>()
+  editor.getCulledShapes = () => none
 }
 
 const baseAssetUrls = getAssetUrlsByImport()

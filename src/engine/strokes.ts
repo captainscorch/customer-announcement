@@ -15,30 +15,40 @@ import type { Pt } from './trace'
 export const STROKE_WIDTH: Record<Settings['strokeSize'], number> = { s: 2, m: 3.5, l: 5, xl: 10 }
 
 /**
- * The fill for every contour. Ink (outlines, islands) takes the chosen fill;
- * a pattern needs room, so thin letterforms stay outlines. A counter inside a
+ * The fill for every contour. Ink (outlines, islands) takes the chosen fill,
+ * the same for every shape; a pattern needs room, so a thin logo stays
+ * outlines throughout. A counter inside a
  * filled shape takes tldraw's `semi` fill, which paints the canvas colour and
  * so cuts the hole back out, the way one would do it by hand.
  *
- * These are the fills of the finished sketch. A shape with counters does not
- * carry them while it is drawn, see `Stroke.fillFrom`.
+ * A stroke is one line that closes on its start. It carries the fill that is
+ * set from its first point, as the draw tool gives it, and tldraw paints the
+ * fill only once the line closes (`isClosed`), so a letter fills in the frame
+ * its stroke closes. The outline of an "o" so is a hatched disc until its counter, drawn
+ * right after it, closes on top and cuts the hole out.
  */
 export function contourFills(contours: FittedContour[], settings: Pick<Settings, 'fill' | 'strokeSize'>): TLDefaultFillStyle[] {
   const strokeWidth = STROKE_WIDTH[settings.strokeSize]
-  const fills: TLDefaultFillStyle[] = contours.map(() => 'none')
-  contours.forEach((contour, i) => {
-    if (contour.depth % 2 === 1) return
-    if (settings.fill !== 'pattern') {
-      fills[i] = settings.fill
-      return
+  const ink = contours.flatMap((contour, i) => (contour.depth % 2 === 1 ? [] : [i]))
+  // One fill for every shape of the logo, as one fill style is set for the whole drawing. A pattern needs room: it is
+  // taken where the ink, weighted by its area, is thick enough for it, otherwise every shape stays an outline.
+  let fill: TLDefaultFillStyle = settings.fill
+  if (fill === 'pattern') {
+    let area = 0
+    let weighted = 0
+    for (const i of ink) {
+      const holes = contours.filter((other) => other.parent === i)
+      const inkArea = contours[i].area - holes.reduce((sum, hole) => sum + hole.area, 0)
+      const edge = contours[i].length + holes.reduce((sum, hole) => sum + hole.length, 0)
+      // Mean thickness of the ink; the stroke itself covers half its width on each edge.
+      const thickness = (2 * inkArea) / edge
+      area += inkArea
+      weighted += inkArea * thickness
     }
-    const holes = contours.filter((other) => other.parent === i)
-    const ink = contour.area - holes.reduce((sum, hole) => sum + hole.area, 0)
-    const edge = contour.length + holes.reduce((sum, hole) => sum + hole.length, 0)
-    // Mean thickness of the ink; the stroke itself covers half its width on each edge.
-    const thickness = (2 * ink) / edge
-    fills[i] = thickness - strokeWidth >= 6 ? 'pattern' : 'none'
-  })
+    fill = area > 0 && weighted / area - strokeWidth >= 6 ? 'pattern' : 'none'
+  }
+  const fills: TLDefaultFillStyle[] = contours.map(() => 'none')
+  for (const i of ink) fills[i] = fill
   contours.forEach((contour, i) => {
     if (contour.depth % 2 === 1 && contour.parent >= 0 && fills[contour.parent] !== 'none') fills[i] = 'semi'
   })
@@ -50,19 +60,9 @@ export interface Stroke {
   /** Index of the contour in the fitted logo; also the stroke's layer. */
   index: number
   contour: FittedContour
-  /** The style of the finished stroke, fill included. */
+  /** The stroke's style, fill included, from its first point on. */
   style: StrokeStyle
-  /**
-   * From here on the contour carries its fill. A draw shape fills what its
-   * own line encloses and knows nothing of the counters inside it: filled the
-   * moment it closes, the outline of an "o" is a hatched disc until its
-   * counter is drawn on top. So a shape with counters stays an outline until
-   * the last of its counters is closed, and then all of them take their fill
-   * in the same frame: the outline its hatch, the counters the canvas colour
-   * that cuts them out. A shape without counters fills as it closes.
-   */
-  fillFrom: number
-  /** The style at `t`: without the fill before `fillFrom`. */
+  /** The style at `t`: the same all along, since the draw tool sets the fill when the shape is created. */
   styleAt(t: number): StrokeStyle
   /** Where the pen comes from: the start of the stroke before, or null for the first one. */
   from: Pt | null
@@ -152,8 +152,9 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   const shortest = 0.1
 
   // ── What there is time for: the pen at its limit along every stroke and on every way between two ──
-  // Where the window is too short for all of it, the smallest shapes are left out until it fits, an outline with its
-  // counters: the real logo brings them at the resolve. The largest outline is always drawn.
+  // Where the window is too short for all of it, the smallest shapes are left out until it fits, always an outline
+  // together with its counters: a drawn outline without its counter would be filled over the hole. The real logo
+  // brings what is left out at the resolve. The largest outline is always drawn.
   const shapeOf = (index: number) => (fitted.contours[index].depth % 2 === 1 && fitted.contours[index].parent >= 0 ? fitted.contours[index].parent : index)
   const drawTime = (index: number) => Math.max(shortest, (fitted.contours[index].length * peak) / limit)
   const wayTime = (a: number, b: number) => Math.max((PEAK.steady * distance(fitted.contours[a].points[0], fitted.contours[b].points[0])) / SPEED.cursor, SHORTEST_WAY)
@@ -167,16 +168,17 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     const shapes = [...new Set(wanted.map(shapeOf))]
     const size = (shape: number) => fitted.contours[shape].area
     const largest = shapes.reduce((a, b) => (size(b) > size(a) ? b : a), shapes[0])
-    // Counters first, smallest first, then whole shapes, smallest first.
-    const counters = wanted.filter((index) => shapeOf(index) !== index).sort((a, b) => fitted.contours[a].area - fitted.contours[b].area)
-    for (const counter of counters) {
-      if (need(indices) <= length) break
-      indices = indices.filter((index) => index !== counter)
-    }
     const byArea = shapes.filter((shape) => shape !== largest).sort((a, b) => size(a) - size(b))
     for (const shape of byArea) {
       if (need(indices) <= length) break
       indices = indices.filter((index) => shapeOf(index) !== shape)
+    }
+    // Only the largest shape is left and it still does not fit: its counters go, smallest first, and it is drawn as an
+    // outline alone (see below), so the pen keeps its limit.
+    const counters = indices.filter((index) => shapeOf(index) !== index).sort((a, b) => fitted.contours[a].area - fitted.contours[b].area)
+    for (const counter of counters) {
+      if (need(indices) <= length) break
+      indices = indices.filter((index) => index !== counter)
     }
   }
 
@@ -212,22 +214,17 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     cursor = drawTo
     return { travelFrom, setOut, drawFrom, drawTo }
   })
-  const shapes = shapesOf(fitted.contours, indices)
   const strokes = indices.map((index, i): Stroke => {
     const contour = contours[i]
     const { travelFrom, setOut, drawFrom, drawTo } = slots[i]
     const style: StrokeStyle = { color: strokeColor(settings, contour.color), fill: fills[index], dash: settings.dash, size: settings.strokeSize }
-    const outline: StrokeStyle = { ...style, fill: 'none' }
-    // The moment the last contour of the stroke's shape is closed.
-    const fillFrom = Math.max(...shapes[i].map((member) => slots[member].drawTo))
     // The pen goes along the contour by distance, not by point: its points lie closer in curves.
     const byLength = arcToPoints(contour.points)
     return {
       index,
       contour,
       style,
-      fillFrom,
-      styleAt: (t) => (t >= fillFrom ? style : outline),
+      styleAt: () => style,
       from: i ? contours[i - 1].points[0] : null,
       travelFrom,
       drawFrom,
@@ -269,46 +266,21 @@ function arcToPoints(points: Pt[]): (share: number) => number {
   }
 }
 
-/**
- * For every drawn contour the contours of its shape, as positions in
- * `indices`: an outline together with its counters. An island inside a
- * counter is a shape of its own.
- */
-function shapesOf(contours: FittedContour[], indices: number[]): number[][] {
-  const outlineOf = (index: number) => (contours[index].depth % 2 === 1 && contours[index].parent >= 0 ? contours[index].parent : index)
-  return indices.map((index) => indices.flatMap((other, position) => (outlineOf(other) === outlineOf(index) ? [position] : [])))
-}
-
-/** One step of a round of drawing, as tldraw's history holds it. */
+/** One step of a round of drawing, as tldraw's history holds it: the draw tool closes a contour. */
 export interface RoundStep {
-  /** `stroke`: the draw tool closes a contour. `fill`: the contours of a shape with counters take their fill, as one change of style. */
-  kind: 'stroke' | 'fill'
   strokes: Stroke[]
-  /** Whether the step leaves its strokes with their fill. A contour of a shape with counters is drawn without. */
-  filled: boolean
 }
 
 /**
- * A round of strokes as the steps a hand would have made it in: a stroke per
- * contour, and after the last contour of every shape with counters the step
- * that fills it. Undone, a shape so loses its fill before it loses a counter,
- * and the fill never covers a hole on the way back either.
+ * A round of strokes as the steps a hand would have made it in: one per
+ * contour, each with its fill. Undone, a counter comes off before its
+ * outline, last drawn first.
  */
 export function roundSteps(strokes: Stroke[]): RoundStep[] {
-  const steps: RoundStep[] = []
-  for (const stroke of strokes) {
-    // The contours that take their fill together with this one.
-    const shape = strokes.filter((other) => other.fillFrom === stroke.fillFrom && other.style.fill !== 'none')
-    const late = shape.length > 1
-    steps.push({ kind: 'stroke', strokes: [stroke], filled: !late })
-    if (late && stroke.fillFrom === stroke.drawTo) steps.push({ kind: 'fill', strokes: shape, filled: true })
-  }
-  return steps
+  return strokes.map((stroke) => ({ strokes: [stroke] }))
 }
 
 /** How many steps `roundSteps` gives for a logo, known before its strokes have their times. */
-export function countRoundSteps(fitted: FittedLogo, settings: Pick<Settings, 'fill' | 'strokeSize'>): number {
-  const fills = contourFills(fitted.contours, settings)
-  const filledLate = fitted.contours.filter((contour, i) => contour.depth % 2 === 0 && fills[i] !== 'none' && fitted.contours.some((other) => other.parent === i && other.depth % 2 === 1))
-  return fitted.contours.length + filledLate.length
+export function countRoundSteps(fitted: FittedLogo): number {
+  return fitted.contours.length
 }

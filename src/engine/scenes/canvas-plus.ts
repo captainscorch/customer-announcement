@@ -1,10 +1,10 @@
-import { createShapeId, toRichText, type TLShapeId, type TLShapePartial } from 'tldraw'
+import { createShapeId, type TLShapeId, type TLShapePartial } from 'tldraw'
 import { along, bowAround, clearSpace, entering, hand, leaving, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
 import { logoImageShape, orderKey } from '../store'
 import { planStrokes } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
-import { byShapes, canvasScene, type Grid, halves, LOGO_ID, penJob, STAGGER, RESOLVE, sketchBuild, strokeId, strokeShapes, type Act, type Build, type Half, type Job, type Site } from './canvas'
+import { byShapes, canvasScene, halves, LOGO_ID, penJob, STAGGER, RESOLVE, sketchBuild, strokeId, strokeShapes, type Act, type Build, type Half, type Job, type Site } from './canvas'
 import { project, type Rect } from './canvas-plane'
 import { cropShape } from './together'
 import type { Box } from './together/parts'
@@ -21,8 +21,7 @@ import type { Box } from './together/parts'
  * as in Together), straight across the gap between the two tiles, over
  * nothing else, and sets it down beside the first. Then they drag a
  * selection over both, and the drawing becomes the real logo. The
- * neighbouring tiles hold nothing but the parts that lie ready and one quiet
- * sticky note per tile in the row below (`hint`).
+ * neighbouring tiles hold nothing but the parts that lie ready.
  *
  * A single mark is not sliced. One draws it, a little off its place; the
  * other selects the drawing and moves it home, and it resolves into the
@@ -46,12 +45,8 @@ import type { Box } from './together/parts'
 export const canvasPlus: Scene = canvasScene(
   'canvas-plus',
   'Canvas Plus',
-  (site) => {
-    const build = buildOf(site)
-    // The row the part is fetched from holds nothing else; the row on the other side one quiet note per tile.
-    const side: 1 | -1 = build.fetchedFrom ?? 1
-    return { ...build, neighbours: [...(build.neighbours ?? []), ...hint(site.grid, side === 1 ? -1 : 1)] }
-  },
+  // The neighbouring tiles hold only the parts that lie ready to be fetched.
+  (site) => buildOf(site),
   { tallTilt: 0.62 },
 )
 
@@ -64,33 +59,8 @@ function buildOf(site: Site): Build & { fetchedFrom?: 1 | -1 } {
   return fromParts(site, parts[0] as Part, parts[1] as Part, ALONE) ?? fromParts(site, parts[0] as Part, parts[1] as Part, 0.1) ?? sketchBuild(site)
 }
 
-// ─────────────────────────── The neighbours: ready parts and one quiet note ───────────────────────────
-
 /** The columns of tiles the picture can show while it is tilted, counted from the tile the loop starts on. */
 const COLUMNS = [-3, -2, -1, 0, 1, 2, 3, 4]
-/** The note on a neighbouring tile stays behind the logo: small and faded. */
-const HINT_OPACITY = 0.5
-
-/**
- * The one sign of other work on the canvas: a single sticky note, small and
- * faded, on every tile of one row (the camera travels one tile per loop, so a
- * row's tiles must all carry the same). The row is the one across from where
- * the fetched part lies, so nothing is carried over it. The other rows stay
- * blank: the customer's logo and its parts are what there is to read.
- */
-function hint(grid: Grid, row: 1 | -1): TLShapePartial[] {
-  const u = Math.min(grid.tile.w, grid.tile.h)
-  const size = 0.16 * u
-  return COLUMNS.map((column) => ({
-    id: createShapeId(`canvas-plus-hint-${row}-${column}`),
-    type: 'note',
-    x: grid.home.x + column * grid.period.x + 0.18 * u - size / 2,
-    y: grid.home.y + row * grid.period.y - 0.06 * u - size / 2,
-    opacity: HINT_OPACITY,
-    index: orderKey(100),
-    props: { color: 'yellow', labelColor: 'black', size: 'xl', font: 'draw', align: 'middle', verticalAlign: 'middle', richText: toRichText('v2?'), scale: size / 200 },
-  }) as TLShapePartial)
-}
 
 type Part = Half & { box: Box }
 

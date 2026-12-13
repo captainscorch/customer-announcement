@@ -101,7 +101,7 @@ export const sketch: Scene = {
     // What the rewind takes back, one undo each: the strokes and the fills of the shapes with counters.
     const caption = layout.caption ? settings.caption.trim() : ''
     // The caption is one more step of the round: the text, typed in one go, is one undo.
-    let steps = countRoundSteps(fitted, settings) + (caption ? 1 : 0)
+    let steps = countRoundSteps(fitted) + (caption ? 1 : 0)
     let beats = beatsOf(steps, settings.speed, caption)
     const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
     // How fast this hand moves the pen when it is not drawing.
@@ -198,12 +198,10 @@ export const sketch: Scene = {
     if (rewinding) {
       // The asset is not part of the round: it was on the page before the first stroke.
       writeFrame(editor, () => void finished(1))
-      // What tldraw's history holds after the round: a stopping point and a shape for every stroke, a change of style
-      // for every shape that got its fill once its counters were drawn, then the step that made the sketch the logo.
+      // What tldraw's history holds after the round: a stopping point and a shape for every stroke, with its fill,
+      // then the step that made the sketch the logo.
       const entries = roundSteps(strokes).map((step) => () => {
-        const drawn = step.strokes.map((item) => stroke(item, item.contour.points, true, 1, item.styleAt(step.filled ? Infinity : -Infinity)))
-        if (step.kind === 'fill') editor.updateShapes(drawn)
-        else editor.createShapes(drawn)
+        editor.createShapes(step.strokes.map((item) => stroke(item, item.contour.points, true, 1)))
       })
       // The caption is written before the sketch resolves: one step, as tldraw keeps a text that was typed in one go.
       if (caption) entries.push(() => editor.createShapes(written(Infinity)))
