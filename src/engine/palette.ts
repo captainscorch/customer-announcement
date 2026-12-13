@@ -105,13 +105,3 @@ export function isLightLogo(logo: PreparedLogo | null): boolean {
   if (!logo || !isLostOn(logo, 'light')) return false
   return lowContrastShare(logo, hexToRgb(canvasColor('dark'))) < lowContrastShare(logo, hexToRgb(canvasColor('light')))
 }
-
-/**
- * The theme a video is rendered in: the one that is set. It used to give the
- * other theme for a logo that was lost on the chosen one.
- *
- * @deprecated The engine no longer changes the theme. Ask `isLightLogo` or `isLostOn` and let the user choose.
- */
-export function legibleTheme(theme: Settings['theme'], _logo: PreparedLogo | null): Settings['theme'] {
-  return theme
-}

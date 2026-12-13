@@ -90,10 +90,13 @@ try {
   // The probe is a format that is neither asked for nor ticked already.
   const ticked = await (await switches()).evaluate((toggles) => toggles.map((el) => el.getAttribute('aria-checked') === 'true'))
   const probe = FORMAT_IDS.find((id, i) => !formats.includes(id) && !ticked[i])
-  await setFormat(probe, true)
-  console.log(`ticked ${probe}: preview shows ${await shownFormat()}`)
-  await setFormat(probe, false)
-  console.log(`unticked ${probe}: preview shows ${await shownFormat()}`)
+  // An export of every format leaves none to probe with.
+  if (probe) {
+    await setFormat(probe, true)
+    console.log(`ticked ${probe}: preview shows ${await shownFormat()}`)
+    await setFormat(probe, false)
+    console.log(`unticked ${probe}: preview shows ${await shownFormat()}`)
+  }
 
   for (const id of FORMAT_IDS) await setFormat(id, formats.includes(id))
   await wait(2500)

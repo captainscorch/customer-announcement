@@ -1,5 +1,7 @@
 import type { Editor } from 'tldraw'
 import type { Margins } from './layout'
+import { CLEAR_SHARE } from './motion'
+import { NAME_TAG } from './nametag'
 
 /** What a scene needs to know about the picture it composes into, in CSS pixels. */
 export interface Frame {
@@ -105,6 +107,12 @@ const LOGO_MAX = { w: 0.9, h: 0.7 }
  * wordmark that spans it stands on the lines a story or reel crops at.
  */
 const LOGO_MAX_TALL = { w: 0.85, h: 0.7 }
+/**
+ * What a cursor at rest needs outside a logo's clear space: beside the logo
+ * the width of the longest name tag, above or below it the height of arrow
+ * and tag, each with a little air.
+ */
+const REST = { beside: NAME_TAG.left + NAME_TAG.maxWidth + 4, below: NAME_TAG.top + NAME_TAG.height + 8 }
 
 /**
  * How large the logo stands in a frame. Sized by area, so a wordmark and a
@@ -118,6 +126,13 @@ const LOGO_MAX_TALL = { w: 0.85, h: 0.7 }
  * share of the whole picture: a third more per side, up to 85 % of the safe
  * zone's width, so a wordmark keeps clear air to both sides.
  *
+ * The free part of a 9:16 picture is narrow and not much higher than wide, so
+ * a square mark at that size fills it and whoever rests beside the logo
+ * stands in its clear space. There a logo grows only as far as a cursor and
+ * its name tag still have room outside the clear space: above and below it,
+ * or beside it if it is a tall mark. A square mark comes to 45 % of the
+ * picture's width, as in every other format.
+ *
  * @param scale The user's size setting, 0.6 to 1.4.
  * @param reserve Height kept free under the logo, for a caption.
  */
@@ -129,5 +144,10 @@ export function logoSize(frame: Frame, logo: { width: number; height: number }, 
   const w = h * aspect
   const max = tall ? LOGO_MAX_TALL : LOGO_MAX
   const fit = Math.min(1, (frame.safe.w * max.w) / w, (frame.safe.h * max.h - reserve) / h)
-  return { w: w * fit, h: h * fit }
+  if (!tall) return { w: w * fit, h: h * fit }
+  // The height at which the clear space, a quarter of it, and a resting cursor fit above and below, or left and right.
+  const stacked = (frame.safe.h - reserve - 2 * REST.below) / (1 + 2 * CLEAR_SHARE)
+  const flanked = (frame.safe.w / 2 - REST.beside) / (aspect / 2 + CLEAR_SHARE)
+  const roomy = Math.min(h * fit, Math.max(1, stacked, flanked))
+  return { w: roomy * aspect, h: roomy }
 }

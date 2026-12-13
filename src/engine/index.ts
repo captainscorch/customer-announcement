@@ -6,13 +6,14 @@
  * - `exportVideos`: a video (MP4 or WebM) and a PNG poster per format
  * - `renderPoster`: the poster frame alone, for thumbnails
  * - `isLightLogo`, `isLostOn`: whether a logo would vanish on a canvas. The engine never changes the theme by itself
+ * - `logoWarnings`, `hasLiveText`: what else a logo does to a video that the settings can say before the export
  * - `safeZone`: the part of a format that platforms leave clear, which the stage composes by
  *
  * To add a style, write a `Scene` (see `scenes/sketch.ts`) and register it in `scenes/index.ts`.
  */
 export { exportVideos, renderPoster, type ExportedVideo, type ExportProgress, type PosterOptions, type RenderProject } from './export'
 export { safeZone, type Margins } from './layout'
-export { isLightLogo, isLostOn, legibleTheme } from './palette'
+export { isLightLogo, isLostOn } from './palette'
 export { hasLiveText, logoWarnings, type LogoWarning } from './checks'
 export { ScenePreview, type ScenePreviewProps } from './ScenePreview'
 export { getScene, scenes } from './scenes'

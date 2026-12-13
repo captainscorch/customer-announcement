@@ -20,8 +20,7 @@ import {
   type ImageType,
   type VideoType,
 } from '../lib/export'
-import { hexToRgb } from '../lib/color'
-import { lowContrastShare, type PreparedLogo } from '../lib/logo'
+import type { PreparedLogo } from '../lib/logo'
 import { SCENE_IDS, type PaletteColor, type SceneId, type Settings } from '../lib/settings'
 import { COVER_FORMAT, needsCover, type Format } from '../lib/types'
 import { toWebp } from '../lib/webp'
@@ -55,24 +54,32 @@ export function canvasColor(theme: Settings['theme']): string {
   return DEFAULT_THEME.colors[theme].background
 }
 
-/** Above this share of hard-to-see pixels a logo counts as lost on a canvas. The engine's own figure. */
-const LOST = 0.2
-
-/** Whether more than a fifth of the logo is hard to tell from the canvas of this theme. */
-export function isHardToSee(logo: PreparedLogo, theme: Settings['theme']): boolean {
-  return lowContrastShare(logo, hexToRgb(canvasColor(theme))) > LOST
-}
+// ── Logo notices ──
 
 /**
- * Whether a logo is light: a white wordmark that the light canvas would swallow. The video's theme
- * is the user's choice and nothing changes it for them; the editor warns and offers the dark canvas.
- *
- * STUB. The engine is to stop moving such a logo to the dark canvas by itself and to export this
- * flag from `src/engine/palette.ts`. Until that is merged this is the same measure the engine's
- * `legibleTheme` uses, taken here; afterwards it should return the engine's flag.
+ * What the editor may say about a logo. The engine's warnings, and two it does not give: `dark`, a
+ * dark logo on a dark canvas somebody chose, and `liveText`, which is read from the file.
  */
-export function isLightLogo(logo: PreparedLogo): boolean {
-  return isHardToSee(logo, 'light')
+export type LogoNotice = engine.LogoWarning | 'dark' | 'liveText'
+
+/** The most pressing first. Whether the logo can be seen at all comes before how it is drawn. */
+const NOTICE_ORDER: LogoNotice[] = ['light', 'dark', 'tile', 'lowRes', 'liveText', 'intricate', 'faint']
+
+/**
+ * The one thing worth saying about a logo in a video of this theme, or null. The engine renders
+ * every logo and never changes the theme by itself: it says what it sees (`logoWarnings`,
+ * `isLostOn`), and the editor shows the first of it.
+ */
+export function logoNotice(logo: PreparedLogo | null, theme: Settings['theme']): LogoNotice | null {
+  if (!logo) return null
+  const found = new Set<LogoNotice>(engine.logoWarnings(logo))
+  // On the dark canvas a light logo is where it belongs. A dark one is lost there instead.
+  if (theme === 'dark') {
+    found.delete('light')
+    if (engine.isLostOn(logo, 'dark')) found.add('dark')
+  }
+  if (logo.hasLiveText) found.add('liveText')
+  return NOTICE_ORDER.find((notice) => found.has(notice)) ?? null
 }
 
 // ── Preview ──

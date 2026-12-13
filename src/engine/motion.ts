@@ -194,7 +194,10 @@ export function resolveFade(k: number): { sketch: number; logo: number } {
   return { sketch: 1 - easeSine(span(k, 0.4, 1)), logo: easeSine(span(k, 0, 0.7)) }
 }
 
+/** A logo's clear space as a share of its height. */
+export const CLEAR_SHARE = 0.25
+
 /** The space a logo keeps free around itself: a quarter of its height. No resting cursor or name tag stands inside it. */
-export const clearSpace = (logo: { h: number }) => Math.max(14, logo.h * 0.25)
+export const clearSpace = (logo: { h: number }) => Math.max(14, logo.h * CLEAR_SHARE)
 
 export const round1 = (v: number) => Math.round(v * 10) / 10

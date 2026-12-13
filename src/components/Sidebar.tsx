@@ -16,11 +16,11 @@ import {
   canvasColor,
   exportableVideoTypes,
   IMAGE_TYPES,
-  isHardToSee,
-  isLightLogo,
+  logoNotice,
   scenes,
   VIDEO_TYPES,
   type ImageType,
+  type LogoNotice,
   type VideoType,
 } from '../app/engineAdapter'
 import { useMoreOptions } from '../app/AppShell'
@@ -459,6 +459,15 @@ export function Sidebar({
   )
 }
 
+/** What a notice under the logo says. The two about the canvas come with an action and are written where they are shown. */
+const NOTICE_COPY: Record<Exclude<LogoNotice, 'light' | 'dark'>, string> = {
+  tile: 'This image has a background. Upload the logo on transparency to see it drawn.',
+  lowRes: 'This image is small and will look soft. Upload an SVG or a larger PNG.',
+  liveText: 'This SVG has text that is not converted to outlines. Fonts may differ.',
+  intricate: 'This logo has very many parts. The drawing will be a blur; a simpler version works better.',
+  faint: 'The lines of this logo are very thin and may vanish in the video.',
+}
+
 function LogoSection({
   title,
   settings,
@@ -496,33 +505,28 @@ function LogoSection({
     if (file) onFile(file)
   }
 
-  // At most one notice, the first that applies. A file that was refused comes before anything
-  // about the logo in use. An image without transparency stands on the canvas as a tile, whose
-  // backdrop is its own, so its contrast is not the canvas's concern. A logo on transparency that
-  // the chosen canvas would swallow gets one warning with the way out; the theme itself never
-  // changes without the user.
+  // At most one notice. A file that was refused comes before anything about the logo in use; of
+  // what the engine says about that logo, the adapter picks the most pressing. A video is light
+  // and its theme never changes without the user: a light logo gets the question and the one
+  // action, and the Theme row is there for the way back for as long as the video is dark.
+  const about = logoError ? null : logoNotice(logo, settings.theme)
   let notice: ReactNode = null
   if (logoError) {
     notice = <Notice tone="danger">{logoError}</Notice>
-  } else if (logo?.isTile) {
-    notice = (
-      <Notice tone="warning">
-        This image has no transparent background, so it is shown as a tile. A transparent PNG or an SVG will look
-        better.
-      </Notice>
-    )
-  } else if (logo && settings.theme === 'light' && isLightLogo(logo)) {
+  } else if (about === 'light') {
     notice = (
       <Notice tone="warning" action={{ label: 'Use dark canvas', onClick: () => update('theme', 'dark') }}>
-        This logo is light and may be hard to see. Upload a dark version, or use the dark canvas.
+        This logo is light. Use the dark canvas?
       </Notice>
     )
-  } else if (logo && settings.theme === 'dark' && isHardToSee(logo, 'dark')) {
+  } else if (about === 'dark') {
     notice = (
       <Notice tone="warning" action={{ label: 'Use light canvas', onClick: () => update('theme', 'light') }}>
-        This logo is dark and may be hard to see. Upload a light version, or use the light canvas.
+        This logo is dark. Use the light canvas?
       </Notice>
     )
+  } else if (about) {
+    notice = <Notice tone="warning">{NOTICE_COPY[about]}</Notice>
   }
 
   return (

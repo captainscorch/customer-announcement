@@ -1,3 +1,4 @@
+import { hasLiveText } from '../engine/checks'
 import { traceLogo, type LogoTrace } from '../engine/trace'
 import { openBackground } from './background'
 import { contrastRatio, hexToRgb, luminance, rgbToHex, saturation, type RGB } from './color'
@@ -16,6 +17,8 @@ export interface PreparedLogo {
   samples: RGB[]
   /** True when the image came without transparency and is shown whole, as a tile with round corners. */
   isTile: boolean
+  /** True for an SVG with text that is not converted to outlines: it is set in whatever font this machine has for the name. */
+  hasLiveText: boolean
   /** The trimmed logo as a PNG data URL, the source of the tldraw image asset. */
   src: string
   /** Contours and exact ink colours, what the scenes draw with. */
@@ -90,6 +93,7 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
 export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
   const svg = await isSvg(blob)
   const img = await loadImage(svg ? await normalizeSvg(blob) : blob)
+  const liveText = svg && hasLiveText(await blob.text())
   const nw = img.naturalWidth || img.width
   const nh = img.naturalHeight || img.height
   if (!nw || !nh) throw new Error('This image has no size.')
@@ -134,6 +138,7 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
     brandColors,
     samples,
     isTile: backdrop === 'tile',
+    hasLiveText: liveText,
     src: trimmed.toDataURL('image/png'),
     trace: traceLogo(trimmed),
   }
