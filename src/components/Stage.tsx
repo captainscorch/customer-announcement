@@ -106,16 +106,16 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  // Pinch over the viewport, or scroll with Cmd or Ctrl held, to resize the logo: one percent for
-  // every 5 px of scroll, and no more than 5 % at once, so one notch of a mouse wheel is a step and
-  // not a leap. A plain scroll is left alone: on a canvas it is expected to move the view, and it
-  // resized the logo by accident. A trackpad's pinch comes as a wheel with Ctrl.
+  // Scroll or pinch over the viewport to resize the logo, with or without Cmd or Ctrl: one percent
+  // for every 5 px of scroll, and no more than 5 % at once, so one notch of a mouse wheel is a step
+  // and not a leap. The preview never pans, so a scroll has nothing else to do here. A trackpad's
+  // pinch comes as a wheel with Ctrl. A change by accident is one Cmd or Ctrl + Z away: the editor
+  // records one scroll gesture as one step of undo.
   const hasLogo = !!logo
   useEffect(() => {
     const el = viewportRef.current
     if (!el || !hasLogo || readOnly) return
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
       const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
@@ -308,7 +308,7 @@ export function Stage({
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {logo && !readOnly && ` · Pinch or ${IS_MAC ? '⌘' : 'Ctrl'} + scroll to resize the logo`}
+            {logo && !readOnly && ` · Scroll or pinch to resize the logo, ${IS_MAC ? '⌘' : 'Ctrl'} + Z to undo`}
           </div>
         )}
       </div>

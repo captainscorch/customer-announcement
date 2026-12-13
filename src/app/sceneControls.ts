@@ -17,11 +17,11 @@ const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
   // Three collaborators build the logo: one draws a part, two bring the others. The customer is
   // the one who watches, so their name is nowhere in the picture.
   together: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators'],
-  // The customer's cursor draws the logo onto the next tile while the camera travels there; the
-  // team's cursors come along, and a sticky note greets the customer by name.
-  canvas: ['customerName', 'strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
-  // Canvas with another build on the tile ahead: the same stage, flight and guest, so the same controls.
-  'canvas-plus': ['customerName', 'strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
+  // The team erases the logo and draws it onto the next tile while the camera travels there. The
+  // logo says whose it is: no cursor carries the customer's name.
+  canvas: ['strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
+  // Canvas with another build on the tile ahead: the same stage, flight and team, so the same controls.
+  'canvas-plus': ['strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators'],
 }
 
 export function sceneUses(sceneId: SceneId, control: SceneControl): boolean {

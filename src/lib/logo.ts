@@ -22,6 +22,12 @@ export interface PreparedLogo {
   outline: RGB[]
   /** True when the image came without transparency and is shown whole, as a tile with round corners. */
   isTile: boolean
+  /**
+   * True when the image came on an opaque plain backdrop that was taken away where it reaches the
+   * edge. What the logo encloses is kept as the file has it: whether an enclosed white is backdrop
+   * or ink cannot be known from the pixels, so nothing is guessed, and such a logo is not inked.
+   */
+  hasBackdrop: boolean
   /** True for an SVG with text that is not converted to outlines: it is set in whatever font this machine has for the name. */
   hasLiveText: boolean
   /** The trimmed logo as a PNG data URL, the source of the tldraw image asset. */
@@ -170,6 +176,7 @@ async function readLogo(blob: Blob): Promise<PreparedLogo> {
     samples,
     outline,
     isTile: backdrop === 'tile',
+    hasBackdrop: backdrop === 'removed',
     hasLiveText: liveText,
     src: trimmed.toDataURL('image/png'),
     trace: traceLogo(trimmed),

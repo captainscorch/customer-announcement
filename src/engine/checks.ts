@@ -8,9 +8,12 @@ import { isLightLogo } from './palette'
  *
  * - `light`: a light logo on transparency. It is lost on the light canvas;
  *   the dark canvas shows it. The video never changes its theme by itself.
- * - `tile`: the image came with an opaque background. It is shown whole, as
- *   a tile with round corners, and what is drawn is the tile's edge, not the
- *   mark on it. A version on transparency builds the mark itself.
+ * - `tile`: the image came with an opaque background. Either it is shown
+ *   whole, as a tile with round corners, and what is drawn is the tile's
+ *   edge, not the mark on it; or a plain backdrop was taken away from the
+ *   edge, and what the mark encloses stays as the file has it, since nobody
+ *   can tell an enclosed backdrop from ink. A version on transparency builds
+ *   the mark itself and says what is ink.
  * - `faint`: hairlines. The finished logo's lines are under a pixel and a
  *   half wide in the video and do not survive its compression, while the
  *   sketch of them is drawn in a pen of normal width.
@@ -33,7 +36,7 @@ export function logoWarnings(logo: PreparedLogo | null): LogoWarning[] {
   if (!logo) return []
   const warnings: LogoWarning[] = []
   if (isLightLogo(logo)) warnings.push('light')
-  if (logo.isTile) warnings.push('tile')
+  if (logo.isTile || logo.hasBackdrop) warnings.push('tile')
   const { contours, width, height } = logo.trace
   // Ink is what the outlines enclose less what the counters take out; over half its edge that is its mean width.
   const ink = contours.reduce((sum, contour) => sum + (contour.depth % 2 ? -contour.area : contour.area), 0)

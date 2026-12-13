@@ -44,10 +44,13 @@ const STRAY = 0.02
  * False for a logo of several colours. In ink it would be a silhouette: two
  * shapes of different colours that touch become one shape, and the colours
  * are the brand. False for an image that is shown as a tile, which in ink
- * would be a black rectangle, and for no logo.
+ * would be a black rectangle, and for no logo. False for an image that came
+ * on an opaque backdrop: white enclosed by its mark may be backdrop or ink,
+ * and in black a white lettering on a badge would be filled in. The logo is
+ * never falsified; a transparent PNG or an SVG says what is ink.
  */
 export function canInk(logo: PreparedLogo | null): boolean {
-  if (!logo || logo.isTile || !logo.samples.length) return false
+  if (!logo || logo.isTile || logo.hasBackdrop || !logo.samples.length) return false
   const middle = ([0, 1, 2] as const).map((channel) => {
     const values = logo.samples.map((pixel) => pixel[channel]).sort((a, b) => a - b)
     return values[values.length >> 1]

@@ -52,7 +52,23 @@ const SAVE_LABELS: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving
 
 /** Changes closer together than this are one step of undo. */
 const UNDO_MERGE_MS = 600
+/** Wheel events closer together than this are one scroll gesture, and one gesture is one step of undo. */
+const WHEEL_GESTURE_MS = 400
 const UNDO_DEPTH = 100
+
+/** The settings as they were and as they were undone, and how the latest change is to be recorded. */
+function newHistory() {
+  return {
+    past: [] as Settings[],
+    future: [] as Settings[],
+    current: null as Settings | null,
+    at: 0,
+    /** When the last wheel event changed the logo's size. */
+    wheelAt: 0,
+    /** Whether the change about to be recorded came from a wheel: the start of a gesture, or more of one. */
+    wheel: 'none' as 'none' | 'starts' | 'joins',
+  }
+}
 
 /** Thumbnails and style posters are landscape, like the dashboard's cards. */
 const POSTER_FORMAT = getFormat('landscape')
@@ -226,10 +242,11 @@ export function Editor() {
 
   // ── Undo ──
   // A stack of settings as they were, for Cmd or Ctrl + Z and Shift + Cmd or Ctrl + Z. Changes
-  // that follow one another closely, a slider dragged or a name typed, are one step.
-  const history = useRef({ past: [] as Settings[], future: [] as Settings[], current: null as Settings | null, at: 0 })
+  // that follow one another closely, a slider dragged or a name typed, are one step. A scroll over
+  // the preview is one step per gesture: its first wheel event starts a step, the rest join it.
+  const history = useRef(newHistory())
   useEffect(() => {
-    history.current = { past: [], future: [], current: null, at: 0 }
+    history.current = newHistory()
   }, [id])
   useEffect(() => {
     const h = history.current
@@ -239,7 +256,9 @@ export function Editor() {
       return
     }
     const now = performance.now()
-    if (now - h.at > UNDO_MERGE_MS) {
+    const { wheel } = h
+    h.wheel = 'none'
+    if (wheel === 'starts' || (wheel === 'none' && now - h.at > UNDO_MERGE_MS)) {
       h.past.push(h.current)
       if (h.past.length > UNDO_DEPTH) h.past.shift()
     }
@@ -254,6 +273,7 @@ export function Editor() {
     ;(back ? h.future : h.past).push(h.current)
     h.current = to
     h.at = 0
+    h.wheelAt = 0
     setSettings(to)
   }, [])
   useEffect(() => {
@@ -279,6 +299,7 @@ export function Editor() {
     const before = history.current.current
     // Its own step, whatever was changed just before it.
     history.current.at = 0
+    history.current.wheelAt = 0
     setSettings((s) => (s ? structuredClone(DEFAULT_SETTINGS) : s))
     if (!before) return
     toasts.show({
@@ -324,6 +345,12 @@ export function Editor() {
       scroll.size = magneticLogoScale(scroll.position)
       if (scroll.size === current) return
       logoScale.current = scroll.size
+      // One scroll gesture, one step of undo. A gesture that starts before the last one is recorded stays a start.
+      const h = history.current
+      const now = performance.now()
+      const starts = now - h.wheelAt > WHEEL_GESTURE_MS
+      h.wheelAt = now
+      if (h.wheel !== 'starts') h.wheel = starts ? 'starts' : 'joins'
       update('logoScale', scroll.size)
     },
     [update],

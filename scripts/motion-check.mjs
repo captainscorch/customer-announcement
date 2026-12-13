@@ -44,7 +44,7 @@ const trace = option('trace', '')
 
 const FRAMES = 240
 /** Who draws in each scene: the ids of the pointer or of the presence records. */
-const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-1', 'team-2'], 'canvas-plus': ['team-1'] }
+const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-0', 'team-1', 'team-2'], 'canvas-plus': ['team-0', 'team-1', 'team-2'] }
 
 const browser = await launch()
 const rows = []
