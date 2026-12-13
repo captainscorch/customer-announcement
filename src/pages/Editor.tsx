@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -23,7 +23,6 @@ import {
 import { COMPACT_NOTE, useCompact } from '../app/useCompact'
 import { useProjectActions } from '../app/useProjectActions'
 import { useAppToasts } from '../app/toasts'
-import { ExportDialog } from '../components/ExportDialog'
 import { HoldMenuItem } from '../components/HoldMenuItem'
 import { PreferenceItems } from '../components/menus'
 import { Sidebar, TextField } from '../components/Sidebar'
@@ -43,6 +42,9 @@ import {
   type Settings,
 } from '../lib/settings'
 import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
+
+// The export dialog and what it pulls in load when an export starts, not with the editor.
+const ExportDialog = lazy(() => import('../components/ExportDialog').then((m) => ({ default: m.ExportDialog })))
 
 type SaveState = 'saved' | 'saving' | 'error'
 
@@ -393,14 +395,16 @@ export function Editor() {
     addDialog({
       preventBackgroundClose: true,
       component: ({ onClose }) => (
-        <ExportDialog
-          project={{ name: current.name, settings: videoSettings, logo }}
-          formats={formats}
-          poster={withPoster}
-          video={videoType}
-          image={imageType}
-          onClose={onClose}
-        />
+        <Suspense fallback={null}>
+          <ExportDialog
+            project={{ name: current.name, settings: videoSettings, logo }}
+            formats={formats}
+            poster={withPoster}
+            video={videoType}
+            image={imageType}
+            onClose={onClose}
+          />
+        </Suspense>
       ),
     })
   }

@@ -124,19 +124,19 @@ body {
   inset: 4px;
   border-radius: var(--tl-radius-2);
   background: color-mix(in srgb, var(--tl-color-danger) 24%, transparent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 160ms ease-out;
+  /* Revealed by a clip that keeps the item's rounded corners: scaling the fill squashed them. */
+  clip-path: inset(0 100% 0 0 round var(--tl-radius-2));
+  transition: clip-path 160ms ease-out;
   pointer-events: none;
 }
 
 [dir='rtl'] .ca-hold__fill {
-  transform-origin: right center;
+  clip-path: inset(0 0 0 100% round var(--tl-radius-2));
 }
 
 .ca-hold[data-holding='true'] .ca-hold__fill {
-  transform: scaleX(1);
-  transition: transform var(--ca-hold-ms, 900ms) linear;
+  clip-path: inset(0 0 0 0 round var(--tl-radius-2));
+  transition: clip-path var(--ca-hold-ms, 900ms) linear;
 }
 
 .ca-hold .tlui-button__label {
@@ -144,14 +144,15 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ca-hold__fill {
-    transform: none;
+  .ca-hold__fill,
+  [dir='rtl'] .ca-hold__fill {
+    clip-path: none;
     opacity: 0;
     transition: opacity 160ms linear;
   }
 
   .ca-hold[data-holding='true'] .ca-hold__fill {
-    transform: none;
+    clip-path: none;
     opacity: 1;
     transition: opacity var(--ca-hold-ms, 900ms) linear;
   }
@@ -623,9 +624,10 @@ body {
 }
 
 /*
- * The place to drop a logo, as a piece of tldraw's canvas: the dots of its grid, a dashed edge as
- * around anything that takes a drop, and the plus of the "New video" card with the cursor that
- * draws it. It follows the app's theme, as the page around it does.
+ * The place to drop a logo, as a piece of tldraw's canvas on one of its panels: the dots of its
+ * grid, the panel's shadow instead of a dashed upload box, and the plus of the "New video" card
+ * with the cursor that draws it. While a file is held over the window it is framed in tldraw's
+ * selection color, as a shape that takes a drop. It follows the app's theme.
  */
 .ca-start__zone {
   display: flex;
@@ -634,9 +636,10 @@ body {
   justify-content: center;
   min-height: clamp(280px, 44vh, 400px);
   padding: var(--tl-space-7) var(--tl-space-5) var(--tl-space-8);
-  border: 1px dashed var(--tl-color-text-disabled);
   border-radius: var(--tl-radius-4);
   background-color: var(--tl-color-background);
+  box-shadow: var(--tl-shadow-2);
+  transition: box-shadow 160ms ease;
   /* The dots thin out toward the middle, where the words are. */
   background-image:
     radial-gradient(ellipse 46% 60% at center, var(--tl-color-background) 55%, transparent),
@@ -652,8 +655,14 @@ body {
 
 @media (hover: hover) {
   .ca-start__zone:hover {
-    border-color: var(--tl-color-text-3);
+    box-shadow: var(--tl-shadow-3);
   }
+}
+
+.ca-start__zone[data-over] {
+  box-shadow:
+    0 0 0 2px var(--tl-color-selected),
+    var(--tl-shadow-3);
 }
 
 .ca-start__zone[data-busy] {
@@ -759,9 +768,7 @@ body {
 /*
  * The plus on the canvas, in the canvas's own units (320 × 180). Two strokes in tldraw's draw
  * style, black on the light canvas, and the cursor that draws them, in the app's accent.
- * At rest the canvas is empty. Pointed at or focused, the cursor comes in, draws across, then
- * down, and steps aside. The strokes are transitions, so leaving fades the finished plus out
- * and only then takes it back; the cursor rests where its path ends, so it has nowhere to jump.
+ * Where it stands and when the cursor draws it is set below, per place.
  */
 .ca-plus {
   position: absolute;
@@ -791,21 +798,37 @@ body {
   transform: translate(178px, 100px);
 }
 
-.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus {
+/*
+ * On the "New video" card the plus is there at rest, on the dots of tldraw's grid. Pointed at or
+ * focused, the cursor comes in and draws it once more: across, then down, then it steps aside.
+ */
+.ca-card--new .ca-plus {
   opacity: 1;
 }
 
-.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__stroke {
+.ca-card--new .ca-plus__stroke {
   stroke-dashoffset: 0;
-  transition: stroke-dashoffset 220ms cubic-bezier(0.4, 0, 0.4, 1) 200ms;
+  transition: none;
 }
 
-.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__stroke--down {
-  transition-delay: 560ms;
+.ca-card--new .ca-plus__cursor {
+  opacity: 0;
 }
 
-.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__cursor {
-  animation: ca-plus-cursor 920ms both;
+.ca-card__grid {
+  position: absolute;
+  inset: 0;
+  /* The dots thin out toward the middle, where the plus is, as on the empty dashboard. */
+  background-image:
+    radial-gradient(ellipse 40% 56% at center, hsl(210, 20%, 98%) 50%, transparent),
+    radial-gradient(circle, hsla(0, 0%, 0%, 0.16) 1px, transparent 1.25px);
+  background-size:
+    100% 100%,
+    12px 12px;
+  background-position: center;
+  /* Clear of the still's toolbar, which stands on the canvas, not under the dots. */
+  mask-image: linear-gradient(to bottom, #000 74%, transparent 82%);
+  pointer-events: none;
 }
 
 /* In step with the strokes: across from 200 to 420 ms, down from 560 to 780 ms. */
@@ -835,26 +858,6 @@ body {
   }
 }
 
-/* Less motion asked for, or nothing that can point: the plus stands on the canvas. */
-@media (prefers-reduced-motion: reduce), (hover: none) {
-  .ca-plus {
-    opacity: 1;
-    transition: none;
-  }
-
-  .ca-card--new .ca-plus__stroke,
-  .ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__stroke {
-    stroke-dashoffset: 0;
-    transition: none;
-  }
-
-  .ca-card--new .ca-plus__cursor,
-  .ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__cursor {
-    display: none;
-    animation: none;
-  }
-}
-
 /*
  * The plus where it stands alone, on the empty dashboard and while a file is held over the window:
  * it is there from the start, in the color of the text. On the empty dashboard the cursor comes
@@ -877,16 +880,17 @@ body {
   opacity: 0;
 }
 
+/* Less motion asked for, or nothing that can point: the plus only stands there. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .ca-start__zone:is(:hover, :focus-within):not([data-busy]) .ca-plus__stroke {
+  :is(.ca-start__zone:is(:hover, :focus-within):not([data-busy]), .ca-card--new:is(:hover, :has(:focus-visible))) .ca-plus__stroke {
     animation: ca-plus-stroke 220ms cubic-bezier(0.4, 0, 0.4, 1) 200ms backwards;
   }
 
-  .ca-start__zone:is(:hover, :focus-within):not([data-busy]) .ca-plus__stroke--down {
+  :is(.ca-start__zone:is(:hover, :focus-within):not([data-busy]), .ca-card--new:is(:hover, :has(:focus-visible))) .ca-plus__stroke--down {
     animation-delay: 560ms;
   }
 
-  .ca-start__zone:is(:hover, :focus-within):not([data-busy]) .ca-plus__cursor {
+  :is(.ca-start__zone:is(:hover, :focus-within):not([data-busy]), .ca-card--new:is(:hover, :has(:focus-visible))) .ca-plus__cursor {
     opacity: 1;
     animation: ca-plus-cursor 920ms both;
     transition: opacity 160ms ease;
@@ -919,7 +923,7 @@ body {
   display: grid;
   place-items: center;
   height: 100%;
-  border: 1px dashed var(--tl-color-selected);
+  border: 2px solid var(--tl-color-selected);
   border-radius: var(--tl-radius-4);
   /* Half of tldraw's selection fill: over a whole page the full one is a wall of blue. */
   background: color-mix(in srgb, var(--tl-color-selection-fill) 50%, transparent);

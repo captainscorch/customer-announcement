@@ -17,13 +17,12 @@ import type { Pt } from '../trace'
  * same matrix into a canvas that lies under the editor. Everything on them is
  * tldraw.
  *
- * tldraw's interface is not on the page, it belongs to the viewport, as in
- * the app: the canvas travels under the toolbar. But the viewport is what
- * tilts, as the app's screen does in tldraw's own hero picture, so the
- * interface layer takes the turn of the matrix without its travel: the
- * toolbar lies in the same tilted plane as the tiles, keeps its place in the
- * viewport, and floats over them with a shadow that falls straight down the
- * picture like theirs.
+ * Every tile is a screen of the app, and tldraw's interface belongs to one
+ * of them: the toolbar lies on its tile, flat on it, and goes where the
+ * camera takes the tile, with a shadow that falls straight down the picture
+ * like the tiles'. There is one toolbar: the scene says which tile it is on
+ * (`at`, where that tile's middle is in the picture) and how much of it shows.
+ * At rest the tile fills the view, and the toolbar stands where tldraw puts it.
  *
  * Both capture paths show it: Chrome's HTML-in-canvas paints the transformed
  * layer as it is; the hybrid fallback draws tldraw's SVG export through the
@@ -114,8 +113,8 @@ interface Plane {
   /** The stage in the editor's coordinates: tldraw's UI may leave room above and below it. */
   stage: Rect
   matrix: Affine | null
-  /** The turn of the interface layer and the point it turns about, or null while it is flat. */
-  ui: (Pick<Affine, 'a' | 'b' | 'c' | 'd'> & Pt) | null
+  /** The interface layer: its turn, the point it turns about, its move, and how much of it shows; null while it is flat and in place. */
+  ui: (Affine & Pt & { opacity: number }) | null
   /** What the tile canvas shows, so a resting camera costs no repaint. */
   painted: string
   release: () => void
@@ -171,7 +170,7 @@ const CSS = `
 .tl-container[data-canvas-plane] .tl-background { background: none !important; }
 .tl-container[data-canvas-plane] .tl-shapes { transform: var(--canvas-plane) !important; transform-origin: 0 0 !important; }
 .tl-container[data-canvas-plane] .tl-shape { display: block !important; }
-.tl-container[data-canvas-plane] .tlui-layout { transform: var(--canvas-ui, none) !important; transform-origin: var(--canvas-ui-origin, 0 0) !important; overflow: visible !important; contain: layout style !important; }
+.tl-container[data-canvas-plane] .tlui-layout { transform: var(--canvas-ui, none) !important; transform-origin: var(--canvas-ui-origin, 0 0) !important; opacity: var(--canvas-ui-opacity, 1) !important; overflow: visible !important; contain: layout style !important; }
 .tl-container[data-canvas-plane] .tlui-main-toolbar__tools { box-shadow: var(--tl-shadow-2), var(--canvas-ui-shadow, 0 0 0 transparent) !important; }
 .canvas-plane-tiles { position: absolute; display: block; pointer-events: none; }
 `
@@ -222,7 +221,7 @@ function ensurePlane(editor: Editor): Plane {
 const n = (v: number) => Math.round(v * 1e4) / 1e4
 const css = (m: Affine) => `matrix(${n(m.a)},${n(m.b)},${n(m.c)},${n(m.d)},${n(m.e)},${n(m.f)})`
 
-const UI_PROPERTIES = ['--canvas-ui', '--canvas-ui-origin', '--canvas-ui-shadow']
+const UI_PROPERTIES = ['--canvas-ui', '--canvas-ui-origin', '--canvas-ui-shadow', '--canvas-ui-opacity']
 
 /** The toolbar's shadow at full tilt, in CSS pixels down the picture. Flat, it has tldraw's own and no more. */
 const UI_SHADOW = { offset: 16, blur: 22 }
@@ -231,24 +230,28 @@ const UI_SHADOW = { offset: 16, blur: 22 }
  * Show the page through `matrix` and paint `tiles` (page rectangles) under it.
  *
  * @param tilt 0 – 1, how much of a tile's thickness and of the shadow's drop shows.
- * @param pivot The point of the viewport the view turns about, in the editor's coordinates.
+ * @param pivot The middle of the tile at rest, in the editor's coordinates: where the tile the interface is on stands flat.
+ * @param bar Where the middle of the tile with the interface is now, and how much of the interface shows.
  */
-export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number, pivot: Pt) {
+export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number, pivot: Pt, bar: { at: Pt; opacity: number } = { at: pivot, opacity: 1 }) {
   const plane = ensurePlane(editor)
   plane.matrix = matrix
 
-  // The interface layer: the matrix's turn about the pivot, and a shadow that falls down the picture, so in the layer's
-  // own turned coordinates it points where the turn puts "down".
-  const flat = tilt < 1e-4
-  plane.ui = flat ? null : { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, x: pivot.x, y: pivot.y }
+  // The interface layer: the matrix's turn about the pivot, moved to where its tile is, and a shadow that falls down
+  // the picture, so in the layer's own turned coordinates it points where the turn puts "down".
+  const e = bar.at.x - pivot.x
+  const f = bar.at.y - pivot.y
+  const flat = tilt < 1e-4 && Math.abs(e) < 1e-3 && Math.abs(f) < 1e-3 && bar.opacity >= 1
+  plane.ui = flat ? null : { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, e, f, x: pivot.x, y: pivot.y, opacity: bar.opacity }
   const det = matrix.a * matrix.d - matrix.b * matrix.c
   const fall = UI_SHADOW.offset * tilt
   const ui = flat
-    ? ['none', '0 0', '0 0 0 transparent']
+    ? ['none', '0 0', '0 0 0 transparent', '1']
     : [
-        `matrix(${n(matrix.a)},${n(matrix.b)},${n(matrix.c)},${n(matrix.d)},0,0)`,
+        `matrix(${n(matrix.a)},${n(matrix.b)},${n(matrix.c)},${n(matrix.d)},${n(e)},${n(f)})`,
         `${n(pivot.x)}px ${n(pivot.y)}px`,
-        look.shadow ? `${n((-matrix.c * fall) / det)}px ${n((matrix.a * fall) / det)}px ${n(UI_SHADOW.blur * tilt)}px ${look.shadow.color}` : '0 0 0 transparent',
+        look.shadow && tilt > 1e-4 ? `${n((-matrix.c * fall) / det)}px ${n((matrix.a * fall) / det)}px ${n(UI_SHADOW.blur * tilt)}px ${look.shadow.color}` : '0 0 0 transparent',
+        `${n(bar.opacity)}`,
       ]
   UI_PROPERTIES.forEach((name, i) => {
     if (plane.container.style.getPropertyValue(name) !== ui[i]) plane.container.style.setProperty(name, ui[i])
@@ -275,7 +278,7 @@ export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: Ti
   paintTiles(plane, matrix, tiles, look, tilt)
 }
 
-/** The turn of tldraw's interface layer while a plane is tilted, for a painter that draws the layer itself. */
+/** Where tldraw's interface layer is while a plane is up and it is not in place, for a painter that draws the layer itself. */
 export function capturePlaneUi(editor: Editor) {
   return planes.get(editor)?.ui ?? null
 }

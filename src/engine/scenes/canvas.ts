@@ -459,12 +459,55 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         setPointer(editor, { x: -4000, y: -4000 })
       })
       setCollaborators(editor, people)
-      setPlane(editor, matrix, layout.tiles, look, tilt, layout.anchor)
+      setPlane(editor, matrix, layout.tiles, look, tilt, layout.anchor, toolbarAt(layout, plan, frame, stageRect(editor), s))
     },
 
     // The plane is this scene's own; the next scene gets tldraw's flat canvas back.
     leave: releasePlane,
   }
+}
+
+/** How long the toolbar of the tile behind takes to go, if it is still in the picture when the one ahead comes in. */
+const BAR_FADE = 0.2
+
+/**
+ * The one toolbar of the picture: each tile is a screen of the app, and the toolbar lies on a tile, flat on it, at the
+ * bottom middle, where tldraw puts it. It goes with the tile behind as the camera sets off and comes in from the right
+ * with the tile ahead, where it stays. It changes tiles the moment the one ahead would first show at the picture's
+ * edge; if the one behind is still in the picture then, it fades out just before. So two never show at once.
+ */
+function toolbarAt(layout: Sight, plan: Plan, frame: Frame, stage: Rect, s: number): { at: Pt; opacity: number } {
+  const behind = layout.home
+  const ahead = { x: layout.home.x + layout.period.x, y: layout.home.y }
+  const at = (tile: Pt, q: number) => project(viewAt(layout, plan, q).matrix, tile)
+  const bar = frame.toolbar
+  if (!bar) return { at: at(s < plan.travel.from ? behind : ahead, s), opacity: 1 }
+  const switchAt = toolbarSwitch(layout, plan, bar, stage)
+  if (s >= switchAt) return { at: at(ahead, s), opacity: 1 }
+  return { at: at(behind, s), opacity: 1 - easeSine(span(s, switchAt - BAR_FADE, switchAt)) }
+}
+
+/** The first moment the toolbar on the tile ahead would reach into the picture. A few hundred matrices: cheap enough per frame. */
+function toolbarSwitch(layout: Sight, plan: Plan, bar: Rect, stage: Rect): number {
+  const offsets = [
+    { x: bar.x, y: bar.y },
+    { x: bar.x + bar.w, y: bar.y },
+    { x: bar.x, y: bar.y + bar.h },
+    { x: bar.x + bar.w, y: bar.y + bar.h },
+  ].map((p) => ({ x: p.x - layout.anchor.x + layout.period.x, y: p.y - layout.anchor.y }))
+  let found = plan.travel.to
+  for (let q = plan.travel.from; q < plan.travel.to; q += TICK) {
+    const { matrix } = viewAt(layout, plan, q)
+    const corners = offsets.map((o) => project(matrix, { x: layout.home.x + o.x, y: layout.home.y + o.y }))
+    const left = Math.min(...corners.map((p) => p.x))
+    const top = Math.min(...corners.map((p) => p.y))
+    const bottom = Math.max(...corners.map((p) => p.y))
+    if (left < stage.x + stage.w && bottom > stage.y && top < stage.y + stage.h) {
+      found = q
+      break
+    }
+  }
+  return found
 }
 
 // ─────────────────────────── The build of Canvas: two pens ───────────────────────────

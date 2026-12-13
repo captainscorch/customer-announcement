@@ -101,12 +101,13 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
       if (ui?.key !== key) {
         ui = { key, image: await domToCanvas(uiLayer, { width: editorBox.w, height: editorBox.h, scale }) }
       }
-      // A Canvas scene tilts the interface with its viewport; the raster is the flat layer, drawn through the same turn.
+      // A Canvas scene lays the interface on a tile; the raster is the flat layer, drawn through the same turn and move.
       const turn = capturePlaneUi(editor)
       fctx.save()
       if (turn) {
         const k = editorBox.w / container.offsetWidth
-        fctx.translate(editorBox.x + turn.x * k, editorBox.y + turn.y * k)
+        fctx.globalAlpha = turn.opacity
+        fctx.translate(editorBox.x + (turn.x + turn.e) * k, editorBox.y + (turn.y + turn.f) * k)
         fctx.transform(turn.a, turn.b, turn.c, turn.d, 0, 0)
         fctx.translate(-(editorBox.x + turn.x * k), -(editorBox.y + turn.y * k))
       }

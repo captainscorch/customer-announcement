@@ -111,6 +111,11 @@ const THEME_ITEMS: PickerItem<Settings['theme']>[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ]
+// A dial with two stops, named as Steve names them; a strong shadow read as a mockup, not as tldraw.
+const SHADOW_ITEMS: PickerItem<Settings['tileShadow']>[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'soft', label: 'Soft' },
+]
 const SPEED_ITEMS: PickerItem<Settings['speed']>[] = [
   { value: 'calm', label: 'Calm' },
   { value: 'normal', label: 'Normal' },
@@ -355,7 +360,9 @@ export function Sidebar({
             </Row>
           )}
           {uses('tileShadow') && (
-            <Toggle label="Tile shadow" checked={settings.tileShadow !== 'off'} onChange={(v) => update('tileShadow', v ? 'soft' : 'off')} />
+            <Row label="Tile shadow">
+              <TextPicker title="Tile shadow" value={settings.tileShadow} items={SHADOW_ITEMS} onChange={(v) => update('tileShadow', v)} />
+            </Row>
           )}
           {uses('showToolbar') && (
             <Toggle label="Show toolbar" checked={settings.showToolbar} onChange={(v) => update('showToolbar', v)} />

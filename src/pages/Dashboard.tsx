@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -314,6 +314,7 @@ function EmptyDashboard({ drop }: { drop: LogoDrop }) {
       <div
         className="ca-start__zone"
         data-busy={busy || undefined}
+        data-over={drop.over || undefined}
         // The whole of it opens the file dialog. Its two buttons do what they say.
         onClick={(e) => {
           if (!busy && !(e.target as Element).closest('button')) input.current?.click()
@@ -416,10 +417,10 @@ function DrawnPlus({ viewBox = '0 0 320 180' }: { viewBox?: string }) {
 }
 
 /**
- * The first card of the grid: a new video, as an empty canvas. A click asks for the name, like
- * "New video" in the header. Pointed at or focused, a cursor like a collaborator's draws a plus on
- * the canvas; for people who asked for less motion, and where nothing can point, the plus is
- * simply there. A logo file is dropped anywhere on the dashboard, see `useLogoDrop`, and the card
+ * The first card of the grid: a new video, as an empty canvas with tldraw's dots and a plus, the
+ * motif of the empty dashboard. A click asks for the name, like "New video" in the header. Pointed
+ * at or focused, a cursor like a collaborator's draws the plus once more; for people who asked for
+ * less motion, and where nothing can point, the plus only stands there. A logo file is dropped anywhere on the dashboard, see `useLogoDrop`, and the card
  * says so.
  *
  * The canvas is the engine's stage without a logo, as `scripts/style-stills.mjs` renders it, so
@@ -433,6 +434,7 @@ function NewVideoCard() {
       <button type="button" className="ca-card__button" onClick={() => actions.create()}>
         <span className="ca-card__thumb">
           <img src={EMPTY_STILL} alt="" draggable={false} />
+          <span className="ca-card__grid" aria-hidden="true" />
           <DrawnPlus />
         </span>
         <span className="ca-card__meta">
@@ -457,10 +459,42 @@ function StylePoster({ still, rendered }: { still?: string; rendered?: string })
   )
 }
 
+/**
+ * Whether an element has come near the visible part of the page, and so is worth drawing. Once
+ * near, it stays so: scrolling back up does not take a picture away. 200 videos stay one list
+ * without pages; only the cards in reach decode their thumbnails.
+ */
+function useNearView<T extends Element>(margin = '600px'): [RefObject<T | null>, boolean] {
+  const ref = useRef<T>(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || near) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: margin },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [near, margin])
+  return [ref, near]
+}
+
 function ProjectCard({ project, onChange, readOnly }: { project: ProjectRecord; onChange: () => void; readOnly: boolean }) {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null)
+  const [cardRef, near] = useNearView<HTMLLIElement>()
 
   useEffect(() => {
+    if (!near) return
     if (!project.thumbnail) {
       setThumbUrl(null)
       return
@@ -468,16 +502,20 @@ function ProjectCard({ project, onChange, readOnly }: { project: ProjectRecord; 
     const url = URL.createObjectURL(project.thumbnail)
     setThumbUrl(url)
     return () => URL.revokeObjectURL(url)
-  }, [project.thumbnail])
+  }, [project.thumbnail, near])
 
   const ratios = [...new Set(project.settings.formats.map((id) => getFormat(id).ratio))]
   const details = [getScene(project.settings.sceneId).name, ...ratios, formatDate(project.updatedAt)]
 
   return (
-    <li className={readOnly ? 'ca-card ca-card--plain' : 'ca-card'}>
+    <li ref={cardRef} className={readOnly ? 'ca-card ca-card--plain' : 'ca-card'}>
       <Link to={`/p/${project.id}`} className="ca-card__link" draggable={false}>
         <span className={`ca-card__thumb ca-card__thumb--${project.settings.theme}`}>
-          {thumbUrl ? <img src={thumbUrl} alt="" draggable={false} /> : <span className="ca-muted">No logo yet</span>}
+          {thumbUrl ? (
+            <img src={thumbUrl} alt="" draggable={false} decoding="async" />
+          ) : near && !project.thumbnail ? (
+            <span className="ca-muted">No logo yet</span>
+          ) : null}
         </span>
         <span className="ca-card__meta">
           <span className="ca-card__title" title={project.name}>

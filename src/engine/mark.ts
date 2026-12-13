@@ -80,14 +80,18 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
     .filter((r) => r.width > 16 && r.height > 16)
     .map((r) => ({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top }))
 
-  const right = container.offsetWidth - safe.right - INSET
-  const bottom = container.offsetHeight - safe.bottom - INSET
+  const right = Math.floor((container.offsetWidth - safe.right - INSET) * scale) / scale
+  const bottom = Math.floor((container.offsetHeight - safe.bottom - INSET) * scale) / scale
   // What stands beside the badge's place and reaches into it: the toolbar, in a narrow picture.
   const beside = obstacles.filter((o) => o.top < bottom + CLEARANCE && o.bottom > bottom - MARK.height - CLEARANCE && o.left < right - MARK.width - CLEARANCE && o.right > right - MARK.width - CLEARANCE)
   const room = Math.min(MARK.width, ...beside.map((o) => right - o.right - CLEARANCE))
   const size = room >= MARK.width * MIN_SCALE ? room / MARK.width : 1
-  const width = Math.floor(MARK.width * size)
-  const height = Math.round(MARK.height * size)
+  // In whole export pixels and in the badge's own 3:1, both outer edges rounded down alike: the gap
+  // below is then exactly the gap to the right, where a CSS pixel split by the scale cost half a pixel.
+  const heightPx = Math.floor(MARK.height * size * scale)
+  const widthPx = (heightPx * MARK.width) / MARK.height
+  const width = widthPx / scale
+  const height = heightPx / scale
 
   const left = right - width
   let top = bottom - height
@@ -103,14 +107,17 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   await image.decode()
   el.style.width = `${width}px`
   el.style.height = `${height}px`
-  el.width = Math.round(width * scale)
-  el.height = Math.round(height * scale)
+  el.width = widthPx
+  el.height = heightPx
   const ctx = el.getContext('2d')!
   ctx.drawImage(image, 0, 0, el.width, el.height)
   ctx.globalCompositeOperation = 'source-in'
   ctx.fillStyle = getComputedStyle(container).getPropertyValue('--tl-color-text') || '#000'
   ctx.fillRect(0, 0, el.width, el.height)
 
-  el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`
-  return { x: Math.round(left), y: Math.round(top), w: width, h: height }
+  // On whole export pixels: the badge is drawn sharp, and where it is measured is where it is.
+  const x = Math.round(left * scale) / scale
+  const y = Math.round(top * scale) / scale
+  el.style.transform = `translate(${x}px, ${y}px)`
+  return { x, y, w: width, h: height }
 }
