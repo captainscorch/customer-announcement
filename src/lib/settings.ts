@@ -97,7 +97,8 @@ export const DEFAULT_SETTINGS: Settings = {
   speed: 'normal',
   strokeSize: 'm',
   fill: 'pattern',
-  dash: 'draw',
+  // Solid, not tldraw's hand-drawn "draw": a logo's contours look cleaner without the wobble.
+  dash: 'solid',
   showCursors: true,
   collaborators: ['Steve', 'Lu', 'Peter'],
   caption: '',

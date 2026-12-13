@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -178,13 +178,11 @@ export function Sidebar({
     return changed ? () => onReset(keys) : undefined
   }
 
-  // On rails unless "More options" is on: the video's theme, the dash style, the extra large
-  // stroke and the two extra formats are put away. One that a video already uses stays, so no
-  // setting is out of reach.
+  // On rails unless "More options" is on: the video's theme, the extra large stroke and the two
+  // extra formats are put away. One that a video already uses stays, so no setting is out of reach.
   const { moreOptions } = useMoreOptions()
   const listedFormats = FORMATS.filter((format) => moreOptions || !format.more || settings.formats.includes(format.id))
   const showTheme = moreOptions || settings.theme !== DEFAULT_SETTINGS.theme
-  const showDash = uses('dash') && (moreOptions || settings.dash !== DEFAULT_SETTINGS.dash)
   const strokeItems = moreOptions || settings.strokeSize === 'xl' ? STROKE_ITEMS : STROKE_ITEMS.filter((item) => item.value !== 'xl')
 
   const lookKeys: (keyof Settings)[] = ['colorSource', 'paletteColor', 'theme', 'strokeSize', 'showTldrawMark']
@@ -215,11 +213,26 @@ export function Sidebar({
         ? 'Choose at least one format.'
         : null
 
+  // Whether settings lie below the fold, for the shadow that says so. Measured after every render,
+  // since a setting can add or remove rows, and when the list is scrolled or resized.
+  const scroller = useRef<HTMLDivElement>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const measure = () => {
+    const el = scroller.current
+    if (el) setHasMore(el.scrollHeight - el.scrollTop - el.clientHeight > 1)
+  }
+  useLayoutEffect(measure)
+  useEffect(() => {
+    const observer = new ResizeObserver(measure)
+    observer.observe(scroller.current!)
+    return () => observer.disconnect()
+  }, [])
+
   return (
-    <aside className="ca-sidebar">
+    <aside className="ca-sidebar" data-more={hasMore}>
       {header}
 
-      <div className="ca-sidebar__scroll">
+      <div ref={scroller} className="ca-sidebar__scroll" onScroll={measure}>
         <LogoSection
           title={title}
           settings={settings}
@@ -298,7 +311,7 @@ export function Sidebar({
               <IconPicker title="Fill" value={settings.fill} items={FILL_ITEMS} onChange={(v) => update('fill', v)} />
             </Row>
           )}
-          {showDash && (
+          {uses('dash') && (
             <Row label="Dash">
               <IconPicker title="Dash" value={settings.dash} items={DASH_ITEMS} onChange={(v) => update('dash', v)} />
             </Row>
@@ -511,10 +524,12 @@ function LogoSection({
           <button className="ca-dropzone" onClick={() => input.current?.click()}>
             <TldrawUiIcon icon="tool-media" label="" />
             <span className="ca-dropzone__title">Upload logo</span>
-            <span className="ca-muted">SVG or PNG, or drop a file here</span>
+            <span className="ca-muted">or drop a file here</span>
           </button>
         )}
       </div>
+      {/* Said before the upload and beside what was detected, not only once a file went wrong. */}
+      <p className="ca-section__hint">A transparent SVG or PNG works best</p>
 
       {sceneUses(settings.sceneId, 'customerName') && (
         <Row label="Customer name">

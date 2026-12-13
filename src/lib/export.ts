@@ -86,7 +86,8 @@ export async function canEncodeVideoType(type: VideoType, width = 1920, height =
  *
  * Mediabunny drives the browser's WebCodecs encoder and writes the file. It
  * picks the profile and level that fit the size, and `add` resolves only when
- * encoder and writer are ready for the next frame.
+ * encoder and writer are ready for the next frame. `onProgress` gets the share
+ * of frames that are encoded, after each one.
  */
 export async function encodeVideo(
   type: VideoType,
@@ -123,7 +124,8 @@ export async function encodeVideo(
       } finally {
         sample.close()
       }
-      if (i % 4 === 0) onProgress(i / FRAME_COUNT)
+      // After every frame, counted once it is with the encoder: the first report above zero says that frames flow.
+      onProgress((i + 1) / FRAME_COUNT)
     }
     await output.finalize()
   } catch (e) {

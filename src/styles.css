@@ -438,7 +438,8 @@ body {
 .ca-card__meta {
   display: flex;
   flex-direction: column;
-  padding: var(--tl-space-3) var(--tl-space-8) var(--tl-space-3) var(--tl-space-4);
+  /* The trailing 40 px are the menu button's. */
+  padding: var(--tl-space-3) 40px var(--tl-space-3) var(--tl-space-4);
   min-width: 0;
 }
 
@@ -457,10 +458,8 @@ body {
 }
 
 /*
- * The card's menu, over the two lines of text and centred on them. Its dots stand as far from the
- * card's trailing edge as the text from the leading one, so the button is narrower than tldraw's
- * 40 px. Its hover shape keeps tldraw's 4 px from the edge and has the radius that makes its
- * corners concentric with the card's: the card's 11 px less those 4.
+ * The card's menu, over the two lines of text and centred on them. It is tldraw's icon button as it
+ * comes: 40 px, with the 32 px hover square that every icon button of tldraw has.
  */
 .ca-card__menu {
   position: absolute;
@@ -469,16 +468,6 @@ body {
   display: flex;
   align-items: center;
   height: calc(2 * 1.6em + 2 * var(--tl-space-3));
-}
-
-.ca-card__menu .tlui-button {
-  width: 28px;
-  min-width: 28px;
-  padding: 0;
-}
-
-.ca-card__menu .tlui-button::after {
-  border-radius: calc(var(--tl-radius-4) - 4px);
 }
 
 .ca-empty {
@@ -620,9 +609,33 @@ body {
 }
 
 .ca-sidebar__footer {
+  position: relative;
   flex-shrink: 0;
   border-top: 1px solid var(--tl-color-divider);
   padding-bottom: var(--tl-space-2);
+}
+
+/*
+ * While settings lie below the fold, a soft shadow falls on them from the export section, so its
+ * line reads as an edge that the list runs under and not as one more divider of the list.
+ */
+.ca-sidebar__footer::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 calc(100% + 1px);
+  height: 12px;
+  background: linear-gradient(to top, hsl(0, 0%, 0%, 0.07), transparent);
+  opacity: 0;
+  transition: opacity 120ms linear;
+  pointer-events: none;
+}
+
+.tl-theme__dark .ca-sidebar__footer::before {
+  background: linear-gradient(to top, hsl(0, 0%, 0%, 0.3), transparent);
+}
+
+.ca-sidebar[data-more='true'] .ca-sidebar__footer::before {
+  opacity: 1;
 }
 
 .ca-sidebar__footer .ca-toggle {
@@ -686,6 +699,12 @@ body {
 .ca-section__body > * {
   margin-top: -2px;
   margin-bottom: -2px;
+}
+
+/* One quiet line of advice inside a section. */
+.ca-app .ca-section__hint {
+  padding: var(--tl-space-2) var(--tl-space-4) var(--tl-space-3);
+  color: var(--tl-color-text-3);
 }
 
 .ca-row {
@@ -787,10 +806,10 @@ body {
   color: var(--tl-color-text-1);
 }
 
-/* Slider with its value. */
+/* Slider with its value, which stands beside the track, also where marks follow under it. */
 .ca-slider {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
 }
 
 .ca-slider .tlui-slider__container {
@@ -804,13 +823,15 @@ body {
 
 /*
  * Marks under the track: a tick where the thumb's centre is at that value, a letter under it. The
- * tick is part of the button, so the whole mark is one target.
+ * tick is part of the button, so the whole mark is one target. Under the letters there is tldraw's
+ * 8 px before the next row's shape begins, so a row that follows is as far from the letters as it
+ * is from another row's label.
  */
 .ca-slider__marked {
   position: relative;
   flex: 1;
   min-width: 0;
-  padding-bottom: 14px;
+  padding-bottom: 22px;
 }
 
 .ca-slider__marks {
@@ -874,6 +895,7 @@ body {
 .ca-slider__value {
   flex-shrink: 0;
   width: 48px;
+  line-height: 40px;
   padding-right: var(--tl-space-4);
   text-align: end;
   color: var(--tl-color-text-3);

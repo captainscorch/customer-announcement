@@ -109,6 +109,9 @@ export interface ExportedFile {
 }
 
 export type ExportProgress =
+  /** Before the first frame: the engine sets up a tldraw editor for the format and renders its poster. */
+  | { formatId: string; status: 'preparing' }
+  /** Frames flow. `fraction` is the share that is encoded. */
   | { formatId: string; status: 'rendering'; fraction: number }
   | { formatId: string; status: 'done'; files: ExportedFile[] }
   | { formatId: string; status: 'error'; message: string }
@@ -192,7 +195,11 @@ export async function exportVideos(
     formats,
     (progress) => {
       const formatId = progress.format.id
-      if (progress.status === 'rendering') onProgress({ formatId, status: 'rendering', fraction: progress.progress })
+      // The engine reports a format as rendering from the start, at zero. Until the first frame is
+      // encoded that is preparation, and the dialog says so instead of showing an empty bar.
+      if (progress.status === 'rendering') {
+        onProgress(progress.progress > 0 ? { formatId, status: 'rendering', fraction: progress.progress } : { formatId, status: 'preparing' })
+      }
       else if (progress.status === 'done') {
         done.push(
           filesOf(progress.result).then((files) => {
@@ -208,7 +215,8 @@ export async function exportVideos(
 
   if (exportsCover(formats, poster) && !signal?.aborted) {
     const formatId = COVER_FORMAT.id
-    onProgress({ formatId, status: 'rendering', fraction: 0 })
+    // A still has no frames to count.
+    onProgress({ formatId, status: 'preparing' })
     try {
       const png = await engine.renderPoster({ logo: project.logo, settings: project.settings }, COVER_FORMAT)
       const cover = await posterFile(png, formatId, (type) => coverNameFor(project.name, COVER_FORMAT, type))

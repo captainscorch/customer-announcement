@@ -25,6 +25,7 @@ import { FormatIcon } from './ui'
 
 type Job =
   | { status: 'queued' }
+  | { status: 'preparing' }
   | { status: 'rendering'; fraction: number }
   | { status: 'done'; files: ExportedFile[] }
   | { status: 'error'; message: string }
@@ -108,6 +109,12 @@ export function ExportDialog({
                 </div>
                 <div className="ca-export__status">
                   {job.status === 'queued' && <span className="ca-muted">Waiting</span>}
+                  {/* Honest about the second before the first frame: there is nothing to measure yet. */}
+                  {job.status === 'preparing' && (
+                    <span className="ca-muted" role="status">
+                      Preparing…
+                    </span>
+                  )}
                   {job.status === 'rendering' && (
                     <div
                       className="ca-progress"
@@ -117,7 +124,7 @@ export function ExportDialog({
                       aria-valuemax={100}
                       aria-valuenow={Math.round(job.fraction * 100)}
                     >
-                      <div className="ca-progress__bar" style={{ width: `${Math.round(job.fraction * 100)}%` }} />
+                      <div className="ca-progress__bar" style={{ width: `${(job.fraction * 100).toFixed(1)}%` }} />
                     </div>
                   )}
                   {job.status === 'done' &&

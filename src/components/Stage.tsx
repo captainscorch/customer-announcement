@@ -67,7 +67,7 @@ export function Stage({
   const [dragOver, setDragOver] = useState(false)
   // A new style or a new format starts at its poster frame and plays from there.
   const restart = `${settings.sceneId}|${activeFormat.id}`
-  const { t, playing, setPlaying, seek, onTime } = usePlayback(restart)
+  const { t, playing, setPlaying, seek, hold, onTime } = usePlayback(restart)
 
   useLayoutEffect(() => {
     const el = viewportRef.current!
@@ -278,8 +278,8 @@ export function Stage({
               >
                 <TldrawUiButtonIcon icon={playing ? 'pause' : 'play'} />
               </TldrawUiButton>
-              {/* A press on the timeline stops the loop there, also on the thumb itself, where no value changes. */}
-              <div className="ca-transport__scrub" onPointerDownCapture={() => setPlaying(false)}>
+              {/* A press holds the loop for as long as it lasts, also on the thumb itself, where no value changes. */}
+              <div className="ca-transport__scrub" onPointerDownCapture={hold}>
                 <QuietSlider
                   title="Timeline"
                   label={`${seconds.toFixed(1)} s`}
@@ -446,38 +446,83 @@ function fitScale(formats: Format[], width: number, height: number, label: numbe
 }
 
 /**
- * The transport's state. While the loop plays, the preview owns the clock and reports it here;
- * while it is paused, the slider sets the position. A click or a drag on the timeline pauses the
- * loop at that frame, as in a video editor, to look at it; Space or the play button plays on from
- * there. When `restart` changes, the loop is back at its first frame, the scene's poster, and playing.
+ * The transport's state, which behaves like a video player's. While the loop plays, the preview
+ * owns the clock and reports it here; while it is paused, the slider sets the position.
+ *
+ * A click on the timeline moves the loop there and leaves it as it was: playing goes on from that
+ * point, paused stays paused. A drag holds the loop for as long as it lasts, so the frame under
+ * the thumb can be read, and lets go of it in the state it took it in. Space and the play button
+ * are the only things that play or pause. When `restart` changes, the loop is back at its first
+ * frame, the scene's poster, and playing.
  */
 function usePlayback(restart: string) {
   const [t, setT] = useState(0)
-  const [playing, setPlaying] = useState(true)
+  const [playing, setRunning] = useState(true)
+  /** What the user asked for, play or pause. The loop itself also stands still during a drag and for the moment of a seek. */
+  const wanted = useRef(true)
+  /** True while a pointer is down on the timeline. */
+  const holding = useRef(false)
+  /** Set by a seek that stopped a playing loop to move it; the loop plays on once the preview has the position. */
+  const resume = useRef(false)
 
   // Reset while rendering, not in an effect: a format's preview mounts anew and reads `t` as it mounts.
   const [started, setStarted] = useState(restart)
   if (started !== restart) {
     setStarted(restart)
     setT(0)
-    setPlaying(true)
+    setRunning(true)
+    wanted.current = true
   }
+
+  const setPlaying = useCallback((play: boolean) => {
+    wanted.current = play
+    // During a drag the choice waits for the release.
+    if (!holding.current) setRunning(play)
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       if (e.code !== 'Space' || /INPUT|TEXTAREA|BUTTON/.test(target.tagName) || target.isContentEditable) return
       e.preventDefault()
-      setPlaying((p) => !p)
+      setPlaying(!wanted.current)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  }, [setPlaying])
+
+  // The preview reads a position only while it stands still. This runs after the preview's own
+  // effects, so by now it has the position a seek gave it.
+  useEffect(() => {
+    if (!resume.current || holding.current) return
+    resume.current = false
+    setRunning(wanted.current)
+  })
+
+  /** A pointer went down on the timeline: the loop waits until it is released, wherever that is. */
+  const hold = useCallback(() => {
+    if (holding.current) return
+    holding.current = true
+    setRunning(false)
+    const release = () => {
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+      holding.current = false
+      resume.current = false
+      setRunning(wanted.current)
+    }
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
   }, [])
 
   const seek = useCallback((next: number) => {
-    setPlaying(false)
+    // From the keyboard there is no press to wait for: a playing loop stops for the jump and plays on.
+    if (!holding.current && wanted.current) {
+      resume.current = true
+      setRunning(false)
+    }
     setT(Math.min(next, 1 - 1 / FRAME_COUNT))
   }, [])
 
-  return { t, playing, setPlaying, seek, onTime: setT }
+  return { t, playing, setPlaying, seek, hold, onTime: setT }
 }
