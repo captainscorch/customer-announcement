@@ -83,8 +83,12 @@ export interface Settings {
 }
 
 export const MAX_CAPTION_LENGTH = 40
-/** A name tag in tldraw is at most 120 px wide; a longer name would be cut off with an ellipsis. */
-export const MAX_CUSTOMER_NAME_LENGTH = 18
+/**
+ * What the field takes. The name stands on a cursor's tag, which tldraw makes at most 120 px wide:
+ * about 18 characters. The engine cuts a wider name at a word (`fitNameTag`), so the field may take
+ * more and says what the tag will show.
+ */
+export const MAX_CUSTOMER_NAME_LENGTH = 32
 export const MAX_COLLABORATORS = 3
 export const MAX_COLLABORATOR_NAME_LENGTH = 16
 export const LOGO_SCALE_MIN = 0.6
@@ -147,6 +151,14 @@ export function cleanCustomerName(value: string): string {
   return value.replace(/\s*[\r\n]+\s*/g, ' ').slice(0, MAX_CUSTOMER_NAME_LENGTH)
 }
 
+/** A name that is read from somewhere, inside the limit: cut after a whole word, never in one. */
+function nameWithin(value: string): string {
+  const line = value.replace(/\s*[\r\n]+\s*/g, ' ').trim()
+  if (line.length <= MAX_CUSTOMER_NAME_LENGTH) return line
+  const cut = line.slice(0, MAX_CUSTOMER_NAME_LENGTH + 1).replace(/\s+\S*$/, '')
+  return cut || line.slice(0, MAX_CUSTOMER_NAME_LENGTH)
+}
+
 /** The title a video has before it is given one. It is nobody's name. */
 export const UNTITLED = 'Untitled'
 
@@ -197,7 +209,7 @@ export function nameFromLogoFile(fileName: string | null | undefined): string {
   while (words.length && !says(words[words.length - 1])) words.pop()
   if (!words.length || FILE_NAME_NOBODY.has(words[0].toLowerCase())) return ''
   const name = words.map((word) => (word === 'ai' ? 'AI' : word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word)).join(' ')
-  return cleanCustomerName(name).trim()
+  return nameWithin(name)
 }
 
 /**
@@ -207,9 +219,9 @@ export function nameFromLogoFile(fileName: string | null | undefined): string {
 export function customerNameFor(settings: Settings, title: string, fromLogo = ''): string {
   const typed = settings.customerName.trim()
   if (typed) return typed
-  if (fromLogo.trim()) return cleanCustomerName(fromLogo).trim()
+  if (fromLogo.trim()) return nameWithin(fromLogo)
   const fromTitle = title.trim()
-  return fromTitle === UNTITLED ? '' : cleanCustomerName(fromTitle).trim()
+  return fromTitle === UNTITLED ? '' : nameWithin(fromTitle)
 }
 
 /** The settings as the engine reads them: with the customer's name filled in. */

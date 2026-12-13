@@ -7,7 +7,7 @@ import '@fontsource/inter/600.css'
 import 'tldraw/tldraw.css'
 import { AppShell } from './app/AppShell'
 import { Dashboard } from './pages/Dashboard'
-import { Editor } from './pages/Editor'
+import { EditorRoute } from './pages/Editor'
 import './styles.css'
 
 createRoot(document.getElementById('root')!).render(
@@ -21,7 +21,7 @@ createRoot(document.getElementById('root')!).render(
       <AppShell>
         <Routes>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/p/:id" element={<Editor />} />
+          <Route path="/p/:id" element={<EditorRoute />} />
         </Routes>
       </AppShell>
     </BrowserRouter>

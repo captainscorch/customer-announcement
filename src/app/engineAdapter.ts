@@ -99,6 +99,16 @@ export function isInked(logo: PreparedLogo | null, settings: Pick<Settings, 'log
   return settings.logoInk === 'ink' && canInk(logo)
 }
 
+// ── Name tags ──
+
+/** A name as a cursor's tag shows it: cut after a whole word where it is wider than the tag. */
+export const fitNameTag = engine.fitNameTag
+
+// ── License ──
+
+/** Whether the tldraw SDK runs without a valid license key, as its editors report it. */
+export const useUnlicensed = engine.useUnlicensed
+
 // ── Preview ──
 
 /** A live preview of one format, filling the box it is put in. The caller gives that box the format's ratio. */

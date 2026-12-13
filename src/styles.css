@@ -1844,6 +1844,11 @@ body {
   color: var(--tl-color-text-3);
 }
 
+/* In place of the hint, what keeps the dialog from going on. */
+.ca-dialog-hint--problem {
+  color: var(--tl-color-danger);
+}
+
 .ca-export {
   width: 440px;
 }
@@ -1904,6 +1909,11 @@ body {
 
 .ca-app .ca-export__note {
   padding-top: var(--tl-space-4);
+}
+
+/* The question after a first Escape: in the text color, so it is read before the second press. */
+.ca-app .ca-export__note--ask {
+  color: var(--tl-color-text-1);
 }
 
 /* ── Narrow windows ── */
@@ -1980,4 +1990,10 @@ body {
   .ca-zoom {
     display: none;
   }
+}
+
+/* tldraw's license notice, live over the preview (LicenseNotice in Stage.tsx). The SDK's own rules
+   place and style it; this only lifts it above the safe zone's lines, as in the editor. */
+.ca-app .ca-license-notice {
+  z-index: 3 !important;
 }

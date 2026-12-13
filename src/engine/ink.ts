@@ -94,6 +94,7 @@ function inkLogo(logo: PreparedLogo, theme: Settings['theme']): PreparedLogo {
     src: image.toDataURL('image/png'),
     brandColors: [],
     samples: logo.samples.map(() => rgb),
+    outline: logo.outline.map(() => rgb),
     trace: { ...logo.trace, colors: [hex], contours: logo.trace.contours.map((contour) => (contour.color === 0 ? contour : { ...contour, color: 0 })) },
   }
   known.set(theme, made)

@@ -16,6 +16,7 @@ import {
   canInk,
   canvasColor,
   exportableVideoTypes,
+  fitNameTag,
   IMAGE_TYPES,
   isInked,
   logoNotice,
@@ -391,6 +392,7 @@ export function Sidebar({
               ) : null
             }
           />
+          <p className="ca-section__hint">Up to {MAX_CAPTION_LENGTH} characters, always on one line: where a format is too narrow, it is set smaller</p>
         </Section>
 
         <Section
@@ -607,6 +609,7 @@ function LogoSection({
           />
         </Row>
       )}
+      {sceneUses(settings.sceneId, 'customerName') && <NameTagHint name={settings.customerName || automaticName} />}
 
       {logo && (
         <Row label="Brand colors">
@@ -745,5 +748,19 @@ export function TextField({
       />
       {trailing}
     </div>
+  )
+}
+
+/**
+ * What the guest's name tag says. A tag is at most 120 px wide, and a wider name is cut after its
+ * last whole word that fits; the field says so, and shows what the video will.
+ */
+function NameTagHint({ name }: { name: string }) {
+  const trimmed = name.trim()
+  const shown = trimmed ? fitNameTag(trimmed) : ''
+  return (
+    <p className="ca-section__hint" aria-live="polite">
+      {shown && shown !== trimmed ? `The name tag shows “${shown}”. A tag holds about 18 characters.` : 'On the guest’s name tag, which holds about 18 characters'}
+    </p>
   )
 }

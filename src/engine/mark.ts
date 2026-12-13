@@ -1,8 +1,8 @@
 import type { Editor } from 'tldraw'
 import type { Margins } from './layout'
 // tldraw's own "made with tldraw" badge, as the SDK ships it. The package does
-// not export it, so it is read from the installed source.
-import { watermarkDesktopSvg } from '../../node_modules/@tldraw/editor/src/lib/watermarks'
+// not export it, so the app ships a copy; where it comes from is written in the file.
+import badgeUrl from './assets/made-with-tldraw.svg?url'
 
 /**
  * The sender's mark: tldraw's badge, bottom right, in the size and tone the SDK
@@ -99,7 +99,7 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   }
 
   const image = new Image()
-  image.src = `data:image/svg+xml;utf8,${encodeURIComponent(watermarkDesktopSvg)}`
+  image.src = badgeUrl
   await image.decode()
   el.style.width = `${width}px`
   el.style.height = `${height}px`

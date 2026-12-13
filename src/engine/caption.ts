@@ -112,6 +112,20 @@ function lineWidth(text: string, size: 's' | 'm'): number {
 
 const CARET_ID = createShapeId('caption-caret')
 
+/** Room tldraw's text keeps on either side of a line before it wraps it, and a little more for the hand-drawn font. */
+const WRAP_MARGIN = 12
+
+/**
+ * How much smaller the caption is set so that it stays on one line in its
+ * box: 1 where it fits, less in a narrow format. A 40-character caption in
+ * 9:16 wrapped its last letter onto a second line. The same scale holds from
+ * the first character typed to the hold, so the text never jumps.
+ */
+export function captionScale(text: string, box: CaptionBox): number {
+  const width = lineWidth(text, box.size)
+  return width > 0 ? Math.min(1, (box.w - WRAP_MARGIN) / width) : 1
+}
+
 /**
  * The caption at second `s`: nothing before the click, the caret and what is
  * typed so far, and the whole line once it is written. Without `typing` it is
@@ -128,12 +142,13 @@ export function captionShapes(
   opacity = 1,
 ): TLShapePartial[] {
   const style = { color, size: box.size }
-  if (!typing || s >= typedBy(typing)) return [captionShape(id, text, box, style, opacity, index)]
+  const scale = captionScale(text, box)
+  if (!typing || s >= typedBy(typing)) return [captionShape(id, text, box, style, opacity, index, scale)]
   if (s < typing.click) return []
   const characters = [...text]
   const typed = characters.slice(0, typedCount(characters, typing, s)).join('')
-  const line = FONT_SIZE[box.size] * LINE_HEIGHT
-  const x = box.x + box.w / 2 + lineWidth(typed, box.size) / 2 + 1.5
+  const line = FONT_SIZE[box.size] * LINE_HEIGHT * scale
+  const x = box.x + box.w / 2 + (lineWidth(typed, box.size) * scale) / 2 + 1.5
   const caret: TLShapePartial = {
     id: CARET_ID,
     type: 'line',
@@ -151,5 +166,5 @@ export function captionShapes(
     },
   }
   // A text shape without text is nothing tldraw keeps; until the first key there is only the caret.
-  return typed ? [captionShape(id, typed, box, style, opacity, index), caret] : [caret]
+  return typed ? [captionShape(id, typed, box, style, opacity, index, scale), caret] : [caret]
 }

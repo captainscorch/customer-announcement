@@ -23,6 +23,7 @@ import {
 } from 'tldraw'
 import type { PreparedLogo } from '../lib/logo'
 import { round1 } from './motion'
+import { fitNameTag } from './nametag'
 import type { Pt } from './trace'
 
 /**
@@ -149,7 +150,9 @@ export function captionShape(
   style: { color: TLDefaultColorStyle; size: TLDefaultSizeStyle },
   opacity: number,
   index: IndexKey,
+  scale = 1,
 ): TLShapePartial {
+  // tldraw's `scale` sets the text smaller in the same box: the box is wider by as much, and shown at its width.
   return {
     id,
     type: 'text',
@@ -157,7 +160,7 @@ export function captionShape(
     y: box.y,
     index,
     opacity,
-    props: { ...style, font: 'draw', textAlign: 'middle', w: box.w, autoSize: false, scale: 1, richText: toRichText(text) },
+    props: { ...style, font: 'draw', textAlign: 'middle', w: box.w / scale, autoSize: false, scale, richText: toRichText(text) },
   }
 }
 
@@ -332,7 +335,8 @@ export function setCollaborators(editor: Editor, collaborators: Collaborator[]) 
     InstancePresenceRecordType.create({
       id: InstancePresenceRecordType.createId(person.id),
       userId: createUserId(person.id),
-      userName: person.name,
+      // Cut at a word where tldraw would cut it mid-word with an ellipsis.
+      userName: person.name === UNNAMED ? person.name : fitNameTag(person.name),
       color: person.color,
       currentPageId: editor.getCurrentPageId(),
       cursor: person.cursor ? { x: round1(person.cursor.x), y: round1(person.cursor.y), type: 'default', rotation: 0 } : null,

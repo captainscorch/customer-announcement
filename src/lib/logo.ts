@@ -13,8 +13,13 @@ export interface PreparedLogo {
   height: number
   /** Most common saturated colors, best first. */
   brandColors: string[]
-  /** A sample of visible pixel colors, used for contrast checks. */
+  /** A sample of visible pixel colors. */
   samples: RGB[]
+  /**
+   * The samples on the logo's outer edge, next to transparency: what meets the canvas, and so what
+   * the contrast checks read. White lettering inside a red badge is not on it.
+   */
+  outline: RGB[]
   /** True when the image came without transparency and is shown whole, as a tile with round corners. */
   isTile: boolean
   /** True for an SVG with text that is not converted to outlines: it is set in whatever font this machine has for the name. */
@@ -38,12 +43,15 @@ async function isSvg(blob: Blob): Promise<boolean> {
   return /<svg|<\?xml/i.test(head)
 }
 
-/** Ensure the SVG has explicit width/height so it rasterizes at a useful size. */
+/** Ensure the SVG has explicit width/height so it rasterizes at a useful size, and nothing that keeps it from being read back. */
 async function normalizeSvg(blob: Blob): Promise<Blob> {
   const text = await blob.text()
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
   const svg = doc.documentElement
-  if (!svg || svg.nodeName.toLowerCase() !== 'svg') throw new Error('This SVG could not be read.')
+  if (!svg || svg.nodeName.toLowerCase() !== 'svg') throw new LogoError('This SVG could not be read.')
+  // HTML inside an SVG taints the canvas it is drawn into, and the logo could not be read back. A
+  // logo does not need it: what is left is drawn.
+  for (const html of [...doc.getElementsByTagNameNS('*', 'foreignObject')]) html.remove()
 
   let w = parseFloat(svg.getAttribute('width') ?? '')
   let h = parseFloat(svg.getAttribute('height') ?? '')
@@ -77,7 +85,7 @@ function loadImage(blob: Blob): Promise<HTMLImageElement> {
     }
     img.onerror = () => {
       URL.revokeObjectURL(url)
-      reject(new Error('This image could not be loaded.'))
+      reject(new LogoError('This image could not be loaded.'))
     }
     img.src = url
   })
@@ -90,13 +98,31 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
   return c
 }
 
+/** A file that is not a logo the app can use, with a sentence that says why. */
+export class LogoError extends Error {}
+
+/** What is said about a file that failed in a way nobody wrote a sentence for, such as a browser exception. */
+const UNREADABLE = 'This file could not be read. Try exporting it as a plain SVG or PNG.'
+
+/**
+ * Read a logo file into what the engine draws. Fails with a `LogoError` whose message can be shown
+ * as it is: any other failure, a browser's exception in its own words, becomes `UNREADABLE`.
+ */
 export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
+  try {
+    return await readLogo(blob)
+  } catch (e) {
+    throw e instanceof LogoError ? e : new LogoError(UNREADABLE)
+  }
+}
+
+async function readLogo(blob: Blob): Promise<PreparedLogo> {
   const svg = await isSvg(blob)
   const img = await loadImage(svg ? await normalizeSvg(blob) : blob)
   const liveText = svg && hasLiveText(await blob.text())
   const nw = img.naturalWidth || img.width
   const nh = img.naturalHeight || img.height
-  if (!nw || !nh) throw new Error('This image has no size.')
+  if (!nw || !nh) throw new LogoError('This image has no size.')
 
   const scale = Math.min(1, MAX_RASTER / Math.max(nw, nh))
   const full = makeCanvas(nw * scale, nh * scale)
@@ -122,14 +148,14 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
       }
     }
   }
-  if (maxX < 0) throw new Error('This image appears to be empty.')
+  if (maxX < 0) throw new LogoError('This image appears to be empty.')
 
   const tw = maxX - minX + 1
   const th = maxY - minY + 1
   const trimmed = makeCanvas(tw, th)
   trimmed.getContext('2d')!.drawImage(full, minX, minY, tw, th, 0, 0, tw, th)
 
-  const { brandColors, samples } = analyzeColors(trimmed)
+  const { brandColors, samples, outline } = analyzeColors(trimmed)
 
   return {
     image: trimmed,
@@ -137,6 +163,7 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
     height: th,
     brandColors,
     samples,
+    outline,
     isTile: backdrop === 'tile',
     hasLiveText: liveText,
     src: trimmed.toDataURL('image/png'),
@@ -144,7 +171,7 @@ export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
   }
 }
 
-function analyzeColors(source: HTMLCanvasElement): { brandColors: string[]; samples: RGB[] } {
+function analyzeColors(source: HTMLCanvasElement): { brandColors: string[]; samples: RGB[]; outline: RGB[] } {
   const size = 64
   const s = Math.min(1, size / Math.max(source.width, source.height))
   const c = makeCanvas(source.width * s, source.height * s)
@@ -153,12 +180,19 @@ function analyzeColors(source: HTMLCanvasElement): { brandColors: string[]; samp
   const { data } = ctx.getImageData(0, 0, c.width, c.height)
 
   const samples: RGB[] = []
+  const outline: RGB[] = []
+  const { width, height } = c
+  const clear = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height || data[(y * width + x) * 4 + 3] < 128
   const buckets = new Map<number, { count: number; r: number; g: number; b: number }>()
 
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] < 128) continue
     const rgb: RGB = [data[i], data[i + 1], data[i + 2]]
     samples.push(rgb)
+    const p = i / 4
+    const x = p % width
+    const y = (p - x) / width
+    if (clear(x - 1, y) || clear(x + 1, y) || clear(x, y - 1) || clear(x, y + 1)) outline.push(rgb)
     if (saturation(rgb) < 0.25) continue
     const lum = luminance(rgb)
     if (lum < 0.02 || lum > 0.9) continue
@@ -179,7 +213,7 @@ function analyzeColors(source: HTMLCanvasElement): { brandColors: string[]; samp
     if (!tooClose) brandColors.push(hex)
     if (brandColors.length >= 3) break
   }
-  return { brandColors, samples }
+  return { brandColors, samples, outline }
 }
 
 function colorDistance(a: string, b: string): number {
@@ -190,11 +224,13 @@ function colorDistance(a: string, b: string): number {
 
 /**
  * Share of the logo (0 – 1) that would be hard to see against `background`.
- * Checks individual pixels so a dark wordmark next to a bright icon is still caught.
+ * Checks individual pixels of its outer edge, so a dark wordmark next to a bright icon is still
+ * caught, and white enclosed by the logo (lettering on a badge) is not counted: the canvas never meets it.
  */
 export function lowContrastShare(logo: PreparedLogo, background: RGB): number {
-  if (!logo.samples.length) return 0
+  const pixels = logo.outline.length ? logo.outline : logo.samples
+  if (!pixels.length) return 0
   let low = 0
-  for (const px of logo.samples) if (contrastRatio(px, background) < 1.6) low++
-  return low / logo.samples.length
+  for (const px of pixels) if (contrastRatio(px, background) < 1.6) low++
+  return low / pixels.length
 }

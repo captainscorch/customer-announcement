@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -29,6 +29,7 @@ type Job =
   | { status: 'rendering'; fraction: number }
   | { status: 'done'; files: ExportedFile[] }
   | { status: 'error'; message: string }
+  | { status: 'canceled' }
 
 /** Renders every chosen format and hands out the files. Starts as soon as it opens. */
 export function ExportDialog({
@@ -54,9 +55,11 @@ export function ExportDialog({
 
   // The project as it was when the dialog opened.
   const source = useRef({ project, formats, poster, video, image })
+  const abort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
+    abort.current = controller
     const { project, formats, poster, video, image } = source.current
     exportVideos(
       project,
@@ -72,8 +75,62 @@ export function ExportDialog({
   }, [])
 
   const states = Object.values(jobs)
-  const finished = states.every((job) => job.status === 'done' || job.status === 'error')
+  const finished = states.every((job) => job.status === 'done' || job.status === 'error' || job.status === 'canceled')
+  const canceled = states.some((job) => job.status === 'canceled')
   const files = states.flatMap((job) => (job.status === 'done' ? job.files : []))
+
+  // Canceling stops what is not done yet. Files that are done stay to download; with none, the dialog closes.
+  const latest = useRef(jobs)
+  latest.current = jobs
+  const cancel = useCallback(() => {
+    abort.current?.abort()
+    const all = latest.current
+    if (!Object.values(all).some((job) => job.status === 'done')) return onClose()
+    setJobs(
+      Object.fromEntries(
+        Object.entries(all).map(([id, job]) => [id, job.status === 'done' || job.status === 'error' ? job : ({ status: 'canceled' } as Job)]),
+      ),
+    )
+  }, [onClose])
+
+  // Escape while frames render asks once instead of throwing the work away: the first press says what a second does.
+  const [confirming, setConfirming] = useState(false)
+  const asked = useRef(false)
+  const running = useRef(!finished)
+  running.current = !finished
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !running.current) return
+      // Before tldraw's dialog (Radix listens on the document) closes on it.
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (asked.current) return cancel()
+      asked.current = true
+      setConfirming(true)
+    }
+    window.addEventListener('keydown', onKeyDown, { capture: true })
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
+  }, [cancel])
+
+  // A browser stops animation frames in a tab in the background, and every frame of the export waits for one. Say
+  // so, in the dialog and in the tab's title, which is what can be seen from another tab.
+  const [hidden, setHidden] = useState(() => document.visibilityState === 'hidden')
+  const [wasPaused, setWasPaused] = useState(false)
+  useEffect(() => {
+    if (finished) return
+    const title = document.title
+    const onVisibility = () => {
+      const isHidden = document.visibilityState === 'hidden'
+      setHidden(isHidden)
+      if (isHidden) setWasPaused(true)
+      document.title = isHidden ? `Paused · ${title}` : title
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      document.title = title
+    }
+  }, [finished])
   // The title counts videos; the cover is a still that comes with them.
   const done = formats.filter((format) => jobs[format.id].status === 'done').length
 
@@ -86,9 +143,22 @@ export function ExportDialog({
     <>
       <TldrawUiDialogHeader>
         <TldrawUiDialogTitle>
-          {finished ? `Exported ${done} of ${formats.length}` : `Exporting ${Math.min(done + 1, formats.length)} of ${formats.length}`}
+          {finished
+            ? canceled
+              ? `Canceled, ${done} of ${formats.length} done`
+              : `Exported ${done} of ${formats.length}`
+            : `Exporting ${Math.min(done + 1, formats.length)} of ${formats.length}`}
         </TldrawUiDialogTitle>
-        <TldrawUiDialogCloseButton />
+        {finished ? (
+          <TldrawUiDialogCloseButton />
+        ) : (
+          // tldraw's close button, but while frames render it cancels like the Cancel button and keeps finished files.
+          <div className="tlui-dialog__header__close">
+            <TldrawUiButton type="icon" aria-label="Cancel export" title="Cancel export" onClick={cancel}>
+              <TldrawUiButtonIcon small icon="cross-2" />
+            </TldrawUiButton>
+          </div>
+        )}
       </TldrawUiDialogHeader>
       <TldrawUiDialogBody className="ca-dialog-body ca-export">
         <ul className="ca-export__list">
@@ -109,13 +179,19 @@ export function ExportDialog({
                 </div>
                 <div className="ca-export__status">
                   {job.status === 'queued' && <span className="ca-muted">Waiting</span>}
+                  {job.status === 'canceled' && <span className="ca-muted">Canceled</span>}
                   {/* Honest about the second before the first frame: there is nothing to measure yet. */}
                   {job.status === 'preparing' && (
                     <span className="ca-muted" role="status">
                       Preparing…
                     </span>
                   )}
-                  {job.status === 'rendering' && (
+                  {job.status === 'rendering' && hidden && (
+                    <span className="ca-muted" role="status">
+                      Paused while the tab is in the background
+                    </span>
+                  )}
+                  {job.status === 'rendering' && !hidden && (
                     <div
                       className="ca-progress"
                       role="progressbar"
@@ -145,13 +221,22 @@ export function ExportDialog({
             )
           })}
         </ul>
+        {!finished && (
+          <p className={confirming ? 'ca-export__note ca-export__note--ask' : 'ca-muted ca-export__note'} role="status">
+            {confirming
+              ? `Press Escape again to cancel.${done ? ' Finished files stay.' : ''}`
+              : wasPaused
+                ? 'The export paused while the tab was in the background. Keep this tab open while exporting.'
+                : 'Keep this tab open while exporting.'}
+          </p>
+        )}
         <p className="ca-muted ca-export__note">
           {LOOP_SECONDS} s loop · {FPS} fps · {VIDEO_TYPES[video].label}
           {poster ? ` · ${IMAGE_TYPES[image].label} poster of the finished logo per format` : ''}
         </p>
       </TldrawUiDialogBody>
       <TldrawUiDialogFooter className="tlui-dialog__footer__actions">
-        <TldrawUiButton type="normal" onClick={onClose}>
+        <TldrawUiButton type="normal" onClick={finished ? onClose : cancel}>
           <TldrawUiButtonLabel>{finished ? 'Close' : 'Cancel'}</TldrawUiButtonLabel>
         </TldrawUiButton>
         <TldrawUiButton type="primary" disabled={!finished || files.length === 0} onClick={downloadAll}>

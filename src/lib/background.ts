@@ -5,9 +5,12 @@ import { luminance, saturation, type RGB } from './color'
  * with a background rectangle. Traced as they are, every one of them would be
  * drawn as a rectangle.
  *
- * - `removed`: the image sat on a plain white, black or gray backdrop. That
- *   color is made transparent everywhere, so the counters of letters open up
- *   too, and the logo is traced like any other.
+ * - `removed`: the image sat on a plain white, black or gray backdrop. The
+ *   backdrop is made transparent where it reaches the edge of the image,
+ *   and the logo is traced like any other. The same color enclosed by the
+ *   logo is part of it and stays: white lettering on a red badge keeps its
+ *   white. A letter's closed counter stays too, which on the light canvas is
+ *   as good as open; a version on transparency opens it.
  * - `tile`: anything else (a brand color to the edge, a photo, a gradient) is
  *   part of the logo. The image keeps its content and gets round corners, so
  *   it stands on the canvas as a tile.
@@ -62,25 +65,43 @@ function plainBackdrop(data: Uint8ClampedArray, width: number, height: number): 
 }
 
 /**
- * Make the backdrop color transparent and soften the edge it leaves. Returns
- * false, with nothing changed, if what remains is not a logo on a backdrop.
+ * Make the backdrop transparent and soften the edge it leaves. Returns false,
+ * with nothing changed, if what remains is not a logo on a backdrop.
  */
 function removeBackdrop(data: Uint8ClampedArray, width: number, height: number, backdrop: RGB): boolean {
   const count = width * height
   const far = new Float32Array(count)
-  let ink = 0
-  for (let p = 0; p < count; p++) {
-    far[p] = distance(data, p * 4, backdrop)
-    if (far[p] >= KEY) ink++
+  for (let p = 0; p < count; p++) far[p] = distance(data, p * 4, backdrop)
+
+  // The backdrop is what has its color and is connected to the edge of the image. Filled from the
+  // border, four neighbours a pixel, so a diagonal gap in a line does not let it in.
+  const outside = new Uint8Array(count)
+  const queue = new Int32Array(count)
+  let tail = 0
+  const visit = (p: number) => {
+    if (outside[p] || far[p] >= KEY) return
+    outside[p] = 1
+    queue[tail++] = p
   }
+  for (let x = 0; x < width; x++) visit(x), visit((height - 1) * width + x)
+  for (let y = 0; y < height; y++) visit(y * width), visit(y * width + width - 1)
+  for (let head = 0; head < tail; head++) {
+    const p = queue[head]
+    const x = p % width
+    if (x > 0) visit(p - 1)
+    if (x < width - 1) visit(p + 1)
+    if (p >= width) visit(p - width)
+    if (p < count - width) visit(p + width)
+  }
+  const ink = count - tail
   if (ink < count * 0.005 || ink > count * 0.97) return false
 
-  const isBackdrop = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height || far[y * width + x] < KEY
+  const isBackdrop = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height || outside[y * width + x] === 1
   const out = new Uint8ClampedArray(data)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const p = y * width + x
-      if (far[p] < KEY) {
+      if (outside[p]) {
         out[p * 4 + 3] = 0
         continue
       }

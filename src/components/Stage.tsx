@@ -15,7 +15,7 @@ import {
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
-import { renderPoster, safeZone, ScenePreview } from '../app/engineAdapter'
+import { renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
 import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
@@ -47,6 +47,9 @@ function zoomStep(scale: number, direction: 1 | -1): number | undefined {
  * The main area: the video at the chosen format with the transport below, or stills of all chosen
  * formats side by side. Holds the playback state, so the sidebar does not re-render every frame.
  */
+/** Whether the keyboard has Cmd, for the hints that name it. */
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+
 export function Stage({
   settings,
   logo,
@@ -95,17 +98,16 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  // Scroll or pinch over the viewport to resize the logo: one percent for every 5 px of scroll,
-  // and no more than 5 % at once, so one notch of a mouse wheel is a step and not a leap. A
-  // preview that is larger than the viewport scrolls instead, and only a pinch resizes.
+  // Pinch over the viewport, or scroll with Cmd or Ctrl held, to resize the logo: one percent for
+  // every 5 px of scroll, and no more than 5 % at once, so one notch of a mouse wheel is a step and
+  // not a leap. A plain scroll is left alone: on a canvas it is expected to move the view, and it
+  // resized the logo by accident. A trackpad's pinch comes as a wheel with Ctrl.
   const hasLogo = !!logo
   useEffect(() => {
     const el = viewportRef.current
     if (!el || !hasLogo || readOnly) return
     const onWheel = (e: WheelEvent) => {
-      const scroller = scrollRef.current
-      const scrolls = !!scroller && (scroller.scrollWidth > scroller.clientWidth || scroller.scrollHeight > scroller.clientHeight)
-      if (scrolls && !e.ctrlKey) return
+      if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
       const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
@@ -125,7 +127,6 @@ export function Stage({
   // The overview always fits. One format is shown as large as fits, or at a share of its pixels.
   const zoomed = !showOverview && zoom !== 'fit'
   const scale = zoomed && fit > 0 ? zoom : fit
-  const scrolls = zoomed && (activeFormat.width * scale > room.w || activeFormat.height * scale > room.h)
   const zoomIn = zoomStep(scale, 1)
   const zoomOut = zoomStep(scale, -1)
 
@@ -239,7 +240,7 @@ export function Stage({
         >
           {scale > 0 && (
             <div className={zoomed ? 'ca-frames ca-frames--zoomed' : 'ca-frames'} style={{ gap: GAP }}>
-              {shown.map((format) => {
+              {shown.map((format, index) => {
                 const width = Math.floor(format.width * scale)
                 const height = Math.floor(format.height * scale)
                 const frame = (
@@ -259,6 +260,7 @@ export function Stage({
                       />
                     )}
                     {showSafeZone && <SafeZone format={format} />}
+                    {index === 0 && <LicenseNotice />}
                     {!logo && !showOverview && (
                       <div className="ca-frame__empty">
                         <strong>{readOnly ? 'No logo yet' : 'Drop a logo here'}</strong>
@@ -291,7 +293,7 @@ export function Stage({
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {logo && !readOnly && (scrolls ? ' · Pinch over the preview to resize the logo' : ' · Scroll over the preview to resize the logo')}
+            {logo && !readOnly && ` · Pinch or ${IS_MAC ? '⌘' : 'Ctrl'} + scroll to resize the logo`}
           </div>
         )}
       </div>
@@ -619,4 +621,29 @@ function usePlayback(restart: string) {
   }, [])
 
   return { t, playing, setPlaying, seek, hold, onTime: setT }
+}
+
+const LICENSE_URL = 'https://tldraw.dev/pricing?utm_source=sdk&utm_medium=organic&utm_campaign=watermark'
+
+/**
+ * tldraw's notice for a missing license key, live. The SDK puts it into every editor, and so into
+ * every frame of the preview and the export, but those editors work out of sight and inert: the
+ * notice in the picture cannot be clicked. This is the same notice once more, over the first
+ * preview: the SDK's class, markup, text, tooltip and link, so tldraw's own styles lay it out and
+ * the picture's copy stays as it is.
+ */
+function LicenseNotice() {
+  const unlicensed = useUnlicensed()
+  if (!unlicensed) return null
+  return (
+    <div className="tl-watermark_SEE-LICENSE ca-license-notice" data-unlicensed="true" data-testid="ca-license-notice">
+      <button
+        type="button"
+        title="The tldraw SDK requires a license key to work in production. You can get a free 100-day trial license at tldraw.dev/pricing."
+        onClick={() => window.open(LICENSE_URL, '_blank')}
+      >
+        Get a license for production
+      </button>
+    </div>
+  )
 }

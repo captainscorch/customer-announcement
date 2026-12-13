@@ -22,6 +22,7 @@ import {
 } from '../app/engineAdapter'
 import { COMPACT_NOTE, useCompact } from '../app/useCompact'
 import { useProjectActions } from '../app/useProjectActions'
+import { useAppToasts } from '../app/toasts'
 import { ExportDialog } from '../components/ExportDialog'
 import { HoldMenuItem } from '../components/HoldMenuItem'
 import { PreferenceItems } from '../components/menus'
@@ -29,7 +30,7 @@ import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
 import { SolidButton } from '../components/ui'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
-import { isAcceptedFile, prepareLogo, type PreparedLogo } from '../lib/logo'
+import { isAcceptedFile, LogoError, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { customerOfLogo, loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import {
   DEFAULT_SETTINGS,
@@ -47,8 +48,21 @@ type SaveState = 'saved' | 'saving' | 'error'
 
 const SAVE_LABELS: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving…', error: 'Not saved' }
 
+/** Changes closer together than this are one step of undo. */
+const UNDO_MERGE_MS = 600
+const UNDO_DEPTH = 100
+
 /** Thumbnails and style posters are landscape, like the dashboard's cards. */
 const POSTER_FORMAT = getFormat('landscape')
+
+/**
+ * One editor per video. Keyed by the id, so going from a video to its copy mounts a new editor:
+ * the old one writes what it had not saved yet, and the new one starts from what is stored.
+ */
+export function EditorRoute() {
+  const { id } = useParams<{ id: string }>()
+  return <Editor key={id} />
+}
 
 export function Editor() {
   const { id } = useParams<{ id: string }>()
@@ -118,7 +132,7 @@ export function Editor() {
   // Only after a real change, so opening a video does not bump its "edited" time.
   const [logoVersion, setLogoVersion] = useState(0)
   const lastSaved = useRef<string | null>(null)
-  const pendingSave = useRef<(() => void) | null>(null)
+  const pendingSave = useRef<{ save: () => Promise<void>; timer: ReturnType<typeof setTimeout> } | null>(null)
   useEffect(() => {
     if (!id || !settings || !videoSettings) return
     const key = JSON.stringify([settings, name, logoName, logoSample, logoVersion])
@@ -127,7 +141,7 @@ export function Editor() {
     lastSaved.current = key
     setSaveState('saving')
     const save = async () => {
-      pendingSave.current = null
+      if (pendingSave.current?.save === save) pendingSave.current = null
       try {
         // Without a logo the dashboard says so instead of showing an empty canvas.
         const thumbnail = logo ? await renderPoster({ logo, settings: videoSettings, format: POSTER_FORMAT, width: 640 }) : null
@@ -137,13 +151,19 @@ export function Editor() {
         setSaveState('error')
       }
     }
-    pendingSave.current = save
     const timer = setTimeout(save, 600)
+    pendingSave.current = { save, timer }
     return () => clearTimeout(timer)
   }, [id, settings, videoSettings, name, logo, logoName, logoSample, logoVersion])
 
-  // Flush an unsaved change when leaving the editor.
-  useEffect(() => () => pendingSave.current?.(), [])
+  /** Write an unsaved change now, and wait for it: before the video is copied, and when the editor goes. */
+  const flushSave = useCallback(async () => {
+    const pending = pendingSave.current
+    if (!pending) return
+    clearTimeout(pending.timer)
+    await pending.save()
+  }, [])
+  useEffect(() => () => void flushSave(), [flushSave])
 
   // ── Style posters ──
   // The same logo and settings in each scene, so the three cards compare like for like.
@@ -182,6 +202,76 @@ export function Editor() {
       clearTimeout(timer)
     }
   }, [posterKey, logo])
+
+  // ── Undo ──
+  // A stack of settings as they were, for Cmd or Ctrl + Z and Shift + Cmd or Ctrl + Z. Changes
+  // that follow one another closely, a slider dragged or a name typed, are one step.
+  const history = useRef({ past: [] as Settings[], future: [] as Settings[], current: null as Settings | null, at: 0 })
+  useEffect(() => {
+    history.current = { past: [], future: [], current: null, at: 0 }
+  }, [id])
+  useEffect(() => {
+    const h = history.current
+    if (!settings || h.current === settings) return
+    if (h.current === null) {
+      h.current = settings
+      return
+    }
+    const now = performance.now()
+    if (now - h.at > UNDO_MERGE_MS) {
+      h.past.push(h.current)
+      if (h.past.length > UNDO_DEPTH) h.past.shift()
+    }
+    h.future = []
+    h.current = settings
+    h.at = now
+  }, [settings])
+  const step = useCallback((back: boolean) => {
+    const h = history.current
+    const to = (back ? h.past : h.future).pop()
+    if (!to || !h.current) return
+    ;(back ? h.future : h.past).push(h.current)
+    h.current = to
+    h.at = 0
+    setSettings(to)
+  }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // A deletion's undo (DeletionsProvider) may have taken the keys already.
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey) return
+      const key = e.key.toLowerCase()
+      const back = key === 'z' && !e.shiftKey
+      const forward = (key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.shiftKey)
+      if (!back && !forward) return
+      // A text field has its own undo, and a dialog or a menu is not the settings.
+      if ((e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
+      if (document.querySelector('.tlui-dialog__content, [data-radix-menu-content]')) return
+      e.preventDefault()
+      step(back)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [step])
+
+  const toasts = useAppToasts()
+  const resetAll = useCallback(() => {
+    const before = history.current.current
+    // Its own step, whatever was changed just before it.
+    history.current.at = 0
+    setSettings((s) => (s ? structuredClone(DEFAULT_SETTINGS) : s))
+    if (!before) return
+    toasts.show({
+      id: 'reset-settings',
+      title: 'Settings reset',
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          history.current.at = 0
+          setSettings(before)
+        },
+      },
+    })
+  }, [toasts])
 
   // ── Changes ──
   const update = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -244,7 +334,9 @@ export function Editor() {
       setLogoError(null)
       try {
         const prepared = await prepareLogo(file)
-        await putLogo(id, file)
+        await putLogo(id, file).catch(() => {
+          throw new LogoError('The logo could not be saved in this browser. Try again.')
+        })
         setLogo(prepared)
         setLogoName(file.name)
         setLogoSample(sample)
@@ -252,7 +344,7 @@ export function Editor() {
         // "In black" was said of the logo before. A new one is shown as it is.
         setSettings((s) => (s && s.logoInk !== 'original' ? { ...s, logoInk: 'original' } : s))
       } catch (e) {
-        setLogoError((e as Error).message)
+        setLogoError(e instanceof LogoError ? e.message : 'This file could not be read. Try exporting it as a plain SVG or PNG.')
       }
     },
     [id],
@@ -355,6 +447,8 @@ export function Editor() {
               <TldrawUiButton
                 type="menu"
                 onClick={async () => {
+                  // The copy is made from what is stored: a change of the last 600 ms is written first.
+                  await flushSave()
                   const copy = await actions.duplicate(current)
                   if (copy) navigate(`/p/${copy.id}`)
                 }}
@@ -363,7 +457,7 @@ export function Editor() {
               </TldrawUiButton>
             </TldrawUiDropdownMenuItem>
             <TldrawUiDropdownMenuItem>
-              <TldrawUiButton type="menu" onClick={() => reset(Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[])}>
+              <TldrawUiButton type="menu" onClick={resetAll}>
                 <TldrawUiButtonLabel>Reset all settings</TldrawUiButtonLabel>
               </TldrawUiButton>
             </TldrawUiDropdownMenuItem>

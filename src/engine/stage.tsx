@@ -14,6 +14,7 @@ import './engine.css'
 import { measureFrame, setFrame } from './frame'
 import { stageLayout, type StageLayout } from './layout'
 import { dressed } from './ink'
+import { watchLicense } from './license'
 import { createMark, placeMark } from './mark'
 import { canvasColor, logoThemes } from './palette'
 import { nextFrame, settle } from './settle'
@@ -151,6 +152,9 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   // content (a preview, a dialog) would change the editor's idea of its size.
   const backstage = document.createElement('div')
   backstage.className = 'engine-backstage'
+  // `inert` keeps focus out, but the stage is the content of a drawable canvas and stays in the
+  // accessibility tree: screen readers would read tldraw's toolbar and name tags once per stage.
+  backstage.setAttribute('aria-hidden', 'true')
   let source: HTMLCanvasElement | null = null
   if (mode === 'element') {
     // The canvas has the stage's layout size and a bitmap at the picture's size.
@@ -186,6 +190,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
         assetUrls={assetUrls}
         onMount={(mounted) => {
           clearTimeout(timeout)
+          watchLicense(mounted)
           resolve(mounted)
         }}
       />,

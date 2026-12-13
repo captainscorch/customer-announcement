@@ -1,5 +1,7 @@
 # Customer announcement (design engineer take-home)
 
+> **A tldraw license key is required to run this app.** Trial keys are free: get one at [tldraw.dev](https://tldraw.dev/installation#License), copy `.env.example` to `.env.local` and set `VITE_TLDRAW_LICENSE_KEY`. Without a key the SDK puts its "Get a license for production" notice into every preview and every exported video, and blanks the editor on a deployed site. See [tldraw license](#tldraw-license) and [Deploy](#deploy).
+
 ## Task
 
 Hey, this is Steve. I'd like you to work on a new design for tldraw's customer announcement media assets.
@@ -62,7 +64,32 @@ The SDK needs a license key outside of local development. Put it in `.env.local`
 VITE_TLDRAW_LICENSE_KEY=your-key
 ```
 
-On Vercel, set the same variable in the project's environment. Without a key the SDK shows its "Get a license for production" button in the editor, and therefore in previews and exported videos, and it blanks the editor on a deployed https origin after a few seconds. The engine does not hide or cover any license UI. The "made with tldraw" badge in the bottom right corner (setting `showTldrawMark`) is the SDK's own artwork, placed above the license button while there is one.
+On Vercel, set the same variable in the project's environment. Without a key the SDK shows its "Get a license for production" button in the editor, and therefore in previews and exported videos, and it blanks the editor on a deployed https origin after a few seconds. The engine does not hide or cover any license UI: the editors it renders with work out of sight, so when the SDK reports no valid license the app shows tldraw's notice once more, live and clickable, over the preview. The "made with tldraw" badge in the bottom right corner (setting `showTldrawMark`) is the SDK's own artwork, placed above the license button while there is one.
+
+### Deploy
+
+The app is a static single-page app: `npm run build` writes `dist/`, and every route (`/`, `/p/<id>`) is served by `dist/index.html`. The license key is read at build time, so set `VITE_TLDRAW_LICENSE_KEY` in the environment of the build, not only of the server.
+
+**Vercel.** Import the repository, framework preset Vite, and add `VITE_TLDRAW_LICENSE_KEY` under Settings → Environment Variables. `vercel.json` rewrites every path to `index.html`, so a reload or a pasted link to a video opens the video instead of a 404.
+
+**nginx, for example a static site on Laravel Forge.** Build where the key is set, then serve `dist/` with a fallback to `index.html`:
+
+```sh
+VITE_TLDRAW_LICENSE_KEY=your-key npm ci && npm run build
+```
+
+```nginx
+server {
+    root /home/forge/example.com/dist;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+On Forge that is a site with the web directory `/dist` and the build line above in its deploy script; the key goes into the deploy script's environment, not into the repository. Videos are stored in the browser (IndexedDB) per origin, so every host and every preview URL starts empty.
 
 ### Checking the output
 
