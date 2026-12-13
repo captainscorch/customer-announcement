@@ -6,7 +6,7 @@
  *
  * /harness.html?logo=google&format=landscape&t=0.25&capture=hybrid&settings={"fill":"none"}
  */
-import { prepareLogo } from '../lib/logo'
+import { prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings'
 import { getFormat } from '../lib/types'
@@ -15,6 +15,8 @@ import { mountStage, type CaptureMode, type Stage } from './stage'
 
 interface Harness {
   stage: Stage
+  /** The logo on the stage, for checks that need its contours. */
+  logo: PreparedLogo | null
   posterT: number
   /** Render scene position `t` and return the captured frame as a PNG data URL. */
   png(t: number): Promise<string>
@@ -41,11 +43,23 @@ const host = document.getElementById('host')!
 host.style.width = `${format.width}px`
 host.style.height = `${format.height}px`
 
-const logo = sample ? await prepareLogo(await loadSampleLogo(sample)) : null
+/** A logo that is no sample: one of the edge cases in test/fixtures/logos, by its file name without the ending. */
+async function loadFixture(name: string): Promise<Blob | null> {
+  for (const ending of ['svg', 'png']) {
+    const response = await fetch(`/test/fixtures/logos/${name}.${ending}`)
+    // Vite answers a missing file with its index page.
+    if (response.ok && response.headers.get('content-type')?.startsWith('image/')) return response.blob()
+  }
+  return null
+}
+
+const file = sample ? await loadSampleLogo(sample) : await loadFixture(logoName)
+const logo = file ? await prepareLogo(file) : null
 const stage = await mountStage(host, { format, scene, logo, settings, capture: (params.get('capture') as CaptureMode | null) ?? undefined })
 
 const harness: Harness = {
   stage,
+  logo,
   posterT: scene.posterT,
   unsettled: 0,
   async png(t) {

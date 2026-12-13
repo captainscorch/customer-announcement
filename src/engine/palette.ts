@@ -22,9 +22,9 @@ export function strokeColor(settings: Settings, colorIndex: number): TLDefaultCo
 }
 
 /**
- * tldraw's theme with the logo's colours added as `logo-1` to `logo-4`.
+ * tldraw's theme with the logo's colours added as `logo-1` to `logo-12`.
  *
- * All four names are always there, with tldraw's black standing in where the
+ * All twelve names are always there, with tldraw's black standing in where the
  * logo has fewer colours. tldraw keeps one list of valid colour names for
  * every editor on the page, and each editor that mounts replaces the list with
  * the names of its own theme. A stage for a logo with two colours, or for no
@@ -79,19 +79,39 @@ export function canvasColor(theme: Settings['theme']): string {
 const LOST = 0.2
 
 /**
- * The theme a video is rendered in. A logo keeps its own colours, so a black
- * wordmark would vanish on the dark canvas and a white one on the light: when
- * more than a fifth of the logo is lost on the chosen theme and the other one
- * shows more of it, the video uses the other one.
+ * Whether a logo would be lost on a theme's canvas: more than a fifth of it
+ * is hard to tell from the canvas colour, a black wordmark on the dark canvas
+ * or a white one on the light.
  *
- * Not a light tile behind the logo: a tile turns every dark logo into a badge,
- * it would be the one shape on the canvas that no scene draws, and the strokes
- * that sketch the logo before it appears would still be black on black.
+ * A logo that came without transparency and is shown as a tile is never lost:
+ * it stands on its own ground, whatever that is. A white PNG is a white tile
+ * on the light canvas, not a white logo.
  */
-export function legibleTheme(theme: Settings['theme'], logo: PreparedLogo | null): Settings['theme'] {
-  if (!logo) return theme
-  const other = theme === 'light' ? 'dark' : 'light'
-  const here = lowContrastShare(logo, hexToRgb(canvasColor(theme)))
-  if (here <= LOST) return theme
-  return lowContrastShare(logo, hexToRgb(canvasColor(other))) < here ? other : theme
+export function isLostOn(logo: PreparedLogo | null, theme: Settings['theme']): boolean {
+  if (!logo || logo.isTile) return false
+  return lowContrastShare(logo, hexToRgb(canvasColor(theme))) > LOST
+}
+
+/**
+ * Whether a logo is a light one on transparency: lost on the light canvas,
+ * and the dark canvas shows more of it.
+ *
+ * The engine only says so. A video is rendered in the theme that is set and
+ * never in another one: tldraw's own posts are light, and a video that turns
+ * dark by itself shows a canvas nobody chose. Whoever shows the settings can
+ * warn by this and offer the dark canvas as a choice.
+ */
+export function isLightLogo(logo: PreparedLogo | null): boolean {
+  if (!logo || !isLostOn(logo, 'light')) return false
+  return lowContrastShare(logo, hexToRgb(canvasColor('dark'))) < lowContrastShare(logo, hexToRgb(canvasColor('light')))
+}
+
+/**
+ * The theme a video is rendered in: the one that is set. It used to give the
+ * other theme for a logo that was lost on the chosen one.
+ *
+ * @deprecated The engine no longer changes the theme. Ask `isLightLogo` or `isLostOn` and let the user choose.
+ */
+export function legibleTheme(theme: Settings['theme'], _logo: PreparedLogo | null): Settings['theme'] {
+  return theme
 }

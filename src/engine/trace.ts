@@ -39,8 +39,12 @@ const TRACE_SIZE = 1000
 const THRESHOLD = 128
 /** Colours closer than this (RGB distance) share one palette entry. */
 const COLOR_MERGE_DISTANCE = 40
-/** One extra row in tldraw's four-column colour grid. */
-export const MAX_LOGO_COLORS = 4
+/**
+ * How many of a logo's colours the pen has. Four used to be all, one row of tldraw's colour grid, and a logo of ten
+ * colours was drawn in the nearest of its four most used ones: an orange part in brown. The style panel is not in the
+ * picture, so nothing shows how many there are.
+ */
+export const MAX_LOGO_COLORS = 12
 
 export function traceLogo(image: HTMLCanvasElement): LogoTrace {
   const scale = Math.min(1, TRACE_SIZE / Math.max(image.width, image.height))

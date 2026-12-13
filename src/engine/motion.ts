@@ -1,3 +1,4 @@
+import type { Settings } from '../lib/settings'
 import type { Pt } from './trace'
 
 /** Small, pure helpers for scenes. Nothing here keeps state between frames. */
@@ -36,10 +37,34 @@ export const arriving = (v: number) => 2 * hand(0.5 + v / 2) - 1
 export const entering = (v: number) => (v < ENTER ? (v / ENTER) * 0.5 : 0.5 + 0.5 * arriving((v - ENTER) / (1 - ENTER)))
 /** The share of its time `entering` goes at full speed: where that speed equals the one `arriving` starts with. */
 const ENTER = 0.5 / (0.5 + 0.5 * 1.875)
-/** A steady pull with a soft start and stop: the pen along a contour, a selection dragged over the logo. */
+/** A steady pull with a soft start and stop: a selection dragged over the logo, a part pulled to size. */
 export const steady = (v: number) => v * 0.6 + hand(v) * 0.4
 /** Peak speed of a pace over its mean. `leaving` and `arriving` peak like `hand`. */
 export const PEAK = { hand: 1.875, steady: 1.35, entering: 0.5 + 0.5 * 1.875 }
+
+/**
+ * What the speed setting changes about a hand, in every scene. The loop is
+ * 8 s whatever is set, so the setting cannot make a video longer or shorter:
+ * it says how the people in it move.
+ *
+ * - `haste`: the share of the speed limit a cursor travels at. A calm hand
+ *   peaks at 70 % of what the eye can follow, a lively one goes up to it.
+ * - `swing`: how much of a stroke is swung and how much is drawn evenly, as
+ *   the share of the hand curve in the pen's pace. A calm line is almost even
+ *   (it peaks 13 % over its mean speed), a lively one sets on, speeds up and
+ *   lands (53 % over).
+ * - `lift`: seconds the pen stays where it has closed a contour before it
+ *   goes on to the next. None for a calm hand, which draws in one flow; a
+ *   lively one draws in strokes, with a beat between them.
+ *
+ * Each scene adds what only it knows: how long the logo stands, and how much
+ * the people around the pen do.
+ */
+export const TEMPO: Record<Settings['speed'], { haste: number; swing: number; lift: number }> = {
+  calm: { haste: 0.7, swing: 0.15, lift: 0 },
+  normal: { haste: 0.85, swing: 0.35, lift: 0.05 },
+  lively: { haste: 1, swing: 0.6, lift: 0.11 },
+}
 
 export const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 
@@ -168,55 +193,6 @@ export function along(legs: Leg[], s: number): Pt {
 export function resolveFade(k: number): { sketch: number; logo: number } {
   return { sketch: 1 - easeSine(span(k, 0.4, 1)), logo: easeSine(span(k, 0, 0.7)) }
 }
-
-/** A hop of a resting cursor: 60 to 160 px of a 1080p export, in half a second. */
-const HOP = { min: 60 / 1.5, max: 160 / 1.5, time: 0.5 }
-
-/** Where a resting cursor stands and when it hops on. `times[i]` is the second the hop from `spots[i]` to `spots[i + 1]` starts. */
-export interface Rest {
-  spots: Pt[]
-  times: number[]
-}
-
-/**
- * A waiting hand does not hover in place and does not sway: it rests, and now
- * and then it moves the mouse a little and rests again. From `base` the cursor
- * hops at each of `times` to a spot near by, 60 to 160 px away from where it
- * stands, that `allowed` accepts (outside the logo's clear space, inside the
- * picture). `who` gives every cursor a path of its own; nothing is random.
- */
-export function planRest(base: Pt, who: number, times: number[], allowed: (p: Pt) => boolean): Rest {
-  const spots = [base]
-  const kept: number[] = []
-  times.forEach((time, i) => {
-    const here = spots[spots.length - 1]
-    // Candidates around the base, so the cursor wanders about its place and never off.
-    for (let attempt = 0; attempt < 16; attempt++) {
-      const angle = (who * 2.1 + i * 2.4 + attempt * 0.9) % (Math.PI * 2)
-      const radius = attempt % 4 === 3 ? 0 : 34 + ((who * 17 + i * 29 + attempt * 13) % 30)
-      const spot = { x: Math.round(base.x + Math.cos(angle) * radius), y: Math.round(base.y + Math.sin(angle) * radius * 0.7) }
-      const d = distance(here, spot)
-      if (d < HOP.min || d > HOP.max || !allowed(spot)) continue
-      spots.push(spot)
-      kept.push(time)
-      return
-    }
-    // No room for a hop from here: the cursor rests through this one.
-  })
-  return { spots, times: kept }
-}
-
-/** Where the resting cursor is at second `s`. */
-export function restAt(rest: Rest, s: number): Pt {
-  let at = rest.spots[0]
-  for (let i = 0; i < rest.times.length && s > rest.times[i]; i++) {
-    at = glide(rest.spots[i], rest.spots[i + 1], span(s, rest.times[i], rest.times[i] + HOP.time), 0.14)
-  }
-  return at
-}
-
-/** Where the resting cursor stands once all its hops are done. */
-export const restEnd = (rest: Rest): Pt => rest.spots[rest.spots.length - 1]
 
 /** The space a logo keeps free around itself: a quarter of its height. No resting cursor or name tag stands inside it. */
 export const clearSpace = (logo: { h: number }) => Math.max(14, logo.h * 0.25)

@@ -85,7 +85,9 @@ async function exportVideo(
   // The stage works out of sight; its output canvas does not need to be in the document.
   const stage = await mountStage(document.createElement('div'), { format, scene, logo: project.logo, settings: project.settings })
   try {
-    let poster: Blob | null = null
+    // The poster is the first frame. The browser copies the canvas when it is asked for the image and encodes the copy
+    // on its own, so the video does not wait for it: the first frames, and the first progress, come at once.
+    let posterJob: Promise<Blob> | null = null
     let unsettled = 0
     const video = await encodeVideo(
       type,
@@ -93,20 +95,25 @@ async function exportVideo(
       format.height,
       async (index) => {
         if (!(await stage.render((scene.posterT + index / FRAME_COUNT) % 1))) unsettled++
-        if (index === 0) poster = await canvasBlob(stage.canvas, IMAGE_TYPES[image].mime, IMAGE_TYPES[image].quality)
+        if (index === 0) {
+          posterJob = canvasBlob(stage.canvas, IMAGE_TYPES[image].mime, IMAGE_TYPES[image].quality)
+          // Asked for after the video; an export that fails before that must not leave a rejection nobody handles.
+          posterJob.catch(() => {})
+        }
         return stage.canvas
       },
       onProgress,
       signal,
     )
+    const poster = await posterJob!
     if (unsettled) console.warn(`[engine] ${format.id}: ${unsettled} of ${FRAME_COUNT} frames were captured before tldraw finished rendering`)
     return {
       format,
       video,
       videoName: fileNameFor(project.name, format, type),
-      poster: poster!,
+      poster,
       // Named by what the browser wrote: a canvas that cannot write the type answers with a PNG.
-      posterName: posterNameFor(project.name, format, imageTypeOf(poster!)),
+      posterName: posterNameFor(project.name, format, imageTypeOf(poster)),
     }
   } finally {
     stage.dispose()

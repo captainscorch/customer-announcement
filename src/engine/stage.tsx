@@ -14,7 +14,7 @@ import './engine.css'
 import { measureFrame, setFrame } from './frame'
 import { stageLayout, type StageLayout } from './layout'
 import { createMark, placeMark } from './mark'
-import { canvasColor, legibleTheme, logoThemes } from './palette'
+import { canvasColor, logoThemes } from './palette'
 import { nextFrame, settle } from './settle'
 import { clearScene, setTool } from './store'
 import type { Scene } from './types'
@@ -95,7 +95,7 @@ export interface Painter {
 
 /** Settings a running editor cannot change; a stage is built for one combination. */
 export function stageKey(format: Format, logo: PreparedLogo | null, settings: Settings): string {
-  return [format.id, logo?.src.length ?? 0, logo?.trace.colors.join() ?? '', legibleTheme(settings.theme, logo), settings.showToolbar].join('|')
+  return [format.id, logo?.src.length ?? 0, logo?.trace.colors.join() ?? '', settings.theme, settings.showToolbar].join('|')
 }
 
 /**
@@ -104,8 +104,8 @@ export function stageKey(format: Format, logo: PreparedLogo | null, settings: Se
  */
 export async function mountStage(host: HTMLElement, options: StageOptions): Promise<Stage> {
   const { format, logo } = options
-  // Scenes and the editor see the theme the video is rendered in, which a dark or white logo may have changed.
-  const theme = legibleTheme(options.settings.theme, logo)
+  // The theme is the one that is set. A running editor cannot change it, so later settings keep this one.
+  const { theme } = options.settings
   let scene = options.scene
   let settings: Settings = { ...options.settings, theme }
   const mode: CaptureMode = options.capture ?? (supportsElementCapture() ? 'element' : 'hybrid')
@@ -215,7 +215,10 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 
   const apply = (t: number) => {
     if (logo) scene.apply(editor, t, logo, settings)
-    else clearScene(editor)
+    else {
+      scene.leave?.(editor)
+      clearScene(editor)
+    }
     syncLocalCursor(editor, cursor, settings.showCursors)
     mark.style.display = hasMark && settings.showTldrawMark ? '' : 'none'
   }
@@ -241,7 +244,10 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
     editor,
     mode,
     update(next) {
-      if (next.scene) scene = next.scene
+      if (next.scene && next.scene !== scene) {
+        scene.leave?.(editor)
+        scene = next.scene
+      }
       if (next.settings) {
         settings = { ...next.settings, theme }
       }

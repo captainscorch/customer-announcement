@@ -24,6 +24,8 @@ export interface Frame {
    * over the canvas, so a scene keeps its own content out from under them.
    */
   reserved: { x: number; y: number; w: number; h: number }[]
+  /** Where tldraw's toolbar stands, or null if the video shows none. It is interface: it stays where it is whatever the canvas does. */
+  toolbar: { x: number; y: number; w: number; h: number } | null
 }
 
 const NO_INSET: Margins = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -39,7 +41,7 @@ export function getFrame(editor: Editor): Frame {
   const known = frames.get(editor)
   if (known) return known
   const { w, h } = editor.getViewportScreenBounds()
-  return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h }, inset: NO_INSET, reserved: [] }
+  return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h }, inset: NO_INSET, reserved: [], toolbar: null }
 }
 
 /**
@@ -83,9 +85,12 @@ export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins 
     .map(rectOf)
     .flatMap((r) => (r && r.right - r.left > 16 && r.bottom - r.top > 16 ? [{ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }] : []))
 
+  // The row of tools itself, without the room tldraw's layout keeps around it.
+  const tools = rectOf('.tlui-main-toolbar__tools')
+
   // Keep the logo centred in the picture: what the panel takes on the right is left free on the left too.
   const side = width - right
-  return { width, height, pixelRatio, inset, reserved: [...reserved, ...notices], safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
+  return { width, height, pixelRatio, inset, reserved: [...reserved, ...notices], toolbar: tools && { x: tools.left, y: tools.top, w: tools.right - tools.left, h: tools.bottom - tools.top }, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
 }
 
 /** At scale 1 the logo covers the area of a square with this share of the frame's short side. */

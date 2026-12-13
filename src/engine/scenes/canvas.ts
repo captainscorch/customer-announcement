@@ -1,33 +1,12 @@
-import { createShapeId, type Editor, type TLDefaultColorStyle, type TLScribble, type TLShapeId, type TLShapePartial } from 'tldraw'
-import { contrastRatio, hexToRgb, luminance, mix, saturation } from '../../lib/color'
+import { createShapeId, type Editor, type TLScribble, type TLShapeId, type TLShapePartial } from 'tldraw'
+import { hexToRgb, luminance, mix } from '../../lib/color'
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { LOOP_SECONDS } from '../../lib/types'
 import { fitLogo } from '../fit'
 import { getFrame, isTall, logoSize } from '../frame'
-import {
-  arc,
-  clearSpace,
-  distance,
-  easeInOut,
-  easeSine,
-  glide,
-  hand,
-  lerpPt,
-  partialLoop,
-  planRest,
-  pointOnLoop,
-  pointOnPath,
-  resolveFade,
-  restAt,
-  restEnd,
-  span,
-  SPEED,
-  travelTime,
-  type Rest,
-} from '../motion'
+import { arc, clearSpace, easeInOut, easeSine, glide, hand, lerpPt, partialLoop, pointOnLoop, pointOnPath, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
 import { cursorReach, NAME_TAG } from '../nametag'
-import { logoColorKey, strokeColor } from '../palette'
 import {
   captionShape,
   drawProps,
@@ -46,8 +25,7 @@ import {
 import { planStrokes, STROKE_WIDTH } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
-import { project, setPlane, stageRect, viewMatrix, type Rect, type Tile, type TileLook } from './canvas-plane'
-import { tileShapes } from './canvas-tiles'
+import { project, releasePlane, setPlane, stageRect, viewMatrix, type Rect, type TileLook } from './canvas-plane'
 
 /**
  * Canvas: tldraw's website look. White canvas tiles float over a grey ground.
@@ -60,8 +38,13 @@ import { tileShapes } from './canvas-tiles'
  * One thing after the other: erase, then tilt, then draw. The eraser is done
  * before the picture moves, so the erase reads flat and whole; the camera
  * does most of its way before the first stroke and then only glides, so the
- * eye has a tile that holds still while the logo is drawn on it. The plane
- * is fully tilted for a second and a half, not for half of one.
+ * eye has a tile that holds still while the logo is drawn on it. The move is
+ * most of the loop: the plane is tilted for about four seconds, and the logo
+ * is drawn in three, not in one and a half.
+ *
+ * While the logo stands, everybody stands: the customer below the logo, the
+ * team in the corners of the tile. The one move in that time is the lead-in,
+ * when the one who erases goes over to the logo.
  *
  * Only one logo reads at a time. Two logos side by side would be the
  * customer's mark twice, one of them half drawn. Without a team there is
@@ -70,55 +53,102 @@ import { tileShapes } from './canvas-tiles'
  * The tile the camera lands on is the one it started from, one period later,
  * and `t → 1` shows what `t = 0` shows.
  *
- * Everything on the tiles is tldraw: draw shapes, image shapes, notes, geo
- * shapes, arrows, text, and collaborators that arrive as presence records.
- * The tilt is not tldraw: its camera pans and zooms and cannot turn. It is
- * one matrix on tldraw's shapes layer, see `canvas-plane.ts`, and the one
- * film camera in the three styles.
+ * Everything on the tiles is tldraw: draw shapes, an image shape, a line of
+ * text, and collaborators that arrive as presence records. The tilt is not
+ * tldraw: its camera pans and zooms and cannot turn. It is one matrix on
+ * tldraw's shapes layer, see `canvas-plane.ts`, and the one film camera in
+ * the three styles.
  *
- * How the world stays varied and still loops: one loop moves the camera one
- * tile to the right, so what the flat view shows of the neighbours (the outer
- * strip of each) must be the same on every tile. That strip stays clear, and
- * all content sits further in, where only the tilted view reaches. Behind the
- * camera the tiles are dressed anew while it rests; the alternative, a world
- * that repeats tile by tile, shows the same doodle three times in one frame.
+ * The tiles around the logo's are blank. A tile carries the customer's logo
+ * or nothing: the one behind the camera had the logo that was erased, the
+ * one ahead gets the new one. Notes and doodles on the neighbours were
+ * decoration that no customer's post needs, and tilted they were what the
+ * eye went to first.
  */
 
 /**
- * Seconds of the video. Second 0 is the poster frame: the finished logo, flat,
- * 1.5 s before the eraser touches it. In that second and a half only cursors
- * move: one hops, then the one who erases glides over to the logo.
+ * The beats of the video, by speed setting, in seconds. Second 0 is the
+ * poster frame: the finished logo, flat. The logo stands from `back` across
+ * the loop's seam to `reset`: 2.6 s in a calm video, 2.3 s in a normal and
+ * 2.0 s in a lively one. In the lead-in before `reset` one cursor moves: the
+ * one who erases goes over to the logo.
+ *
+ * - `reset`: the eraser comes down, and is down for `erase` seconds. Pointer
+ *   up removes what it touched, in one frame. A lively hand rubs twice,
+ *   forth and back; the others take one stroke, a calm one a slower stroke.
+ * - `tilt`: seconds the plane takes to tilt, and to come back flat, on
+ *   tldraw's own camera curve. It begins a tenth of a second before the
+ *   eraser lifts; that first tenth is 1 % of the turn, so the erase is flat
+ *   to the eye. The plane is flat again at `back`.
+ * - `draw`: the customer's first stroke and the end of the last. A calm
+ *   hand has the longest time for the logo and is still drawing when the
+ *   plane starts to come back; a lively one is done early and leaves the
+ *   finished logo tilted for a moment, with the team around it.
+ * - `watchers`: how many of the team come over to watch the pen instead of
+ *   only coming along with the camera.
  */
-const RESET = 1.5
-/** The eraser is down between these two. Pointer up removes what it touched, in one frame. */
-const ERASE = { from: RESET, to: RESET + 0.4 }
-/**
- * The tilt: 0.7 s in, 1.5 s fully tilted, 0.7 s out, on tldraw's own camera
- * curve. It begins a tenth of a second before the eraser lifts; that first
- * tenth is 1 % of the turn, so the erase is flat to the eye, and the logo is
- * back flat at 4.7 s and stands for 60 % of the loop.
- */
-const TILT = { in: [1.8, 2.5], out: [4, 4.7] }
-/**
- * The way to the next tile, as the camera's speed over time: up to full speed
- * in 0.3 s, a dash, down to a glide by 2.85 s, the glide at constant speed
- * while the logo is drawn, and to rest with the end of the tilt. The dash is
- * as fast as content on the canvas may move (60 px per frame of a 1080p
- * export) and covers 70 % of the way; a third of the way is done when the
- * first stroke starts and all of the logo's tile is in the picture half a
- * second later.
- */
-const TRAVEL = { from: 1.85, full: 2.15, slow: 2.5, glide: 2.85, land: 4.1, to: 4.7 }
-/** The customer's first stroke starts here. */
-const DRAW_FROM = 2.3
-/**
- * When the last stroke is done. The camera's move is the same at every speed
- * (its length is set by the tilt and by the 60 % the logo stands for); a
- * lively hand is done early and leaves the finished logo tilted for a moment.
- */
-const DRAW_TO: Record<Settings['speed'], number> = { calm: 4.1, normal: 4, lively: 3.6 }
+interface Beats {
+  reset: number
+  erase: number
+  sweeps: 1 | 2
+  tilt: number
+  draw: [number, number]
+  back: number
+  watchers: number
+}
+const BEATS: Record<Settings['speed'], Beats> = {
+  calm: { reset: 1.1, erase: 0.5, sweeps: 1, tilt: 0.8, draw: [2.4, 5.9], back: 6.5, watchers: 0 },
+  normal: { reset: 1, erase: 0.4, sweeps: 1, tilt: 0.7, draw: [2.4, 5.8], back: 6.7, watchers: 1 },
+  lively: { reset: 0.9, erase: 0.6, sweeps: 2, tilt: 0.65, draw: [2.3, 5.4], back: 6.9, watchers: 2 },
+}
+
+/** A video's beats as the seconds everything in it is timed by. */
+interface Plan {
+  speed: Settings['speed']
+  /** The eraser is down between these two. */
+  erase: { from: number; to: number; sweeps: 1 | 2 }
+  tilt: { in: [number, number]; out: [number, number] }
+  /**
+   * The way to the next tile, as the camera's speed over time: up to full
+   * speed in 0.3 s, a dash, down to a glide a second after it set off, the
+   * glide at constant speed while the logo is drawn, and to rest with the end
+   * of the tilt. The dash is as fast as content on the canvas may move (60 px
+   * per frame of a 1080p export) and covers up to 70 % of the way, so the
+   * logo's tile is in the picture and all but still when the first stroke
+   * starts.
+   */
+  travel: { from: number; full: number; slow: number; glide: number; land: number; to: number }
+  drawFrom: number
+  drawTo: number
+  watchers: number
+  /** How fast a cursor travels at this speed setting, in CSS pixels per second at its peak. */
+  limit: number
+}
+
+const PLANS = Object.fromEntries(
+  Object.entries(BEATS).map(([speed, beats]): [string, Plan] => {
+    const erase = { from: beats.reset, to: beats.reset + beats.erase, sweeps: beats.sweeps }
+    const from = erase.to - 0.05
+    return [
+      speed,
+      {
+        speed: speed as Settings['speed'],
+        erase,
+        tilt: { in: [erase.to - 0.1, erase.to - 0.1 + beats.tilt], out: [beats.back - beats.tilt, beats.back] },
+        travel: { from, full: from + 0.3, slow: from + 0.65, glide: from + 1, land: beats.back - 0.6, to: beats.back },
+        drawFrom: beats.draw[0],
+        drawTo: beats.draw[1],
+        watchers: beats.watchers,
+        limit: SPEED.cursor * TEMPO[speed as Settings['speed']].haste,
+      },
+    ]
+  }),
+) as Record<Settings['speed'], Plan>
+
 /** The sketch becomes the real logo. */
 const RESOLVE = 0.4
+/** Nothing moves this close to the loop's seam, so the last frame and the first are one picture. */
+const SEAM = 0.1
 
 /**
  * While the eraser is over the logo, the logo is dimmed the way tldraw dims
@@ -130,19 +160,13 @@ const RESOLVE = 0.4
  */
 const ERASE_DIM = true
 
-/**
- * While the logo holds, one cursor at a time hops a little, about every 1.4 s:
- * first one of the team, then another, then the customer. The customer's hop
- * is in the lead-in, a third of a second into the video (8.3 counts on from
- * the loop before), and is over before the one who erases sets off.
- */
-const HOPS = [5.6, 7, LOOP_SECONDS + 0.3]
-
 /** tldraw's own user colours, as on its website: red, teal, violet. */
 const TEAM_COLORS = ['#F2555A', '#11B3A3', '#9D5BD2']
 
 /** Every one of the team comes along with the camera this much after the one before. */
 const FOLLOW = 0.05
+/** Whoever comes over to watch sets off this long after the first stroke, and every next one this much later. */
+const WATCH = { after: 0.5, every: 0.6 }
 /** A hand that moves over the plane while the plane itself moves keeps this share of a cursor's speed, so the two together stay under the limit. */
 const ON_PLANE = 0.7
 
@@ -160,34 +184,32 @@ const TRAIL = 8
 const LOGO_ID = createShapeId('canvas-logo')
 const CAPTION_ID = createShapeId('canvas-caption')
 
-/** Layers: tile content, then the sketch, then the logos. */
+/** Layers: the sketch, then the logo. */
 const STROKE_LAYER = 1000
 const LOGO_LAYER = 20000
 
 export const canvas: Scene = {
   id: 'canvas',
   name: 'Canvas',
-  // The scene's clock is the video's: it starts on the finished logo, and the eraser comes down at `RESET`.
+  // The scene's clock is the video's: it starts on the finished logo, and the eraser comes down at `BEATS.reset`.
   posterT: 0,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
     const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS
-    const layout = composition(editor, logo, settings)
+    const plan = PLANS[settings.speed]
+    const { erase, travel, drawFrom, drawTo, limit } = plan
+    const layout = composition(editor, logo, settings, plan)
     const look = tileLook(editor, settings, layout.radius)
-    // A logo that does not read on the tiles (black on dark, white on light) gets its row in the other tone.
-    const contrast = reads(logo, look.face) ? null : contrastTone(settings)
     const fitted = fitLogo(logo, layout.logo.w, STROKE_WIDTH[settings.strokeSize] + 1)
-    const drawTo = DRAW_TO[settings.speed]
-    const strokes = planStrokes(fitted, contrast ? { ...settings, fill: 'none' } : settings, { from: DRAW_FROM, to: drawTo })
+    const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo })
     const count = strokes.length
 
-    const { tilt, matrix } = viewAt(layout, s)
+    const { tilt, matrix } = viewAt(layout, plan, s)
 
     const here = layout.logo
     const next = { ...here, x: here.x + layout.period.x }
     const onNext = (point: Pt) => ({ x: next.x + point.x, y: next.y + point.y })
-    const content = tileContent(editor, layout, logo, settings)
-    const shapes: TLShapePartial[] = [...content]
+    const shapes: TLShapePartial[] = []
 
     // ── The sketch on the next tile: one real draw shape per contour, grown by progress ──
     const fade = resolveFade(span(s, drawTo, drawTo + RESOLVE))
@@ -196,7 +218,7 @@ export const canvas: Scene = {
     for (const stroke of strokes) {
       if (s >= stroke.travelFrom && s < stroke.drawTo) {
         if (s >= stroke.drawFrom) pen = onNext(pointOnLoop(stroke.contour.points, stroke.progress(s)))
-        else if (stroke.from) pen = lerpPt(onNext(stroke.from), onNext(stroke.contour.points[0]), hand(span(s, stroke.travelFrom, stroke.drawFrom)))
+        else if (stroke.from) pen = lerpPt(onNext(stroke.from), onNext(stroke.contour.points[0]), stroke.way(s))
       }
       // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
       if (s < stroke.drawFrom || fade.sketch < 0.01) continue
@@ -210,16 +232,16 @@ export const canvas: Scene = {
         // Counters sit above every outline, islands above every counter.
         index: orderKey(STROKE_LAYER + stroke.contour.depth * count + stroke.index),
         opacity: fade.sketch,
-        props: drawProps(points, stroke.style, done),
+        props: drawProps(points, stroke.styleAt(s), done),
       })
     }
 
     // ── The eraser on the tile behind: the last of the team, if there is one ──
     const wiper = settings.showCursors ? layout.team.length - 1 : -1
     // A sweep of the hand: soft at both ends.
-    const sweptAt = (q: number) => easeSine(span(q, ERASE.from, ERASE.to))
+    const sweptAt = (q: number) => easeSine(span(q, erase.from, erase.to))
     const wipeAt = (q: number) => pointOnPath(layout.wipe.path, sweptAt(q))
-    const wiping = wiper >= 0 && s >= ERASE.from && s < ERASE.to
+    const wiping = wiper >= 0 && s >= erase.from && s < erase.to
     // tldraw's eraser takes a shape the moment its trail touches it and removes all of them on pointer up.
     const erasing: TLShapeId[] = []
     if (ERASE_DIM && wiping && sweptAt(s) >= layout.wipe.logoAt) erasing.push(LOGO_ID)
@@ -227,10 +249,10 @@ export const canvas: Scene = {
 
     // ── The real logo: on the tile behind until it is erased, on the next one from the resolve on ──
     const caption = settings.caption.trim()
-    const captionStyle = { color: contrast ? logoColorKey(0) : ('black' as const), size: layout.caption?.size ?? 'm' }
+    const captionStyle = { color: 'black' as const, size: layout.caption?.size ?? 'm' }
     const ahead = s >= drawTo
     // Before the reset the logo stands on the tile the camera rests on. Nobody there to erase it: it fades in the eraser's time.
-    const behind = s < ERASE.from ? 1 : wiper >= 0 ? (s < ERASE.to ? 1 : 0) : 1 - easeSine(span(s, ERASE.from, ERASE.to))
+    const behind = s < erase.from ? 1 : wiper >= 0 ? (s < erase.to ? 1 : 0) : 1 - easeSine(span(s, erase.from, erase.to))
     const logoOpacity = ahead ? fade.logo : behind
     // Below 1 % it is left out, like the strokes.
     if (logoOpacity >= 0.01) {
@@ -255,56 +277,65 @@ export const canvas: Scene = {
     }
 
     if (settings.showCursors) {
-      const { rests } = layout
-      const moving = hand(span(s, TRAVEL.from, TRAVEL.to))
-
       // The customer: at rest below the logo, over to the first stroke as the camera sets off, the strokes, back to rest on the new tile.
       const first = onNext(strokes[0]?.contour.points[0] ?? { x: 0, y: 0 })
       const last = onNext(strokes[count - 1]?.contour.points[0] ?? { x: 0, y: 0 })
-      const waiting = whenFlat(restEnd(rests.customer))
-      const firstSeen = project(viewAt(layout, DRAW_FROM).matrix, first)
+      const waiting = whenFlat(layout.rest)
+      const firstSeen = project(viewAt(layout, plan, drawFrom).matrix, first)
       // Off as the eraser lifts; sooner only where the way is too long for that.
-      const setOut = Math.max(ERASE.from, Math.min(ERASE.to - 0.05, DRAW_FROM - travelTime(waiting, firstSeen)))
+      const setOut = Math.max(erase.from, Math.min(erase.to - 0.05, drawFrom - travelTime(waiting, firstSeen, undefined, limit)))
       // Back to rest on the new tile. Both ends ride the plane, which is still settling, so the hand itself goes slower.
       const resting = onward(layout.rest, 1)
-      const parked = drawTo + Math.min(1.1, travelTime(last, resting, 0.4, SPEED.cursor * ON_PLANE))
+      const parked = drawTo + Math.min(1.1, travelTime(last, resting, 0.4, limit * ON_PLANE))
       let customer: Pt
       if (pen) customer = project(matrix, pen)
-      else if (s < setOut) customer = whenFlat(restAt(rests.customer, s + LOOP_SECONDS))
-      else if (s < DRAW_FROM) customer = glide(waiting, firstSeen, span(s, setOut, DRAW_FROM))
+      else if (s < setOut) customer = waiting
+      else if (s < drawFrom) customer = glide(waiting, firstSeen, span(s, setOut, drawFrom))
       // The strokes' times are summed up, so the last one may end a rounding error before `drawTo`.
       else if (s < drawTo) customer = project(matrix, s < (strokes[count - 1]?.drawFrom ?? drawTo) ? first : last)
       else if (s < parked) customer = arc(project(matrix, last), project(matrix, resting), hand(span(s, drawTo, parked)), 0.1)
-      else customer = project(matrix, onward(restAt(rests.customer, s), 1))
+      else customer = project(matrix, resting)
       add('customer', settings.customerName.trim(), customerColor(logo, settings), customer)
 
+      let watcher = 0
       layout.team.forEach((member, i) => {
-        const rest = rests.team[i]
         // Everybody comes along with the camera, each a moment after the one before, so on the picture they hardly move.
-        // On the way a cursor goes back from where its last hop left it to its own corner, of the next tile.
-        const riding = onward(lerpPt(restEnd(rest), member.home, moving), travelAt(layout, s - FOLLOW * (i + 1)))
+        const riding = onward(member.home, travelAt(layout, plan, s - FOLLOW * (i + 1)))
+        let page = riding
+        // Whoever watches leaves the corner for a place beside the logo on the new tile, and is back in the corner when the logo stands.
+        if (i !== wiper && watcher < plan.watchers) {
+          const beside = onward(member.watch, 1)
+          const comes = drawFrom + WATCH.after + watcher * WATCH.every
+          // The way there is the way on the tile and what the camera still has to go: whoever rides along is not on the new tile yet.
+          const lag = onward(member.home, travelAt(layout, plan, comes - FOLLOW * (i + 1)))
+          const time = travelTime(lag, beside, 0.4, limit * ON_PLANE)
+          const back = travelTime(member.home, member.watch, 0.4, limit * ON_PLANE)
+          const goes = Math.min(drawTo + watcher * 0.15, travel.to - back)
+          page = lerpPt(riding, beside, hand(span(s, comes, comes + time)) - hand(span(s, goes, goes + back)))
+          watcher++
+        }
         let at: Pt
-        if (s < TRAVEL.from) at = project(matrix, restAt(rest, s + LOOP_SECONDS))
-        else if (s < TRAVEL.to + FOLLOW * 4) at = project(matrix, riding)
-        else at = whenFlat(restAt(rest, s))
+        if (s < travel.from) at = whenFlat(member.home)
+        else if (s < travel.to + FOLLOW * 4) at = project(matrix, page)
+        else at = whenFlat(member.home)
 
         const scribbles: TLScribble[] = []
         if (i === wiper) {
-          const from = restEnd(rest)
-          const setOff = ERASE.from - travelTime(from, layout.wipe.path[0])
-          const lifted = wipeAt(ERASE.to)
-          const back = ERASE.to + travelTime(lifted, member.home, 0.4, SPEED.cursor * ON_PLANE)
-          if (s >= setOff && s < ERASE.from) at = project(matrix, glide(from, layout.wipe.path[0], span(s, setOff, ERASE.from)))
+          // Over to the logo in the lead-in: the one move while the logo stands, and it says what comes next.
+          const setOff = Math.max(SEAM, erase.from - travelTime(member.home, layout.wipe.path[0], undefined, limit))
+          const lifted = wipeAt(erase.to)
+          const back = erase.to + travelTime(lifted, member.home, 0.4, limit * ON_PLANE)
+          if (s >= setOff && s < erase.from) at = project(matrix, glide(member.home, layout.wipe.path[0], span(s, setOff, erase.from)))
           else if (wiping) at = project(matrix, wipeAt(s))
           // Back to the others: from where the eraser lifted to the corner that travels on with the camera.
-          else if (s >= ERASE.to && s < back) at = arc(project(matrix, onward(lifted, travelAt(layout, s))), project(matrix, riding), hand(span(s, ERASE.to, back)), 0.1)
+          else if (s >= erase.to && s < back) at = arc(project(matrix, onward(lifted, travelAt(layout, plan, s))), project(matrix, riding), hand(span(s, erase.to, back)), 0.1)
 
           // tldraw's own trail, sampled the way its scribble manager ticks. After pointer up it loses a point per tick.
           const trail: Pt[] = []
-          const gone = s >= ERASE.to ? Math.floor((s - ERASE.to) / TICK) + 1 : 0
-          const end = Math.min(s, ERASE.to)
-          if (s >= ERASE.from && gone < TRAIL) {
-            for (let j = TRAIL - gone; j >= 0; j--) if (end - j * TICK >= ERASE.from) trail.push(wipeAt(end - j * TICK))
+          const gone = s >= erase.to ? Math.floor((s - erase.to) / TICK) + 1 : 0
+          const end = Math.min(s, erase.to)
+          if (s >= erase.from && gone < TRAIL) {
+            for (let j = TRAIL - gone; j >= 0; j--) if (end - j * TICK >= erase.from) trail.push(wipeAt(end - j * TICK))
           }
           // The overlay is drawn in the editor's own coordinates, so the trail is placed where the plane shows it.
           if (trail.length > 1) scribbles.push(eraserScribble('canvas-eraser', trail.map((point) => project(matrix, point))))
@@ -326,15 +357,16 @@ export const canvas: Scene = {
       setPointer(editor, { x: -4000, y: -4000 })
     })
     setCollaborators(editor, people)
-    const tiles: Tile[] = contrast ? layout.tiles.map((tile) => (tile.y === layout.rowY ? { ...tile, ...contrast } : tile)) : layout.tiles
-    // The plane comes down when a shape only this scene creates leaves the store: what lies on the tiles.
-    setPlane(editor, content[0]?.id ?? LOGO_ID, matrix, tiles, look, tilt)
+    setPlane(editor, matrix, layout.tiles, look, tilt)
   },
+
+  // The plane is this scene's own; the next scene gets tldraw's flat canvas back.
+  leave: releasePlane,
 }
 
-/** What the dash and its two ramps come to in seconds at full speed (0.675), and the same for the glide (1.725). */
-const DASH_TIME = (TRAVEL.full - TRAVEL.from + (TRAVEL.glide - TRAVEL.slow)) / 2 + (TRAVEL.slow - TRAVEL.full)
-const GLIDE_TIME = (TRAVEL.glide - TRAVEL.slow) / 2 + (TRAVEL.land - TRAVEL.glide) + (TRAVEL.to - TRAVEL.land) / 2
+/** What the dash and its two ramps come to in seconds at full speed, and the same for the glide. */
+const dashTime = ({ travel }: Plan) => (travel.full - travel.from + (travel.glide - travel.slow)) / 2 + (travel.slow - travel.full)
+const glideTime = ({ travel }: Plan) => (travel.glide - travel.slow) / 2 + (travel.land - travel.glide) + (travel.to - travel.land) / 2
 
 /** `∫ smoothstep` from 0 to k. */
 const eased = (k: number) => k * k * k - (k * k * k * k) / 2
@@ -342,19 +374,20 @@ const eased = (k: number) => k * k * k - (k * k * k * k) / 2
 /**
  * How much of the way to the next tile the camera has done at second `s`,
  * 0 – 1: the integral of a speed that goes 0 → dash → glide → 0 with soft
- * changes (see `TRAVEL`). The dash is as fast as content may move in this
- * layout, the glide takes what is left of the way.
+ * changes (see `Plan.travel`). The dash is as fast as content may move in
+ * this layout, the glide takes what is left of the way.
  */
-function travelAt(layout: Layout, s: number): number {
+function travelAt(layout: Layout, plan: Plan, s: number): number {
+  const { travel } = plan
   const dash = layout.dash
-  const glideSpeed = (1 - DASH_TIME * dash) / GLIDE_TIME
+  const glideSpeed = (1 - dashTime(plan) * dash) / glideTime(plan)
   const keys: [number, number][] = [
-    [TRAVEL.from, 0],
-    [TRAVEL.full, dash],
-    [TRAVEL.slow, dash],
-    [TRAVEL.glide, glideSpeed],
-    [TRAVEL.land, glideSpeed],
-    [TRAVEL.to, 0],
+    [travel.from, 0],
+    [travel.full, dash],
+    [travel.slow, dash],
+    [travel.glide, glideSpeed],
+    [travel.land, glideSpeed],
+    [travel.to, 0],
   ]
   let done = 0
   for (let i = 1; i < keys.length; i++) {
@@ -368,10 +401,10 @@ function travelAt(layout: Layout, s: number): number {
 }
 
 /** The camera at second `s`: flat on the tile behind until the move, flat on the tile ahead after it. */
-function viewAt(layout: Layout, s: number) {
-  const tilt = Math.min(easeInOut(span(s, TILT.in[0], TILT.in[1])), 1 - easeInOut(span(s, TILT.out[0], TILT.out[1])))
+function viewAt(layout: Layout, plan: Plan, s: number) {
+  const tilt = Math.min(easeInOut(span(s, plan.tilt.in[0], plan.tilt.in[1])), 1 - easeInOut(span(s, plan.tilt.out[0], plan.tilt.out[1])))
   const matrix = viewMatrix({
-    focus: { x: layout.home.x + travelAt(layout, s) * layout.period.x, y: layout.home.y },
+    focus: { x: layout.home.x + travelAt(layout, plan, s) * layout.period.x, y: layout.home.y },
     anchor: layout.anchor,
     tilt,
     zoom: layout.tiltedZoom,
@@ -394,22 +427,17 @@ interface Layout {
   /** Distance from one tile to the next. */
   period: Pt
   tiles: Rect[]
-  /** Top of the tiles in the logo's row. */
-  rowY: number
   radius: number
   /** Size of the tilted view relative to the flat one. */
   tiltedZoom: number
-  /** tldraw's `scale` for what lies on the neighbour tiles. */
-  contentScale: number
   logo: Rect
   caption: { x: number; y: number; w: number; size: 's' | 'm' } | null
   /** The camera's fastest moment on its way to the next tile, in shares of the way per second. */
   dash: number
   /** Where the customer's cursor waits, on the tile the loop starts on. */
   rest: Pt
-  team: { name: string; home: Pt }[]
-  /** Where everybody stands while the logo holds, with their hops, on the tile the loop starts on. */
-  rests: { customer: Rest; team: Rest[] }
+  /** The team: where each one stands while the logo holds, in a corner of the tile, and where they stand to watch the pen, beside the logo. */
+  team: { name: string; home: Pt; watch: Pt }[]
   /**
    * The eraser's way over the logo on the tile the loop starts on, and how far
    * along it (0 – 1) the trail first touches the logo and the caption.
@@ -425,7 +453,7 @@ const tiltedWidth = (box: { w: number; h: number }) => box.w * Math.cos(Math.PI 
  * format; the logo is sized like in every scene (`logoSize`) and only made
  * smaller where the tile leaves less room than the frame.
  */
-function composition(editor: Editor, logo: PreparedLogo, settings: Settings): Layout {
+function composition(editor: Editor, logo: PreparedLogo, settings: Settings, plan: Plan): Layout {
   const frame = getFrame(editor)
   const stage = stageRect(editor)
   // The middle of what a platform leaves free: of the picture, or of a 9:16 clip's safe zone.
@@ -438,7 +466,13 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings): La
   const band = gap + unit * (isTall(frame) ? 0.03 : 0.06)
   const roomX = Math.min(anchor.x - stage.x, stage.x + stage.w - anchor.x)
   const roomY = Math.min(anchor.y - stage.y, stage.y + stage.h - anchor.y)
-  const maxH = 2 * (roomY - band)
+  const mostH = 2 * (roomY - band)
+  // tldraw's toolbar is interface: it stands at the bottom of the safe zone and the canvas passes under it. Where the
+  // tile would end behind the toolbar, half covered, it ends a little higher, so that the toolbar lies over the gap
+  // between two tiles, as wide above it as below. A 9:16 picture's tile is far taller: there the toolbar stands on it.
+  const { toolbar } = frame
+  const docked = toolbar ? 2 * (toolbar.y + toolbar.h / 2 - anchor.y) - gap : 0
+  const maxH = docked <= mostH && docked >= mostH * 0.85 ? docked : mostH
   // Even numbers, so half a period is a whole pixel and the flat frames stay crisp.
   const w = even(Math.min(2 * (roomX - band), maxH * 1.7))
   const h = even(Math.min(maxH, w / 0.62))
@@ -466,7 +500,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings): La
   const base = logoSize(frame, logo, settings.logoScale, captionHeight + captionGap)
   const { safe } = frame
   const freeH = 2 * Math.min(anchor.y - safe.y, safe.y + safe.h - anchor.y)
-  // The logo may come closer to the edge than the doodles: it only has to stay out of the strip itself.
+  // The logo only has to stay out of the strip the flat view shows of the neighbours.
   const clearW = w * (1 - 2 * stripX) - 16
   const fit = Math.min(1, clearW / base.w, (Math.min(inner.h, freeH) - captionHeight - captionGap) / base.h)
   const logoW = base.w * fit
@@ -517,37 +551,33 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings): La
     .map((name) => name.trim())
     .filter(Boolean)
     .slice(0, spots.length)
-    .map((name, i) => ({ name, home: shift(home, place(spots[i], cursorReach(name).right)) }))
+    .map((name, i) => {
+      const tag = cursorReach(name).right
+      // To watch, half the way in from the corner, or as near as the logo's clear space lets a cursor come.
+      return { name, home: shift(home, place(spots[i], tag)), watch: shift(home, place({ x: spots[i].x * 0.5, y: spots[i].y * 0.5 }, tag)) }
+    })
 
-  // Who hops when: one of the team, then another, then the customer in the lead-in. Without a team the customer hops alone.
-  const bases = [rest, ...team.map((member) => member.home)]
-  const tags = [customerTag, ...team.map((member) => cursorReach(member.name).right)]
-  const hopper = [team.length > 0 ? 1 : 0, team.length > 1 ? 2 : 0, 0]
-  const restOf = (who: number) =>
-    planRest(
-      bases[who],
-      who + 1,
-      HOPS.filter((_, i) => hopper[i] === who),
-      (p) => {
-        const spot = { x: p.x - home.x, y: p.y - home.y }
-        // Nobody hops into another one's place.
-        const alone = bases.every((other, i) => i === who || distance(other, p) > 90)
-        return offLogo(spot, tags[who]) && onTile(spot, tags[who]) && alone
-      },
-    )
-  const rests = { customer: restOf(0), team: team.map((_, i) => restOf(i + 1)) }
-
-  // One stroke of the eraser, down through the logo and, if there is a caption, into it: tldraw's eraser takes what its
-  // trail touches. A sweep of 0.4 s is no longer than the speed limit allows.
+  // The eraser's way: down through the logo and, if there is a caption, into it. tldraw's eraser takes what its trail
+  // touches. One stroke, or two for a lively hand: forth and back. The way is no longer than the hand may go in the
+  // time the eraser is down; a calm hand stays well under the limit.
   const captionBox = { x: home.x - captionWidth / 2, y: logoBox.y + logoH + captionGap, w: captionWidth, h: captionHeight }
-  const longest = (SPEED.cap * 0.95 * (ERASE.to - ERASE.from)) / (Math.PI / 2)
+  const longest = (Math.min(SPEED.cap * 0.95, plan.limit * 1.06) * (plan.erase.to - plan.erase.from)) / (Math.PI / 2)
+  const leg = longest / plan.erase.sweeps
   const endY = text ? captionBox.y + captionHeight / 2 : logoBox.y + logoH * 0.82
   const startY = Math.max(logoBox.y + logoH * 0.18, endY - longest * 0.85)
-  const sweep = Math.min(logoW * 0.44, Math.sqrt(longest * longest - (endY - startY) * (endY - startY)) / 2)
-  const path: Pt[] = [
-    { x: home.x - sweep, y: startY },
-    { x: home.x + sweep, y: endY },
-  ]
+  const drop = (endY - startY) / plan.erase.sweeps
+  const sweep = Math.min(logoW * 0.44, Math.sqrt(leg * leg - drop * drop) / 2)
+  const path: Pt[] =
+    plan.erase.sweeps === 1
+      ? [
+          { x: home.x - sweep, y: startY },
+          { x: home.x + sweep, y: endY },
+        ]
+      : [
+          { x: home.x - sweep, y: startY },
+          { x: home.x + sweep, y: startY + drop },
+          { x: home.x - sweep * 0.8, y: endY },
+        ]
   const within = (point: Pt, box: Rect) => point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h
   const firstTouch = (box: Rect) => {
     for (let step = 0; step <= 60; step++) if (within(pointOnPath(path, step / 60), box)) return step / 60
@@ -557,97 +587,22 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings): La
   // Tilted, the logo still takes about 30 % of the picture's width; a small mark is never shown larger than flat.
   const tiltedZoom = Math.min(1, Math.max(0.9, (0.3 * frame.width) / tiltedWidth({ w: logoW, h: logoH })))
   // The dash covers 70 % of the way, unless that is faster than content may move.
-  const dash = Math.min(0.7 / DASH_TIME, (SPEED.cap * 0.95) / period.x)
+  const dash = Math.min(0.7 / dashTime(plan), (SPEED.cap * 0.95) / period.x)
 
   return {
     anchor,
     home,
     period,
     tiles,
-    rowY: home.y - h / 2,
     radius: Math.round(Math.min(w, h) * 0.07),
     tiltedZoom,
-    contentScale: Math.min(1.15, inner.w / 330, inner.h / 230),
     logo: logoBox,
     caption: text ? { x: Math.round(home.x - captionWidth / 2), y: Math.round(logoBox.y + logoH + captionGap), w: captionWidth, size: captionSize } : null,
     dash,
     rest,
     team,
-    rests,
     wipe: { path, logoAt: firstTouch(logoBox), captionAt: text ? firstTouch(captionBox) : 1 },
   }
-}
-
-const tileCache = new WeakMap<Editor, { key: string; shapes: TLShapePartial[] }>()
-
-/** The shapes on the neighbour tiles. They only change with the layout and a few settings. */
-function tileContent(editor: Editor, layout: Layout, logo: PreparedLogo, settings: Settings): TLShapePartial[] {
-  const customer = settings.customerName.trim()
-  const colors = doodleColors(logo, settings)
-  const { reserved } = getFrame(editor)
-  const key = [layout.home.x, layout.home.y, layout.period.x, layout.period.y, layout.contentScale, layout.tiltedZoom, layout.dash, customer, colors.join(), settings.theme, JSON.stringify(reserved)].join('|')
-  const cached = tileCache.get(editor)
-  if (cached?.key === key) return cached.shapes
-  const scale = Math.round(layout.contentScale * 100) / 100
-  const center = (column: number, row: number) => ({ x: layout.home.x + column * layout.period.x, y: layout.home.y + row * layout.period.y })
-  const shapes = tileShapes({
-    center,
-    scale,
-    colors,
-    customer,
-    fill: settings.theme === 'dark' ? 'none' : 'semi',
-    skip: (column, row) => passesUnder(layout, center(column, row), scale, reserved),
-  })
-  tileCache.set(editor, { key, shapes })
-  return shapes
-}
-
-/** Half of what a tile's content takes at scale 1, with some air: the vignettes are drawn on a 320 × 220 sketch. */
-const CONTENT_REACH = { x: 172, y: 122 }
-/** Clear space around the badge and the license notice. */
-const RESERVED_MARGIN = 10
-
-/**
- * Whether a tile's content would pass under the badge or the license notice at
- * any moment of the move. Such a tile stays blank: both lie over the canvas,
- * and a doodle running through them makes neither readable.
- */
-function passesUnder(layout: Layout, center: Pt, scale: number, reserved: Rect[]): boolean {
-  if (!reserved.length) return false
-  const rx = CONTENT_REACH.x * scale
-  const ry = CONTENT_REACH.y * scale
-  const corners = [
-    { x: center.x - rx, y: center.y - ry },
-    { x: center.x + rx, y: center.y - ry },
-    { x: center.x - rx, y: center.y + ry },
-    { x: center.x + rx, y: center.y + ry },
-  ]
-  const STEPS = 96
-  for (let step = 0; step <= STEPS; step++) {
-    const { matrix } = viewAt(layout, (step / STEPS) * LOOP_SECONDS)
-    const points = corners.map((corner) => project(matrix, corner))
-    const left = Math.min(...points.map((q) => q.x))
-    const right = Math.max(...points.map((q) => q.x))
-    const top = Math.min(...points.map((q) => q.y))
-    const bottom = Math.max(...points.map((q) => q.y))
-    for (const box of reserved) {
-      if (left < box.x + box.w + RESERVED_MARGIN && right > box.x - RESERVED_MARGIN && top < box.y + box.h + RESERVED_MARGIN && bottom > box.y - RESERVED_MARGIN) return true
-    }
-  }
-  return false
-}
-
-/** Four colours for the doodles: the logo's own where it has colour, tldraw's where it does not. */
-function doodleColors(logo: PreparedLogo, settings: Settings): TLDefaultColorStyle[] {
-  const fallback: TLDefaultColorStyle[] = ['blue', 'yellow', 'light-red', 'green']
-  if (settings.colorSource === 'palette') {
-    const chosen = strokeColor(settings, 0)
-    return [chosen, ...fallback.filter((color) => color !== chosen)].slice(0, 4)
-  }
-  const own = logo.trace.colors.map((hex, i) => ({ hex, key: logoColorKey(i) }))
-  const vivid = own.filter(({ hex }) => saturation(hexToRgb(hex)) > 0.3 && luminance(hexToRgb(hex)) > 0.03)
-  const first = vivid.length ? vivid.map(({ key }) => key) : own.slice(0, 1).map(({ key }) => key)
-  return [...first, ...fallback].slice(0, 4)
 }
 
 /** The customer's cursor takes the brand's colour, unless its name tag would not read in it. */
@@ -657,27 +612,6 @@ function customerColor(logo: PreparedLogo, settings: Settings): string {
     return l < 0.6 && (settings.theme === 'light' || l > 0.04)
   }
   return [...logo.trace.colors, ...logo.brandColors].find(usable) ?? (settings.theme === 'light' ? '#1d1d1d' : '#4465e9')
-}
-
-const readable = new WeakMap<PreparedLogo, Map<string, boolean>>()
-
-/** Whether most of the logo's ink stands out against `face`. */
-function reads(logo: PreparedLogo, face: string): boolean {
-  let known = readable.get(logo)
-  if (!known) readable.set(logo, (known = new Map()))
-  let result = known.get(face)
-  if (result === undefined) {
-    const ground = hexToRgb(face)
-    const clear = logo.samples.filter((sample) => contrastRatio(sample, ground) >= 1.6).length
-    result = !logo.samples.length || clear >= logo.samples.length / 2
-    known.set(face, result)
-  }
-  return result
-}
-
-/** tldraw's panel colour of the other theme, for the row of a logo that needs it. */
-function contrastTone(settings: Settings): { face: string; side: string } {
-  return settings.theme === 'dark' ? { face: '#fcfcfc', side: '#d9dbde' } : { face: '#202125', side: '#131416' }
 }
 
 const looks = new WeakMap<Editor, Map<string, TileLook>>()

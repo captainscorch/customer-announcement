@@ -18,6 +18,12 @@ export interface Scene {
    * rendered in any order.
    */
   apply(editor: Editor, t: number, logo: PreparedLogo, settings: Settings): void
+  /**
+   * Take down what the scene put up outside the store, if it did: the stage
+   * calls this before another scene, or an empty canvas, takes the editor
+   * over. What is in the store needs no cleaning up, the next frame replaces it.
+   */
+  leave?(editor: Editor): void
 }
 
 /** Public part of a scene, for pickers. */

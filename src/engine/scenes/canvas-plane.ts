@@ -1,4 +1,4 @@
-import type { Editor, TLShapeId } from 'tldraw'
+import type { Editor } from 'tldraw'
 import { getFrame } from '../frame'
 import type { Pt } from '../trace'
 
@@ -150,12 +150,8 @@ const CSS = `
 .canvas-plane-tiles { position: absolute; display: block; pointer-events: none; }
 `
 
-/**
- * Put the plane up, or return the one that is. It comes down by itself when
- * `anchor`, a shape only this scene creates, leaves the store: that is the
- * moment another scene (or an empty stage) takes over the editor.
- */
-function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
+/** Put the plane up, or return the one that is. It stays until `releasePlane` takes it down. */
+function ensurePlane(editor: Editor): Plane {
   const known = planes.get(editor)
   if (known) return known
 
@@ -175,9 +171,6 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
   }
   container.setAttribute('data-canvas-plane', '')
 
-  const stop = editor.sideEffects.registerAfterDeleteHandler('shape', (shape) => {
-    if (shape.id === anchor) planes.get(editor)?.release()
-  })
   const plane: Plane = {
     container,
     style,
@@ -186,7 +179,6 @@ function ensurePlane(editor: Editor, anchor: TLShapeId): Plane {
     matrix: null,
     painted: '',
     release() {
-      stop()
       style.remove()
       tiles.remove()
       container.removeAttribute('data-canvas-plane')
@@ -206,8 +198,8 @@ const css = (m: Affine) => `matrix(${n(m.a)},${n(m.b)},${n(m.c)},${n(m.d)},${n(m
  *
  * @param tilt 0 – 1, how much of a tile's thickness and of the shadow's drop shows.
  */
-export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number) {
-  const plane = ensurePlane(editor, anchor)
+export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number) {
+  const plane = ensurePlane(editor)
   plane.matrix = matrix
   const value = css(matrix)
   if (plane.container.style.getPropertyValue('--canvas-plane') !== value) plane.container.style.setProperty('--canvas-plane', value)
@@ -226,6 +218,11 @@ export function setPlane(editor: Editor, anchor: TLShapeId, matrix: Affine, tile
   if (plane.painted === painted) return
   plane.painted = painted
   paintTiles(plane, matrix, tiles, look, tilt)
+}
+
+/** Take the plane down: tldraw's own canvas, flat and with its background, is back. Does nothing if no plane is up. */
+export function releasePlane(editor: Editor) {
+  planes.get(editor)?.release()
 }
 
 /**

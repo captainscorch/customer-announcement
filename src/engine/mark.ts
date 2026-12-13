@@ -13,10 +13,19 @@ const MARK = { width: 96, height: 32, opacity: 0.38 }
 const CLEARANCE = 8
 /**
  * How far the mark stays inside the safe zone, the same to the right and
- * below. The badge's outline runs to the very edge of its artwork, so on the
- * safe zone's corner it would sit on the line a platform crops or covers at.
+ * below: what tldraw's toolbar keeps from the zone's bottom edge (`--tl-sab`
+ * plus its own 8 px, see engine.css). Badge and toolbar so stand on one line.
+ * The badge's outline runs to the very edge of its artwork, so on the safe
+ * zone's corner it would sit on the line a platform crops or covers at.
  */
-const INSET = 12
+const INSET = 8
+/**
+ * A square or upright picture has less room beside the toolbar than the
+ * badge is wide. There the badge is made smaller, down to this share of its
+ * size, instead of being moved up over the toolbar: above it, it stood five
+ * times as far from the bottom edge as from the right one.
+ */
+const MIN_SCALE = 0.8
 
 /** What may not be covered: the SDK's license notice above all, and tldraw's UI. */
 const OBSTACLES = [
@@ -46,10 +55,12 @@ export function createMark(): HTMLCanvasElement {
 
 /**
  * Draw the badge in the theme's text colour and put it into the bottom right
- * corner of the safe zone, `INSET` away from both of its edges and above
- * whatever tldraw has there. One rule for every
- * format: a feed that rounds or crops the corners, or a reel that covers the
- * bottom strip, leaves the sender's mark in the picture. The SDK's license
+ * corner of the safe zone, `INSET` away from both of its edges, beside
+ * tldraw's toolbar. One rule for every format: a feed that rounds or crops
+ * the corners, or a reel that covers the bottom strip, leaves the sender's
+ * mark in the picture, and its padding is the same to the right and below.
+ * Only if something else of tldraw's stands in that corner (the license
+ * notice of an unlicensed build) does the badge move up, above it. The SDK's license
  * notice is not the engine's to move and stays in the corner of the editor.
  * Resolves to where the mark stands, in CSS pixels of the stage. Resolves to
  * null, and leaves the mark hidden, if the license shows tldraw's own
@@ -62,17 +73,6 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   const container = editor.getContainer()
   if (container.querySelector('[data-testid="tl-watermark-licensed"]')) return null
 
-  const image = new Image()
-  image.src = `data:image/svg+xml;utf8,${encodeURIComponent(watermarkDesktopSvg)}`
-  await image.decode()
-  el.width = Math.round(MARK.width * scale)
-  el.height = Math.round(MARK.height * scale)
-  const ctx = el.getContext('2d')!
-  ctx.drawImage(image, 0, 0, el.width, el.height)
-  ctx.globalCompositeOperation = 'source-in'
-  ctx.fillStyle = getComputedStyle(container).getPropertyValue('--tl-color-text') || '#000'
-  ctx.fillRect(0, 0, el.width, el.height)
-
   const box = container.getBoundingClientRect()
   const obstacles = [...container.querySelectorAll(OBSTACLES)]
     .map((obstacle) => obstacle.getBoundingClientRect())
@@ -80,18 +80,37 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
     .filter((r) => r.width > 16 && r.height > 16)
     .map((r) => ({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top }))
 
-  const left = container.offsetWidth - safe.right - INSET - MARK.width
-  const right = left + MARK.width
-  let top = container.offsetHeight - safe.bottom - INSET - MARK.height
+  const right = container.offsetWidth - safe.right - INSET
+  const bottom = container.offsetHeight - safe.bottom - INSET
+  // What stands beside the badge's place and reaches into it: the toolbar, in a narrow picture.
+  const beside = obstacles.filter((o) => o.top < bottom + CLEARANCE && o.bottom > bottom - MARK.height - CLEARANCE && o.left < right - MARK.width - CLEARANCE && o.right > right - MARK.width - CLEARANCE)
+  const room = Math.min(MARK.width, ...beside.map((o) => right - o.right - CLEARANCE))
+  const size = room >= MARK.width * MIN_SCALE ? room / MARK.width : 1
+  const width = Math.floor(MARK.width * size)
+  const height = Math.round(MARK.height * size)
+
+  const left = right - width
+  let top = bottom - height
   // Move up until nothing is in the way; every step clears one obstacle for good.
   for (let step = 0; step <= obstacles.length; step++) {
-    const hit = obstacles.find(
-      (o) => o.left < right + CLEARANCE && o.right > left - CLEARANCE && o.top < top + MARK.height + CLEARANCE && o.bottom > top - CLEARANCE,
-    )
+    const hit = obstacles.find((o) => o.left < right + CLEARANCE && o.right > left - CLEARANCE && o.top < top + height + CLEARANCE && o.bottom > top - CLEARANCE)
     if (!hit) break
-    top = hit.top - CLEARANCE - MARK.height
+    top = hit.top - CLEARANCE - height
   }
 
+  const image = new Image()
+  image.src = `data:image/svg+xml;utf8,${encodeURIComponent(watermarkDesktopSvg)}`
+  await image.decode()
+  el.style.width = `${width}px`
+  el.style.height = `${height}px`
+  el.width = Math.round(width * scale)
+  el.height = Math.round(height * scale)
+  const ctx = el.getContext('2d')!
+  ctx.drawImage(image, 0, 0, el.width, el.height)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = getComputedStyle(container).getPropertyValue('--tl-color-text') || '#000'
+  ctx.fillRect(0, 0, el.width, el.height)
+
   el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`
-  return { x: Math.round(left), y: Math.round(top), w: MARK.width, h: MARK.height }
+  return { x: Math.round(left), y: Math.round(top), w: width, h: height }
 }

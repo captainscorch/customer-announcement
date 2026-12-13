@@ -4,7 +4,7 @@ import type { Settings } from '../../lib/settings'
 import { FPS, LOOP_SECONDS } from '../../lib/types'
 import { fitLogo } from '../fit'
 import { getFrame, logoSize, type Frame } from '../frame'
-import { clearSpace, glide, hand, lerpPt, partialLoop, planRest, pointOnLoop, resolveFade, restAt, restEnd, span, travelTime, type Rest } from '../motion'
+import { clearSpace, glide, lerpPt, partialLoop, pointOnLoop, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
 import {
   captionShape,
   drawProps,
@@ -21,7 +21,7 @@ import {
   showUndone,
   writeFrame,
 } from '../store'
-import { planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
+import { countRoundSteps, planStrokes, roundSteps, STROKE_WIDTH, type Stroke } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
 
@@ -44,8 +44,23 @@ import type { Scene } from '../types'
  * image. The scene only decides what the store holds at loop position t.
  */
 
-/** Seconds of the video. Second 0 is the poster frame: the finished logo, 1.5 s before the round is taken back. */
-const RESET = 1.5
+/**
+ * Seconds of the video, by speed setting. Second 0 is the poster frame: the
+ * finished logo. `reset` is the first undo, `holdFrom` the second the logo
+ * stands finished again; between the two the round is taken back and drawn
+ * anew, which is most of the loop. The logo so stands for 2.0 to 2.6 s in
+ * one run across the loop's seam, the lead-in before the reset included:
+ * long enough to read it, short enough that a feed does not show a still.
+ *
+ * A calm video gives the logo the longest look and a lively one the
+ * shortest. The pen has about the same time for the strokes in all three,
+ * and what tells them apart is how it uses it, see `TEMPO`.
+ */
+const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
+  calm: { reset: 1.2, holdFrom: 6.6 },
+  normal: { reset: 1, holdFrom: 6.7 },
+  lively: { reset: 0.85, holdFrom: 6.85 },
+}
 
 /**
  * The rewind, in frames of the video. The first undo brings the sketch back
@@ -56,23 +71,18 @@ const RESET = 1.5
  */
 const REWIND = { wait: 5, window: 18 }
 
-/** The first stroke starts 0.18 s after the canvas is empty, within these bounds. */
-const DRAW_FROM = { gap: 0.18, earliest: 2, latest: 2.45 }
-/** The pen sets out for the first stroke at 1.9 s, or earlier where the way is long. Never before its hop in the lead-in is over. */
-const APPROACH = { latest: 1.9, earliest: 1.1 }
-
+/** The first stroke starts 0.18 s after the canvas is empty, and half a second to a second after the first undo. */
+const DRAW_FROM = { gap: 0.18, earliest: 0.5, latest: 0.95 }
 /**
- * When the last stroke is done. A slower hand leaves less time to look at
- * the result; calm is as slow as the rule allows that the logo stands for
- * 60 % of the loop. A logo of few contours is undone sooner, and the time
- * that saves goes to the pen, which then draws slower, not to the hold.
+ * The pen sets out for the first stroke while the strokes come off: 0.4 s
+ * after the first undo, or earlier where the way is long, in the lead-in if
+ * it has to. Around the loop's seam it rests.
  */
-const DRAW_TO: Record<Settings['speed'], number> = { calm: 4.3, normal: 4.2, lively: 3.85 }
+const APPROACH = { latest: 0.4 }
 /** The sketch becomes the real logo. */
 const RESOLVE = 0.4
-
-/** While the logo holds, the resting pen hops every 1.4 s. The last hop is the one of the lead-in, half a second into the video. */
-const HOP = { every: 1.4, last: 0.5, after: 0.9 }
+/** Nothing moves this close to the loop's seam, so the last frame and the first are one picture. */
+const SEAM = 0.1
 
 const CAPTION_ID = createShapeId('caption')
 const strokeId = (index: number) => createShapeId(`sketch-${index}`)
@@ -80,7 +90,7 @@ const strokeId = (index: number) => createShapeId(`sketch-${index}`)
 export const sketch: Scene = {
   id: 'sketch',
   name: 'Sketch',
-  // The scene's clock is the video's: it starts on the finished logo, and the round is taken back from `RESET` on.
+  // The scene's clock is the video's: it starts on the finished logo, and the round is taken back from `BEATS.reset` on.
   posterT: 0,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
@@ -88,19 +98,23 @@ export const sketch: Scene = {
     const layout = composition(getFrame(editor), logo, settings)
     const fitted = fitLogo(logo, layout.logo.w, STROKE_WIDTH[settings.strokeSize] + 1)
     const count = fitted.contours.length
-    const beats = beatsOf(count, settings.speed)
+    // What the rewind takes back, one undo each: the strokes and the fills of the shapes with counters.
+    const steps = countRoundSteps(fitted, settings)
+    const beats = beatsOf(steps, settings.speed)
     const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
+    // How fast this hand moves the pen when it is not drawing.
+    const limit = SPEED.cursor * TEMPO[settings.speed].haste
 
-    // ── The pen's way: rest → first point → strokes → rest, with a hop now and then while the logo holds ──
+    // ── The pen's way: rest → first point → strokes → rest. While the logo stands, the pen stands beside it. ──
     const first = count ? toPage(fitted.contours[0].points[0]) : layout.rest
     const last = count ? toPage(fitted.contours[count - 1].points[0]) : layout.rest
-    const parked = beats.drawTo + travelTime(last, layout.rest)
-    const rest = restOf(layout, parked)
-    const waiting = restEnd(rest)
-    const approachFrom = Math.max(APPROACH.earliest, Math.min(APPROACH.latest, beats.drawFrom - travelTime(waiting, first)))
+    // Off the logo as soon as it is done, and at rest before the loop's seam.
+    const parked = Math.min(LOOP_SECONDS - SEAM, beats.drawTo + travelTime(last, layout.rest, undefined, limit))
+    const waiting = layout.rest
+    const approachFrom = Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, first, undefined, limit)))
     const strokes = planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.drawTo, approach: approachFrom })
 
-    const stroke = (item: Stroke, points: Pt[], done: boolean, opacity: number): TLShapePartial => ({
+    const stroke = (item: Stroke, points: Pt[], done: boolean, opacity: number, style = item.style): TLShapePartial => ({
       id: strokeId(item.index),
       type: 'draw',
       x: layout.logo.x,
@@ -108,7 +122,7 @@ export const sketch: Scene = {
       // Counters sit above every outline, islands above every counter.
       index: orderKey(item.contour.depth * count + item.index),
       opacity,
-      props: drawProps(points, item.style, done),
+      props: drawProps(points, style, done),
     })
     const finished = (opacity: number): TLShapePartial[] => {
       const shapes = [logoImageShape(editor, logo, layout.logo, opacity, orderKey(count * 4))]
@@ -118,7 +132,7 @@ export const sketch: Scene = {
       return shapes
     }
 
-    const rewinding = s >= RESET && s < beats.drawFrom
+    const rewinding = s >= beats.reset && s < beats.drawFrom
     const shapes: TLShapePartial[] = []
     // The style panel follows the stroke in progress and keeps the last one's style until the pen sets out again.
     let active = strokes[count - 1]
@@ -129,7 +143,7 @@ export const sketch: Scene = {
         if (s >= item.travelFrom) active = item
         if (s >= item.travelFrom && s < item.drawTo) {
           if (s >= item.drawFrom) pen = toPage(pointOnLoop(item.contour.points, item.progress(s)))
-          else if (item.from) pen = lerpPt(toPage(item.from), toPage(item.contour.points[0]), hand(span(s, item.travelFrom, item.drawFrom)))
+          else if (item.from) pen = lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s))
           else pen = glide(waiting, first, span(s, item.travelFrom, item.drawFrom))
         }
       }
@@ -138,13 +152,13 @@ export const sketch: Scene = {
     if (!rewinding) {
       // ── Sketch: one real draw shape per contour, grown by progress, until it has resolved into the logo ──
       const fade = resolveFade(span(s, beats.drawTo, beats.holdFrom))
-      const held = s < RESET || s >= beats.holdFrom
+      const held = s < beats.reset || s >= beats.holdFrom
       if (!held && s >= beats.drawFrom) {
         for (const item of strokes) {
           // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
           if (s < item.drawFrom || fade.sketch < 0.01) continue
           const done = s >= item.drawTo
-          shapes.push(stroke(item, done ? item.contour.points : partialLoop(item.contour.points, item.progress(s)), done, fade.sketch))
+          shapes.push(stroke(item, done ? item.contour.points : partialLoop(item.contour.points, item.progress(s)), done, fade.sketch, item.styleAt(s)))
         }
       }
       // ── The real logo, from the resolve until the round is undone ──
@@ -152,25 +166,30 @@ export const sketch: Scene = {
       if ((held || s >= beats.drawTo) && logoOpacity >= 0.01) shapes.push(...finished(logoOpacity))
     }
 
-    // ── Pointer: at rest with a hop now and then, to the first point, along the strokes, back to rest ──
+    // ── Pointer: at rest beside the logo, to the first point, along the strokes, back to rest ──
     // The strokes' times are summed up, so the last one may end a rounding error before `drawTo`.
     const penUp = count ? Math.min(beats.drawTo, strokes[count - 1].drawTo) : beats.drawTo
     let pointer: Pt
     if (pen) pointer = pen
     else if (s >= penUp && s < parked) pointer = glide(last, layout.rest, span(s, beats.drawTo, parked))
-    // The rest runs across the loop's seam: the lead-in is its last second and a half.
-    else pointer = restAt(rest, s < penUp ? s + LOOP_SECONDS : s)
+    // The rest runs across the loop's seam: the lead-in is the end of it.
+    else pointer = layout.rest
 
     if (rewinding) {
       // The asset is not part of the round: it was on the page before the first stroke.
       writeFrame(editor, () => void finished(1))
-      // What tldraw's history holds after the round: a stopping point and a shape for every stroke, then the step that made the sketch the logo.
-      const entries = strokes.map((item) => () => void editor.createShapes([stroke(item, item.contour.points, true, 1)]))
+      // What tldraw's history holds after the round: a stopping point and a shape for every stroke, a change of style
+      // for every shape that got its fill once its counters were drawn, then the step that made the sketch the logo.
+      const entries = roundSteps(strokes).map((step) => () => {
+        const drawn = step.strokes.map((item) => stroke(item, item.contour.points, true, 1, item.styleAt(step.filled ? Infinity : -Infinity)))
+        if (step.kind === 'fill') editor.updateShapes(drawn)
+        else editor.createShapes(drawn)
+      })
       entries.push(() => {
         editor.deleteShapes(strokes.map((item) => strokeId(item.index)))
         editor.createShapes(finished(1))
       })
-      showUndone(editor, [strokes, layout, settings.caption], entries, undosAt(s, count))
+      showUndone(editor, [strokes, layout, settings.caption], entries, undosAt(s, steps, beats.reset))
     }
 
     writeFrame(editor, () => {
@@ -197,27 +216,30 @@ function repeatOf(count: number) {
 }
 
 /** How many steps of the round are undone at second `s` of the rewind: the resolve first, then the strokes, last drawn first. */
-function undosAt(s: number, count: number): number {
-  const sinceRepeat = frameOf(s) - (frameOf(RESET) + REWIND.wait)
+function undosAt(s: number, count: number, reset: number): number {
+  const sinceRepeat = frameOf(s) - (frameOf(reset) + REWIND.wait)
   if (sinceRepeat < 0) return 1
   const { every, each } = repeatOf(count)
   return 1 + Math.min(count, (Math.floor(sinceRepeat / every) + 1) * each)
 }
 
 interface Beats {
+  /** The first undo. */
+  reset: number
   drawFrom: number
   drawTo: number
-  /** The logo stands finished and still from here until `RESET`, across the loop's seam. */
+  /** The logo stands finished and still from here until `reset`, across the loop's seam. */
   holdFrom: number
 }
 
 function beatsOf(count: number, speed: Settings['speed']): Beats {
+  const { reset, holdFrom } = BEATS[speed]
   const { every, each } = repeatOf(count)
   // The frame the last stroke comes off in.
-  const emptyAt = (frameOf(RESET) + REWIND.wait + (Math.ceil(count / each) - 1) * every) / FPS
-  const drawFrom = Math.min(DRAW_FROM.latest, Math.max(DRAW_FROM.earliest, emptyAt + DRAW_FROM.gap))
-  const drawTo = DRAW_TO[speed]
-  return { drawFrom, drawTo, holdFrom: drawTo + RESOLVE }
+  const emptyAt = (frameOf(reset) + REWIND.wait + (Math.ceil(count / each) - 1) * every) / FPS
+  // A logo of few contours is undone sooner, and the time that saves goes to the pen, not to the hold.
+  const drawFrom = Math.min(reset + DRAW_FROM.latest, Math.max(reset + DRAW_FROM.earliest, emptyAt + DRAW_FROM.gap))
+  return { reset, drawFrom, drawTo: holdFrom - RESOLVE, holdFrom }
 }
 
 interface Composition {
@@ -281,21 +303,4 @@ function composition(frame: Frame, logo: PreparedLogo, settings: Settings): Comp
   if (known.size >= 8) known.delete(known.keys().next().value!)
   known.set(key, made)
   return made
-}
-
-const rests = new WeakMap<Composition, Map<number, Rest>>()
-
-/** The pen's rest from second `parked` on, with its hops: every 1.4 s, the last one in the lead-in. */
-function restOf(layout: Composition, parked: number): Rest {
-  let known = rests.get(layout)
-  if (!known) rests.set(layout, (known = new Map()))
-  let rest = known.get(parked)
-  if (!rest) {
-    const times: number[] = []
-    for (let at = LOOP_SECONDS + HOP.last; at >= parked + HOP.after; at -= HOP.every) times.unshift(at)
-    rest = planRest(layout.rest, 0, times, layout.allowed)
-    if (known.size >= 6) known.delete(known.keys().next().value!)
-    known.set(parked, rest)
-  }
-  return rest
 }

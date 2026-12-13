@@ -4,30 +4,7 @@ import type { Settings } from '../../../lib/settings'
 import { LOOP_SECONDS } from '../../../lib/types'
 import { fitLogo } from '../../fit'
 import { getFrame } from '../../frame'
-import {
-  along,
-  bowAround,
-  distance,
-  entering,
-  hand,
-  leaving,
-  lerp,
-  lerpPt,
-  moveTime,
-  partialLoop,
-  PEAK,
-  planRest,
-  pointOnLoop,
-  resolveFade,
-  restAt,
-  restEnd,
-  span,
-  SPEED,
-  steady,
-  travelTime,
-  type Leg,
-  type Rest,
-} from '../../motion'
+import { along, bowAround, entering, hand, leaving, lerp, lerpPt, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
 import { strokeColor } from '../../palette'
 import {
   captionShape,
@@ -57,8 +34,8 @@ import { cutLogo, type Box } from './parts'
  * a different real action. One drags a part in, one draws a part with the
  * draw tool, one pastes a part and pulls it to size. A selection over
  * everything groups it into one crisp image, which holds while the three
- * rest beside it. Then one of them selects it and deletes it, and the next
- * round begins.
+ * stand beside it. Then one of them goes over, selects it and deletes it,
+ * and the next round begins.
  *
  * Everything on screen is tldraw. The three are presence records, as a sync
  * client delivers them, so arrow, name tag, selection outline and brush are
@@ -75,7 +52,8 @@ import { cutLogo, type Box } from './parts'
  * Every action starts at least 0.4 s after the one before, so each is seen
  * alone first. No cursor is faster than 60 px per frame of a 1080p export: a
  * move takes the time its length needs (`travelTime`), and the round is as
- * long as the longest chain of moves in it.
+ * long as the longest chain of moves in it. Nobody moves without a reason:
+ * whoever is done steps back to their place and stands there.
  *
  * The logo is cut where it has gaps (see `cutLogo`). A single mark is not
  * sliced: one draws it small, one moves it into place, one pulls it to size.
@@ -103,46 +81,68 @@ const MOVES = 1
 const RESIZES = 2
 
 /**
- * Seconds of the video. Second 0 is the poster frame: the finished logo with
- * the three beside it, 1.5 s before one of them clicks it. In that second and
- * a half only cursors move: one hops, then the one who will clear the logo
- * glides over to it.
+ * The beats of the video, by speed setting, in seconds. Second 0 is the
+ * poster frame: the finished logo with the three beside it. The logo stands
+ * from `merge` across the loop's seam to Delete: 2.6 s in a calm video,
+ * 2.3 s in a normal and 2.0 s in a lively one. The build is the rest of the
+ * loop.
+ *
+ * - `reset`: one of the three, who went over to the logo in the lead-in,
+ *   clicks it. Delete follows `SELECT_HOLD` later.
+ * - `merge`: the logo is one crisp image again. A round is never shorter
+ *   than its moves need, so a round of long ways may merge later.
+ * - `draw`: how much of the time there is the pen takes. A calm hand draws
+ *   to the end; a lively one is done early.
+ * - `pull`: seconds a part takes to be pulled to size, at least. `pulls`: in
+ *   one go, or in two with a look in between.
+ * - `aside`: whoever brought a part in steps back to their place until the
+ *   parts are grouped, instead of waiting where the brush will start.
+ * - `nudge`: the part is set down a little off its place, and whoever
+ *   brought it comes back to push it home.
+ *
+ * So a calm round has the fewest moves and a lively one the most: the same
+ * three actions, and around them the stepping back, the second look and the
+ * correction that people at work make.
  */
-const RESET = 1.5
+interface Beats {
+  reset: number
+  merge: number
+  draw: number
+  pull: number
+  pulls: 1 | 2
+  aside: boolean
+  nudge: boolean
+}
+const BEATS: Record<Settings['speed'], Beats> = {
+  calm: { reset: 0.95, merge: 6.7, draw: 1, pull: 1.2, pulls: 1, aside: false, nudge: false },
+  normal: { reset: 0.85, merge: 6.9, draw: 0.9, pull: 0.9, pulls: 1, aside: true, nudge: false },
+  lively: { reset: 0.75, merge: 7.1, draw: 0.72, pull: 0.8, pulls: 2, aside: true, nudge: true },
+}
 /** The selection box stands this long before Delete, so the click is seen. */
 const SELECT_HOLD = 0.35
-/** Delete: the canvas is empty and the round begins. */
-const CLEAR = RESET + SELECT_HOLD
-
-/**
- * The logo is one crisp image from here. A slower hand leaves less time to
- * look; the logo still stands for 60 % of the loop (4.8 s, with Delete at 1.85 s). A round is
- * never shorter than its moves need at the speed limit, so in a wide picture
- * a lively round is no quicker than a normal one.
- */
-const MERGE: Record<Settings['speed'], number> = { calm: 4.7, normal: 4.45, lively: 4.05 }
-/** A single mark is drawn whole, moved and pulled to size one after the other; that takes the time there is. */
-const MERGE_SINGLE: Record<Settings['speed'], number> = { calm: 4.7, normal: 4.7, lively: 4.45 }
-/** A wide logo's parts have a long way in. Its round may take until here; the logo then stands for 4.85 s. */
-const LATEST_MERGE = 5
-
-/** After the merge whoever finished keeps the logo selected for a moment, then all step aside. */
+/** After the merge whoever finished keeps the logo selected for a moment, then steps aside. */
 const SETTLE = 0.3
 /** The sketch becomes the real logo. */
 const RESOLVE = 0.4
 /** Every action has this long alone before the next one starts. */
 const ALONE = 0.4
+/** Nothing moves this close to the loop's seam, so the last frame and the first are one picture. */
+const SEAM = 0.1
+/** A part set down off its place: this far, in CSS pixels, and the seconds it takes to push it home. */
+const NUDGE = { x: 18, y: 12, time: 0.35 }
+/** Pulled to size in two goes, the first one does this much of the way. */
+const FIRST_PULL = 0.8
 
-/**
- * While the logo holds, one cursor at a time hops a little, about every 1.4 s.
- * The last hop is in the lead-in, half a second into the video (8.5 counts
- * on from the loop before).
- */
-const HOPS = [
-  { who: MOVES, at: 5.7 },
-  { who: RESIZES, at: 7.1 },
-  { who: DRAWS, at: LOOP_SECONDS + 0.5 },
-]
+/** The two goes of a pull, or the one: when each starts and ends, and how far the pull is at second `s`, 0 – 1. */
+function pullOf(from: number, time: number, pulls: 1 | 2) {
+  if (pulls === 1) return { from, to: from + time, firstTo: from + time, secondFrom: from + time, at: (s: number) => hand(span(s, from, from + time)) }
+  const firstTo = from + time * FIRST_PULL
+  const secondFrom = firstTo + 0.25
+  const to = secondFrom + Math.max(0.3, time * 0.35)
+  return { from, to, firstTo, secondFrom, at: (s: number) => FIRST_PULL * hand(span(s, from, firstTo)) + (1 - FIRST_PULL) * hand(span(s, secondFrom, to)) }
+}
+/** How long `pullOf` takes. */
+const pullLength = (time: number, pulls: 1 | 2) => (pulls === 1 ? time : time * FIRST_PULL + 0.25 + Math.max(0.3, time * 0.35))
 
 /** A part arrives smaller than it should be, so that pulling it to size is worth a gesture. */
 const PASTED_SCALE = 0.5
@@ -159,13 +159,15 @@ const strokeId = (index: number) => createShapeId(`together-stroke-${index}`)
 export const together: Scene = {
   id: 'together',
   name: 'Together',
-  // The scene's clock is the video's: it starts on the finished logo, and the logo is cleared from `RESET` on.
+  // The scene's clock is the video's: it starts on the finished logo, and the logo is cleared from `reset` on.
   posterT: 0,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
     const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS
     const names = CAST.map((_, i) => settings.collaborators[i]?.trim() || UNNAMED)
     const layout = compose(getFrame(editor), logo, settings, names)
+    const { reset } = BEATS[settings.speed]
+    const clear = reset + SELECT_HOLD
 
     let shapes: TLShapePartial[] = []
     const people: Collaborator[] = []
@@ -182,7 +184,7 @@ export const together: Scene = {
           : []
 
       // ── Shapes: the finished logo, except while it is being built ──
-      const moment = s >= CLEAR && s < build.merge ? build.at(s, image) : null
+      const moment = s >= clear && s < build.merge ? build.at(s, image) : null
       shapes = moment ? [...moment.shapes, ...caption(moment.captionOpacity)] : [{ ...image, index: orderKey(layers + 4) }, ...caption(1)]
 
       // ── People: rest beside the logo → clear it → build → step aside ──
@@ -193,7 +195,7 @@ export const together: Scene = {
         const brush = moment?.people[who].brush ?? null
         if (!moment) {
           // A click selects the logo; Delete follows.
-          if (who === RESIZES && s >= RESET && s < CLEAR) selectedShapeIds = layout.caption ? [LOGO_SHAPE_ID, CAPTION_ID] : [LOGO_SHAPE_ID]
+          if (who === RESIZES && s >= reset && s < clear) selectedShapeIds = layout.caption ? [LOGO_SHAPE_ID, CAPTION_ID] : [LOGO_SHAPE_ID]
           if (who === build.finisher && s >= build.merge && s < build.merge + SETTLE) selectedShapeIds = [LOGO_SHAPE_ID]
         }
         people.push({ ...member, name: names[who], cursor: settings.showCursors ? cursor : null, selectedShapeIds, brush })
@@ -270,30 +272,23 @@ function buildOf(logo: PreparedLogo, layout: Layout, settings: Settings): Build 
   return build
 }
 
-/** Where each one rests from second `parked[who]` on, with the hops of the hold. */
-function restsOf(layout: Layout, parked: number[]): Rest[] {
-  return layout.park.map((spot, who) =>
-    planRest(
-      spot,
-      who + 1,
-      HOPS.filter((hop) => hop.who === who && hop.at >= parked[who] + 0.4).map((hop) => hop.at),
-      (p) => layout.allowed(p, who),
-    ),
-  )
-}
-
-/** The cursors of a build: each on its path of moves until it is back at its resting place, then at rest. */
-function cursorsOf(legs: Leg[][], parked: number[], rests: Rest[], pen: (u: number) => Pt | null) {
+/** The cursors of a build: each on its path of moves until it is back at its place, then there. */
+function cursorsOf(legs: Leg[][], parked: number[], park: Pt[], pen: (u: number) => Pt | null) {
   return (who: number, u: number): Pt => {
-    if (u >= parked[who]) return restAt(rests[who], u)
+    if (u >= parked[who]) return park[who]
     return (who === DRAWS ? pen(u) : null) ?? along(legs[who], u)
   }
 }
 
-/** The one who clears the logo: over to it by `RESET`, a click, Delete. Returns the point on the logo and the move there. */
-function clearing(layout: Layout, from: Pt): { target: Pt; leg: Leg } {
-  const target = { x: layout.logo.x + layout.logo.w * 0.7, y: layout.logo.y + layout.logo.h * 0.58 }
-  return { target, leg: { from: RESET - travelTime(from, target), to: RESET, a: from, b: target } }
+/** The one who clears the logo: over to it by `reset`, a click, Delete. Returns the point on the logo and the move there. */
+function clearing(layout: Layout, from: Pt, reset: number, limit: number): { target: Pt; leg: Leg } {
+  // Where the logo is nearest to them, well inside it: the way there has to fit into the lead-in.
+  const { logo } = layout
+  const target = {
+    x: Math.min(Math.max(from.x, logo.x + logo.w * 0.2), logo.x + logo.w * 0.7),
+    y: Math.min(Math.max(from.y, logo.y + logo.h * 0.3), logo.y + logo.h * 0.6),
+  }
+  return { target, leg: { from: Math.max(SEAM, reset - travelTime(from, target, undefined, limit)), to: reset, a: from, b: target } }
 }
 
 /**
@@ -303,6 +298,12 @@ function clearing(layout: Layout, from: Pt): { target: Pt; leg: Leg } {
  */
 function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
   const { frame, park } = layout
+  const beats = BEATS[settings.speed]
+  const clear = beats.reset + SELECT_HOLD
+  // How fast this hand moves, alone and with something in tow.
+  const tempo = TEMPO[settings.speed]
+  const limit = SPEED.cursor * tempo.haste
+  const go = (a: Pt, b: Pt, min?: number) => travelTime(a, b, min, limit)
   const parts = cutLogo(logo.trace).map((part) => ({
     ...part,
     page: { x: layout.logo.x + part.box.x * layout.logo.w, y: layout.logo.y + part.box.y * layout.logo.h, w: part.box.w * layout.logo.w, h: part.box.h * layout.logo.h },
@@ -344,84 +345,126 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
     y: Math.max(4, carry.y - Math.min(48, frame.height * 0.08)),
   }
   const pickUp = { x: carryFrom.x + grab.x, y: carryFrom.y + grab.y }
-  const setDown = { x: carry.x + grab.x, y: carry.y + grab.y }
+  // Set down where it belongs, or a little short of it and too high, to be pushed home later.
+  const dropped = beats.nudge ? { x: carry.x + side * NUDGE.x, y: carry.y - NUDGE.y, w: carry.w, h: carry.h } : carry
+  const setDown = { x: dropped.x + grab.x, y: dropped.y + grab.y }
+  const home = { x: carry.x + grab.x, y: carry.y + grab.y }
   // Where the cursor crosses the edge on its way to fetch: just far enough that its tag is gone.
   const outPoint = { x: side < 0 ? -(layout.reach[MOVES] + 8) : frame.width + 8, y: lerp(park[MOVES].y, pickUp.y, 0.6) }
 
-  // ── The selection that groups the parts: a brush from top left to bottom right ──
-  // tldraw's brush takes what it touches, so in a narrow frame it may stop short of the edge to keep the name tag in the picture.
-  const brushFrom = { x: Math.max(6, layout.logo.x - 18), y: Math.max(6, layout.logo.y - 18) }
-  const brushTo = { x: Math.min(frame.width - layout.reach[MOVES] - EDGE, layout.logo.x + layout.logo.w + 16), y: layout.logo.y + layout.logo.h + 14 }
+  // ── The selection that groups the parts: a brush from a top corner to the bottom corner across from it ──
+  // It ends on the side whoever drags it has their place on, so the way back there is short. tldraw's brush takes what
+  // it touches, so in a narrow frame it may stop short of the edge to keep the name tag in the picture.
+  const brushLeft = Math.max(6, layout.logo.x - 18)
+  const brushRight = Math.min(frame.width - layout.reach[MOVES] - EDGE, layout.logo.x + layout.logo.w + 16)
+  const brushFrom = { x: side < 0 ? brushRight : brushLeft, y: Math.max(6, layout.logo.y - 18) }
+  const brushTo = { x: side < 0 ? brushLeft : brushRight, y: layout.logo.y + layout.logo.h + 14 }
 
-  // ── The round's length: the longest chain of moves is the fetcher's (out, in with the part, over to the brush, the brush) ──
+  // ── The fetcher: out across the edge, in with the part, aside, back to push it home, over to the brush ──
   // What is dragged over the canvas may go a little faster than a cursor alone, up to the limit for everything.
-  const dragLimit = SPEED.cap * 0.97
-  // A resting cursor may have hopped up to 64 px from its place.
-  const outTime = moveTime(distance(park[MOVES], outPoint) + 64)
-  const dragTime = Math.max(0.75, travelTime(pickUp, setDown, 0, dragLimit, PEAK.entering))
-  const toBrush = travelTime(setDown, brushFrom)
-  const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
-  const chain = CLEAR + Math.max(0.45, outTime) + dragTime + 0.05 + toBrush + brushTime + 0.03
-  const merge = Math.min(LATEST_MERGE, Math.max(MERGE[settings.speed], chain))
-
-  // ── Rests: everybody steps aside after the merge and hops now and then while the logo holds ──
+  const dragLimit = SPEED.cap * 0.97 * tempo.haste
   const centre = { x: layout.logo.x + layout.logo.w / 2, y: layout.logo.y + layout.logo.h / 2 }
-  const stepOut = merge + SETTLE
-  const ends = [lastPoint, brushTo, fullCorner]
-  const parked = ends.map((end, who) => stepOut + travelTime(end, park[who]))
-  const rests = restsOf(layout, parked)
-  const from = rests.map(restEnd)
+  const out: Leg = { from: clear, to: clear + go(park[MOVES], outPoint), a: park[MOVES], b: outPoint, pace: leaving }
+  const dragFrom = Math.max(clear + 0.45, out.to)
+  const dragTo = dragFrom + Math.max(0.75, travelTime(pickUp, setDown, 0, dragLimit, PEAK.entering))
+  const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
+  // What whoever fetched does between setting the part down and the brush. `wait` is how long they stand aside.
+  const between = (wait: number) => {
+    const legs: Leg[] = []
+    let at = setDown
+    let free = dragTo + 0.05
+    let nudgeFrom = dragTo
+    let nudgeTo = dragTo
+    if (beats.aside) {
+      const back = free + 0.1 + go(at, park[MOVES])
+      legs.push({ from: free + 0.1, to: back, a: at, b: park[MOVES] })
+      at = park[MOVES]
+      free = back + wait
+    }
+    if (beats.nudge) {
+      const there = free + go(at, setDown)
+      legs.push({ from: free, to: there, a: at, b: setDown })
+      nudgeFrom = there + 0.1
+      nudgeTo = nudgeFrom + NUDGE.time
+      legs.push({ from: nudgeFrom, to: nudgeTo, a: setDown, b: home, bow: 0 })
+      // And back to their place again: nobody stands on the logo while the others work on it.
+      const aside = nudgeTo + 0.1 + go(home, park[MOVES])
+      legs.push({ from: nudgeTo + 0.1, to: aside, a: home, b: park[MOVES] })
+      at = park[MOVES]
+      free = aside + 0.2
+    }
+    return { legs, at, free, nudgeFrom, nudgeTo, toBrush: go(at, brushFrom) }
+  }
 
-  // ── The fetcher: out across the edge, in with the part, over to the brush ──
-  const out: Leg = { from: CLEAR, to: CLEAR + travelTime(from[MOVES], outPoint), a: from[MOVES], b: outPoint, pace: leaving }
-  const dragFrom = Math.max(CLEAR + 0.45, out.to)
-  const dragTo = dragFrom + dragTime
+  // ── The round's length: the longest chain of moves is the fetcher's, and the last one is back in place before the loop's seam ──
+  const soonest = between(0.3)
+  const chain = soonest.free + soonest.toBrush + 0.05 + brushTime + 0.03
+  const merge = Math.max(chain, Math.min(beats.merge, LOOP_SECONDS - SEAM - SETTLE - go(brushTo, park[MOVES])))
   const brushEnd = merge - 0.03
-  const atBrush = dragTo + 0.05 + toBrush
-  const brushStart = Math.min(Math.max(atBrush, brushEnd - brushTime), brushEnd - 0.2)
+  const brushStart = brushEnd - brushTime
+  // With time to spare, a part is pushed home in the middle of the round, not right after it came in.
+  const plan = between(0.3 + Math.max(0, brushStart - 0.15 - soonest.toBrush - soonest.free) * 0.55)
+  const { nudgeFrom, nudgeTo } = plan
+  // Over to where the brush starts: at once for a calm hand, which waits there; just in time for the others.
+  const toCorner = beats.aside ? Math.max(plan.free, brushStart - 0.15 - plan.toBrush) : plan.free
+  const stepOut = merge + SETTLE
+  const parked = [0, stepOut + go(brushTo, park[MOVES]), 0]
   const mover: Leg[] = [
     out,
     // Out of the picture the cursor takes hold of the part; nobody sees the step from one spot to the other.
     { from: dragFrom, to: dragTo, a: pickUp, b: setDown, pace: entering, bow: 0 },
-    { from: dragTo + 0.05, to: Math.min(atBrush, brushStart), a: setDown, b: brushFrom },
+    ...plan.legs,
+    { from: toCorner, to: toCorner + plan.toBrush, a: plan.at, b: brushFrom },
     { from: brushStart, to: brushEnd, a: brushFrom, b: brushTo, pace: steady, bow: 0 },
     // Whoever grouped the logo ends at its far corner and walks back around it, not across it.
     { from: stepOut, to: parked[MOVES], a: brushTo, b: park[MOVES], bow: bowAround(brushTo, park[MOVES], centre) },
   ]
 
   // ── Who draws: over to the first point, the strokes, aside ──
-  const drawFrom = Math.max(CLEAR + 0.85, dragFrom + ALONE)
-  const drawTo = Math.max(drawFrom + 0.6, merge - RESOLVE - 0.05)
+  const drawFrom = Math.max(clear + 0.85, dragFrom + ALONE)
+  const drawTo = Math.max(drawFrom + 0.6, lerp(drawFrom, merge - RESOLVE - 0.05, beats.draw))
   const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo, indices: contours })
-  const toFirst = Math.min(CLEAR + 0.1, drawFrom - travelTime(from[DRAWS], firstPoint))
+  const toFirst = Math.min(clear + 0.1, drawFrom - go(park[DRAWS], firstPoint))
+  parked[DRAWS] = drawTo + 0.1 + go(lastPoint, park[DRAWS])
   const drawer: Leg[] = [
-    { from: toFirst, to: toFirst + travelTime(from[DRAWS], firstPoint), a: from[DRAWS], b: firstPoint },
+    { from: toFirst, to: toFirst + go(park[DRAWS], firstPoint), a: park[DRAWS], b: firstPoint },
     // The pen itself does the drawing (`penOn`); this only says where it stands afterwards.
     { from: drawTo - 0.01, to: drawTo, a: firstPoint, b: lastPoint },
-    { from: stepOut, to: parked[DRAWS], a: lastPoint, b: park[DRAWS] },
+    { from: drawTo + 0.1, to: parked[DRAWS], a: lastPoint, b: park[DRAWS] },
   ]
 
   // ── Who clears the logo and then pulls a part to size ──
   // tldraw pastes a shape where it was copied from, not at the cursor, so the cursor can wait where the part's corner will be.
-  const { target, leg: approach } = clearing(layout, from[RESIZES])
-  const paste = Math.max(drawFrom + ALONE, dragTo + 0.08)
-  const pullFrom = paste + 0.12
-  const pullTo = Math.max(pullFrom + travelTime(smallCorner, fullCorner, 0.4), Math.min(drawTo, brushEnd - 0.15))
+  const { target, leg: approach } = clearing(layout, park[RESIZES], beats.reset, limit)
+  // A third of the way into the drawing, so the three actions are spread over the round.
+  const paste = Math.max(drawFrom + ALONE, dragTo + 0.08, lerp(drawFrom, drawTo, 0.3))
+  const pullTime = Math.max(go(smallCorner, fullCorner, 0.4), beats.pull)
+  // With two parts the one that is pulled is the one that was carried in: it is pushed home first.
+  const pullFrom = Math.min(Math.max(paste + 0.12, three ? 0 : nudgeTo + 0.15), Math.max(paste + 0.12, brushEnd - 0.15 - pullLength(pullTime, beats.pulls)))
+  const pulling = pullOf(pullFrom, pullTime, beats.pulls)
+  const pullTo = pulling.to
+  const midCorner = lerpPt(smallCorner, fullCorner, FIRST_PULL)
+  parked[RESIZES] = pullTo + 0.2 + go(fullCorner, park[RESIZES])
   const resizer: Leg[] = [
     approach,
-    { from: CLEAR + 0.2, to: CLEAR + 0.2 + travelTime(target, smallCorner), a: target, b: smallCorner },
-    { from: pullFrom, to: pullTo, a: smallCorner, b: fullCorner, bow: 0 },
-    { from: stepOut, to: parked[RESIZES], a: fullCorner, b: park[RESIZES], bow: bowAround(fullCorner, park[RESIZES], centre) },
+    { from: clear + 0.2, to: clear + 0.2 + go(target, smallCorner), a: target, b: smallCorner },
+    ...(beats.pulls === 2
+      ? [
+          { from: pulling.from, to: pulling.firstTo, a: smallCorner, b: midCorner, bow: 0 },
+          { from: pulling.secondFrom, to: pulling.to, a: midCorner, b: fullCorner, bow: 0 },
+        ]
+      : [{ from: pulling.from, to: pulling.to, a: smallCorner, b: fullCorner, bow: 0 }]),
+    { from: pullTo + 0.2, to: parked[RESIZES], a: fullCorner, b: park[RESIZES], bow: bowAround(fullCorner, park[RESIZES], centre) },
   ]
-  const scaleAt = (s: number) => lerp(smallScale, 1, hand(span(s, pullFrom, pullTo)))
+  const scaleAt = (s: number) => lerp(smallScale, 1, pulling.at(s))
 
-  const cursor = cursorsOf([drawer, mover, resizer], parked, rests, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, layout.logo, 1) : null))
+  const cursor = cursorsOf([drawer, mover, resizer], parked, park, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, layout.logo, 1) : null))
 
   return {
     layers,
     merge,
     finisher: MOVES,
-    leave: [drawer[0].from, CLEAR, approach.from],
+    leave: [drawer[0].from, clear, approach.from],
     cursor,
 
     at(s, image) {
@@ -436,7 +479,8 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
       // The carried part, from the moment it is picked up off stage. With two parts it is the one pulled to size later.
       const holder = cursor(MOVES, s)
       if (s >= dragFrom) {
-        const held = s < dragTo ? { x: holder.x - grab.x, y: holder.y - grab.y, w: carry.w, h: carry.h } : carry
+        const inHand = s < dragTo || (s >= nudgeFrom && s < nudgeTo)
+        const held = inHand ? { x: holder.x - grab.x, y: holder.y - grab.y, w: carry.w, h: carry.h } : s < nudgeFrom ? dropped : carry
         shapes.push(crop(carried, three || s < pullFrom ? held : pulledBox(scaleAt(s)), 1))
       }
 
@@ -444,12 +488,12 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
       if (three && s >= paste) shapes.push(crop(pasted, pulledBox(scaleAt(s)), 1))
 
       // Who holds what.
-      const mover: Act = { selected: s >= dragFrom && s < dragTo ? [partId(carried)] : [] }
+      const mover: Act = { selected: (s >= dragFrom && s < dragTo) || (s >= nudgeFrom - 0.06 && s < nudgeTo && nudgeTo > dragTo) ? [partId(carried)] : [] }
       if (s >= brushStart) {
-        const box = { x: brushFrom.x, y: brushFrom.y, w: holder.x - brushFrom.x, h: holder.y - brushFrom.y }
+        const box = { x: Math.min(brushFrom.x, holder.x), y: brushFrom.y, w: Math.abs(holder.x - brushFrom.x), h: holder.y - brushFrom.y }
         mover.brush = box
         // tldraw's brush takes every shape it touches.
-        mover.selected = parts.filter((part) => part.page.x < box.x + box.w && part.page.y < box.y + box.h).map((_, index) => partId(index))
+        mover.selected = parts.flatMap((part, index) => (part.page.x < box.x + box.w && part.page.x + part.page.w > box.x && part.page.y < box.y + box.h ? [partId(index)] : []))
       }
       const resizer: Act = { selected: s >= paste && s < pullTo + 0.08 ? [partId(resized)] : [] }
 
@@ -467,7 +511,10 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
 function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
   const { park } = layout
   const box = layout.logo
-  const merge = MERGE_SINGLE[settings.speed]
+  const beats = BEATS[settings.speed]
+  const clear = beats.reset + SELECT_HOLD
+  const limit = SPEED.cursor * TEMPO[settings.speed].haste
+  const go = (a: Pt, b: Pt, min?: number) => travelTime(a, b, min, limit)
 
   // Drawn at the smaller size; pulling it up later scales the strokes, as tldraw's resize does.
   const fitted = fitLogo(logo, box.w * DRAFT_SCALE, STROKE_WIDTH[settings.strokeSize] + 1)
@@ -497,58 +544,74 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
   const dropPoint = { x: placed.x + grab.x, y: placed.y + grab.y }
   const hover = { x: Math.max(layout.frame.safe.x, draft.x - 30), y: draft.y + box.h * DRAFT_SCALE * 0.8 }
 
+  // Moved into place in one go, or set down a little short of it first and pushed home before it is handed over.
+  const short = beats.nudge ? lerpPt(placed, draft, 0.3) : placed
+  const shortPoint = { x: short.x + grab.x, y: short.y + grab.y }
+
   // ── Beats, counted back from the merge: resolve, pull to size, hand over, move, grip, draw ──
-  const resizeTo = merge - RESOLVE - 0.03
-  const resizeFrom = resizeTo - travelTime(smallCorner, fullCorner, 0.35)
-  const handover = resizeFrom - 0.08
+  // Whoever pulls it to size is the last one back in place, before the loop's seam.
+  const merge = Math.min(beats.merge, LOOP_SECONDS - SEAM - SETTLE - go(fullCorner, park[RESIZES]))
+  const pullTime = Math.max(go(smallCorner, fullCorner, 0.35), beats.pull)
+  const pull = pullOf(merge - RESOLVE - 0.03 - pullLength(pullTime, beats.pulls), pullTime, beats.pulls)
+  const midCorner = lerpPt(smallCorner, fullCorner, FIRST_PULL)
+  const handover = pull.from - 0.08
   const moveTo = handover - 0.05
-  const moveFrom = moveTo - travelTime(gripPoint, dropPoint, 0.35)
-  const grip = moveFrom - 0.08
-  const drawTo = grip - 0.1
+  const moveTime = Math.max(go(gripPoint, shortPoint, 0.35), beats.pull * 0.7)
+  const pushFrom = beats.nudge ? moveTo - NUDGE.time : moveTo
+  const latestMove = (beats.nudge ? pushFrom - 0.5 : moveTo) - moveTime
+  const drawFrom = clear + 0.1 + go(park[DRAWS], firstPoint)
+  // The pen has the time until the others must start; a lively hand is done early, and the drawing is moved at once.
+  const drawTo = Math.max(drawFrom + 0.6, lerp(drawFrom, latestMove - 0.18, beats.draw))
+  const grip = beats.nudge ? drawTo + 0.18 - 0.08 : latestMove - 0.08
+  const moveFrom = grip + 0.08
+  const moved = moveFrom + moveTime
 
   const centre = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
   const stepOut = merge + SETTLE
-  const parked = [drawTo + 0.05 + travelTime(lastPoint, park[DRAWS]), handover + 0.05 + travelTime(dropPoint, park[MOVES]), stepOut + travelTime(fullCorner, park[RESIZES])]
-  const rests = restsOf(layout, parked)
-  const from = rests.map(restEnd)
+  const parked = [drawTo + 0.05 + go(lastPoint, park[DRAWS]), handover + 0.05 + go(dropPoint, park[MOVES]), stepOut + go(fullCorner, park[RESIZES])]
 
-  const drawFrom = CLEAR + 0.1 + travelTime(from[DRAWS], firstPoint)
   const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo })
   const drawer: Leg[] = [
-    { from: CLEAR + 0.1, to: drawFrom, a: from[DRAWS], b: firstPoint },
+    { from: clear + 0.1, to: drawFrom, a: park[DRAWS], b: firstPoint },
     // The pen itself does the drawing (`penOn`); this only says where it stands afterwards.
     { from: drawTo - 0.01, to: drawTo, a: firstPoint, b: lastPoint },
     { from: drawTo + 0.05, to: parked[DRAWS], a: lastPoint, b: park[DRAWS] },
   ]
-  const toHover = travelTime(from[MOVES], hover)
-  const toGrip = travelTime(hover, gripPoint)
+  // A calm hand stays in its place until the drawing is done. The others come over and watch it from beside the drawing.
+  const toGrip = go(beats.aside ? hover : park[MOVES], gripPoint)
   const mover: Leg[] = [
-    { from: CLEAR + 0.3, to: CLEAR + 0.3 + toHover, a: from[MOVES], b: hover },
-    { from: grip - toGrip, to: grip, a: hover, b: gripPoint },
-    { from: moveFrom, to: moveTo, a: gripPoint, b: dropPoint, bow: 0 },
+    ...(beats.aside ? [{ from: clear + 0.3, to: clear + 0.3 + go(park[MOVES], hover), a: park[MOVES], b: hover }] : []),
+    { from: grip - toGrip, to: grip, a: beats.aside ? hover : park[MOVES], b: gripPoint },
+    { from: moveFrom, to: moved, a: gripPoint, b: shortPoint, bow: 0 },
+    ...(beats.nudge ? [{ from: pushFrom, to: moveTo, a: shortPoint, b: dropPoint, bow: 0 }] : []),
     { from: handover + 0.05, to: parked[MOVES], a: dropPoint, b: park[MOVES] },
   ]
-  const { target, leg: approach } = clearing(layout, from[RESIZES])
+  const { target, leg: approach } = clearing(layout, park[RESIZES], beats.reset, limit)
   const resizer: Leg[] = [
     approach,
-    { from: CLEAR + 0.2, to: CLEAR + 0.2 + travelTime(target, smallCorner), a: target, b: smallCorner },
-    { from: resizeFrom, to: resizeTo, a: smallCorner, b: fullCorner, bow: 0 },
+    { from: clear + 0.2, to: clear + 0.2 + go(target, smallCorner), a: target, b: smallCorner },
+    ...(beats.pulls === 2
+      ? [
+          { from: pull.from, to: pull.firstTo, a: smallCorner, b: midCorner, bow: 0 },
+          { from: pull.secondFrom, to: pull.to, a: midCorner, b: fullCorner, bow: 0 },
+        ]
+      : [{ from: pull.from, to: pull.to, a: smallCorner, b: fullCorner, bow: 0 }]),
     { from: stepOut, to: parked[RESIZES], a: fullCorner, b: park[RESIZES], bow: bowAround(fullCorner, park[RESIZES], centre) },
   ]
 
-  const growAt = (s: number) => lerp(1, 1 / DRAFT_SCALE, hand(span(s, resizeFrom, resizeTo)))
+  const growAt = (s: number) => lerp(1, 1 / DRAFT_SCALE, pull.at(s))
   const originAt = (s: number) => {
-    const moved = lerpPt(draft, placed, hand(span(s, moveFrom, moveTo)))
+    const at = s < pushFrom ? lerpPt(draft, short, hand(span(s, moveFrom, moved))) : lerpPt(short, placed, hand(span(s, pushFrom, moveTo)))
     // Pulled by its left corner, the drawing grows to the left: its right edge stays.
-    return pullLeft ? { x: moved.x - box.w * DRAFT_SCALE * (growAt(s) - 1), y: moved.y } : moved
+    return pullLeft ? { x: at.x - box.w * DRAFT_SCALE * (growAt(s) - 1), y: at.y } : at
   }
 
   return {
     layers,
     merge,
     finisher: RESIZES,
-    leave: [CLEAR + 0.1, CLEAR + 0.3, approach.from],
-    cursor: cursorsOf([drawer, mover, resizer], parked, rests, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, draft, 1) : null)),
+    leave: [clear + 0.1, mover[0].from, approach.from],
+    cursor: cursorsOf([drawer, mover, resizer], parked, park, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, draft, 1) : null)),
 
     at(s, image) {
       const shapes: TLShapePartial[] = []
@@ -586,7 +649,7 @@ function strokeShapes(shapes: TLShapePartial[], strokes: Stroke[], s: number, op
       // Counters sit above every outline, islands above every counter.
       index: orderKey(stroke.contour.depth * count + stroke.index),
       opacity,
-      props: { ...drawProps(points, stroke.style, done), scaleX: scale, scaleY: scale },
+      props: { ...drawProps(points, stroke.styleAt(s), done), scaleX: scale, scaleY: scale },
     })
   }
 }
@@ -597,7 +660,7 @@ function penOn(strokes: Stroke[], s: number, origin: Pt, scale: number): Pt | nu
   for (const stroke of strokes) {
     if (s < stroke.travelFrom || s >= stroke.drawTo) continue
     if (s >= stroke.drawFrom) return toPage(pointOnLoop(stroke.contour.points, stroke.progress(s)))
-    return stroke.from ? lerpPt(toPage(stroke.from), toPage(stroke.contour.points[0]), hand(span(s, stroke.travelFrom, stroke.drawFrom))) : toPage(stroke.contour.points[0])
+    return stroke.from ? lerpPt(toPage(stroke.from), toPage(stroke.contour.points[0]), stroke.way(s)) : toPage(stroke.contour.points[0])
   }
   return null
 }

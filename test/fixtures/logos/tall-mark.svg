@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="900" viewBox="0 0 120 900">
+<g fill="#0B6E4F">
+<path fill-rule="evenodd" d="M60 10a50 50 0 1 0 0.01 0z M60 34a26 26 0 1 1 -0.01 0z"/>
+<path d="M10 140h100v100h-100z"/>
+<path d="M60 270 L110 370 H10z"/>
+<path fill-rule="evenodd" d="M10 400h100v140h-100z M36 426h48v88h-48z"/>
+<path d="M10 570h100v30h-100z M10 620h100v30h-100z M10 670h100v30h-100z"/>
+<path d="M60 730 L110 810 L60 890 L10 810z"/>
+</g>
+</svg>
