@@ -632,6 +632,7 @@ export function Editor() {
         showSafeZone={showSafeZone}
         onScaleLogo={scaleLogo}
         onDropFile={handleFile}
+        onChange={update}
       />
     </div>
   )

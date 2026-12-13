@@ -15,12 +15,12 @@ import {
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
-import { renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
+import { canInk, logoNotice, renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
 import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
-import { FormatIcon, QuietSlider } from './ui'
+import { FormatIcon, Notice, QuietSlider } from './ui'
 
 /** Room around the frames, in CSS pixels. */
 const PADDING = 32
@@ -68,6 +68,7 @@ export function Stage({
   showSafeZone,
   onScaleLogo,
   onDropFile,
+  onChange,
   readOnly = false,
 }: {
   settings: Settings
@@ -81,6 +82,8 @@ export function Stage({
   showSafeZone: boolean
   onScaleLogo: (delta: number) => void
   onDropFile: (file: File) => void
+  /** Changes a setting: the contrast notice's ways out. */
+  onChange?: <K extends keyof Settings>(key: K, value: Settings[K]) => void
   /** Only to look at: the logo is neither resized by scrolling nor replaced by a dropped file. */
   readOnly?: boolean
 }) {
@@ -305,6 +308,7 @@ export function Stage({
             </div>
           )}
         </div>
+        {!readOnly && onChange && <ContrastNotice logo={logo} settings={settings} onChange={onChange} />}
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
@@ -666,6 +670,37 @@ function LicenseNotice() {
       >
         Get a license for production
       </button>
+    </div>
+  )
+}
+
+/**
+ * A logo that is lost on its canvas, said where it is lost: over the preview, at its top, with the
+ * two ways out as buttons. Not a dialog, and nothing changes until one is pressed. A light logo on
+ * the light canvas is drawn in black or goes on the dark canvas; a dark logo on the dark canvas,
+ * as after replacing a white logo there, is drawn in white or goes on the light canvas. Drawn in
+ * one color is offered only for a logo of one color (`canInk`).
+ */
+function ContrastNotice({
+  logo,
+  settings,
+  onChange,
+}: {
+  logo: PreparedLogo | null
+  settings: Settings
+  onChange: <K extends keyof Settings>(key: K, value: Settings[K]) => void
+}) {
+  const about = logoNotice(logo, settings)
+  if (about !== 'light' && about !== 'dark') return null
+  const light = about === 'light'
+  const ink = { label: light ? 'Draw it in black' : 'Draw it in white', onClick: () => onChange('logoInk', 'ink') }
+  const canvas = { label: light ? 'Use dark canvas' : 'Use light canvas', onClick: () => onChange('theme', light ? 'dark' : 'light') }
+  const actions = canInk(logo) ? [canvas, ink] : [canvas]
+  return (
+    <div className="ca-stage__notice">
+      <Notice tone="warning" actions={actions}>
+        {light ? 'This logo is light and hard to see on the light canvas.' : 'This logo is dark and hard to see on the dark canvas.'}
+      </Notice>
     </div>
   )
 }

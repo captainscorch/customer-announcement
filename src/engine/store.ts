@@ -92,9 +92,10 @@ const closedPaths = new WeakMap<Pt[], string>()
 
 /**
  * Props of a real draw shape, as the draw tool writes them for mouse input.
- * `points` may be a whole loop (pass `closed`) or the part drawn so far.
+ * `points` may be a whole loop (pass `closed`) or the part drawn so far. A
+ * finished line that does not close is `complete` without being `closed`.
  */
-export function drawProps(points: Pt[], style: StrokeStyle, closed: boolean) {
+export function drawProps(points: Pt[], style: StrokeStyle, closed: boolean, complete = closed) {
   let path = closed ? closedPaths.get(points) : undefined
   if (!path) {
     // Mouse input: x and y only, tldraw fills in the pressure.
@@ -104,7 +105,7 @@ export function drawProps(points: Pt[], style: StrokeStyle, closed: boolean) {
   return {
     ...style,
     segments: [{ type: 'free' as const, path, dim: 2 as const }],
-    isComplete: closed,
+    isComplete: complete,
     isClosed: closed,
     isPen: false,
     scale: 1,

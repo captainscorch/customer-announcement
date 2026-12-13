@@ -842,16 +842,31 @@ body {
 .ca-card__grid {
   position: absolute;
   inset: 0;
-  /* The dots thin out toward the middle, where the plus is, as on the empty dashboard. */
+  /*
+   * The dots cover the whole canvas, edge to edge as on the empty dashboard's drop zone, and thin
+   * out only around the plus.
+   */
   background-image:
-    radial-gradient(ellipse 40% 56% at center, hsl(210, 20%, 98%) 50%, transparent),
+    radial-gradient(ellipse 28% 36% at center, hsl(210, 20%, 98%) 45%, transparent),
     radial-gradient(circle, hsla(0, 0%, 0%, 0.16) 1px, transparent 1.25px);
   background-size:
     100% 100%,
     12px 12px;
   background-position: center;
-  /* Clear of the still's toolbar, which stands on the canvas, not under the dots. */
-  mask-image: linear-gradient(to bottom, #000 74%, transparent 82%);
+  /*
+   * Everywhere but on the still's toolbar, which stands on the canvas, not under the dots: a hole
+   * the toolbar's size, 31 to 69 % across and 84 to 96 % down (measured on the still, with its
+   * shadow and a little air).
+   */
+  mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+  mask-size:
+    100% 100%,
+    38% 12%;
+  mask-position:
+    0 0,
+    50% 95.45%;
+  mask-repeat: no-repeat;
+  mask-composite: exclude;
   pointer-events: none;
 }
 
@@ -1823,6 +1838,26 @@ body {
   display: flex;
   align-items: flex-end;
   gap: var(--tl-space-2);
+}
+
+/*
+ * A logo lost on its canvas, said over the preview: a panel at the viewport's top, above the
+ * frames, as tldraw's own toasts stand over its canvas. The frame stays visible and playable.
+ */
+.ca-stage__notice {
+  position: absolute;
+  top: var(--tl-space-4);
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  max-width: min(420px, calc(100% - 2 * var(--tl-space-4)));
+  transform: translateX(-50%);
+}
+
+.ca-stage__notice .ca-notice {
+  background: var(--tl-color-panel);
+  box-shadow: var(--tl-shadow-2);
+  padding: var(--tl-space-3) var(--tl-space-4) var(--tl-space-2) var(--tl-space-3);
 }
 
 .ca-stage__caption {

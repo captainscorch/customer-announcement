@@ -4,7 +4,7 @@ import type { Settings } from '../../../lib/settings'
 import { LOOP_SECONDS } from '../../../lib/types'
 import { captionShapes } from '../../caption'
 import { getFrame, type Frame } from '../../frame'
-import { along, distance, hand, lerpPt, moveTime, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
+import { along, distance, hand, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
 import { drawProps, eraserScribble, logoImageShape, orderKey, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../../store'
 import { fitLogo, type FittedLogo } from '../../fit'
 import { PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../../strokes'
@@ -48,11 +48,14 @@ const ZOOM = 0.25
  * second it is back, so the logo stands at full size for 2.6, 2.3 and 2.0 s
  * across the loop's seam. `zoom` is how long the way out takes, and the way
  * in; between the two the camera stands at 25 %, longest in a lively video.
+ * The ways are short enough that the pen has the time to draw every shape of
+ * the logo in every format; at 2.3 s out and in, a calm video left letters of
+ * a long wordmark undrawn.
  */
 const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number; zoom: number }> = {
-  calm: { reset: 1.2, holdFrom: 6.6, zoom: 2.3 },
-  normal: { reset: 1, holdFrom: 6.7, zoom: 2.1 },
-  lively: { reset: 0.85, holdFrom: 6.85, zoom: 1.9 },
+  calm: { reset: 1.2, holdFrom: 6.6, zoom: 1.8 },
+  normal: { reset: 1, holdFrom: 6.7, zoom: 1.7 },
+  lively: { reset: 0.85, holdFrom: 6.85, zoom: 1.6 },
 }
 /**
  * The collaborators work while the camera is far enough out: from 60 % of
@@ -112,7 +115,7 @@ export const zoomOut: Scene = {
           parentId: page,
           index: orderKey(world.layers + 30 + item.contour.depth * count + item.index),
           opacity: s >= drawing.resolveFrom ? fade.sketch : 1,
-          props: drawProps(done ? item.contour.points : partialLoop(item.contour.points, item.progress(u)), item.style, done),
+          props: drawProps(item.drawn(u), item.style, done && item.closed, done),
         } as TLShapePartial)
       }
     }
@@ -386,7 +389,7 @@ function drawingOf(world: World, frame: Frame, logo: Box, anchor: Pt, fitted: Fi
   const strokes = planStrokes(fitted, { ...settings, fill: 'none' }, { from: 0, to: drawTau, limit: PEN_LIMIT })
   const first = strokes.length ? toPage(strokes[0].contour.points[0]) : firstGuess
   const lastStroke = strokes[strokes.length - 1]
-  const penEnd = lastStroke ? toPage(lastStroke.contour.points[0]) : first
+  const penEnd = lastStroke ? toPage(lastStroke.end) : first
   // The second the pen lifts, back in the video's time.
   let lifted = drawFrom
   while (lifted < resolveFrom && tau(lifted) < (lastStroke?.drawTo ?? 0)) lifted += STEP
@@ -433,8 +436,8 @@ function drawingOf(world: World, frame: Frame, logo: Box, anchor: Pt, fitted: Fi
           if (u < item.travelFrom) break
           const start = toPage(item.contour.points[0])
           if (u < item.drawFrom) at = item.from ? lerpPt(toPage(item.from), start, item.way(u)) : start
-          else if (u < item.drawTo) at = toPage(pointOnLoop(item.contour.points, item.progress(u)))
-          else at = start
+          else if (u < item.drawTo) at = toPage(item.penAt(u))
+          else at = toPage(item.end)
         }
         return at
       }

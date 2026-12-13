@@ -6,7 +6,7 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, isTall, logoSize, type Frame } from '../frame'
-import { arc, CLEAR_SHARE, clearSpace, easeSine, glide, hand, lerpPt, partialLoop, PEAK, pointOnLoop, pointOnPath, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
+import { arc, CLEAR_SHARE, clearSpace, easeSine, glide, hand, lerpPt, PEAK, pointOnPath, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
 import { cursorReach, NAME_TAG } from '../nametag'
 import {
   drawProps,
@@ -561,7 +561,7 @@ export function strokeShapes(shapes: TLShapePartial[], strokes: Stroke[], s: num
   for (const stroke of strokes) {
     if (s < stroke.drawFrom) continue
     const done = s >= stroke.drawTo
-    const points = done ? stroke.contour.points : partialLoop(stroke.contour.points, stroke.progress(s))
+    const points = stroke.drawn(s)
     shapes.push({
       id: strokeId(stroke.index),
       type: 'draw',
@@ -570,7 +570,7 @@ export function strokeShapes(shapes: TLShapePartial[], strokes: Stroke[], s: num
       // Counters sit above every outline, islands above every counter.
       index: orderKey(STROKE_LAYER + stroke.contour.depth * count + stroke.index),
       opacity,
-      props: drawProps(points, stroke.styleAt(s), done),
+      props: drawProps(points, stroke.styleAt(s), done && stroke.closed, done),
     })
   }
 }
@@ -583,9 +583,9 @@ export function penAt(strokes: Stroke[], s: number): Pt {
     if (s < stroke.travelFrom) break
     const start = stroke.contour.points[0]
     if (s < stroke.drawFrom) at = stroke.from ? lerpPt(stroke.from, start, stroke.way(s)) : start
-    else if (s < stroke.drawTo) at = pointOnLoop(stroke.contour.points, stroke.progress(s))
-    // A contour is a closed loop: the pen lifts off where it set on.
-    else at = start
+    else if (s < stroke.drawTo) at = stroke.penAt(s)
+    // A closed contour ends where it set on, a line at its other end.
+    else at = stroke.end
   }
   return at
 }
@@ -1085,18 +1085,17 @@ const LIGHT_SHADOW = { blur: 44, offset: 16 }
 const DARK_SHADOW = { blur: 9, offset: 6 }
 
 /**
- * The tiles as on tldraw's website: white slabs that float over a quieter
- * ground, with an edge that shows once the plane tilts and a long, soft
- * shadow. The tones are tldraw's own (its panel white, its muted greys); the
- * ground is a step darker than tldraw's `low` grey, because on that grey a
- * white tile is 6 % lighter than what it lies on and the picture reads as one
- * pale surface. The shadow is large, soft and a little stronger than a UI
- * panel's, as under the tiles of tldraw's marketing hero: it is what sets a tile
- * off its ground. On the dark ground the tile's face is lifted a step instead.
+ * The tiles as on tldraw's website: white slabs on a near-white ground, set
+ * off by a long, soft shadow and, once the plane tilts, by their edge, as
+ * under the tiles of tldraw's office hero. A grey ground made the picture
+ * read as grey. On the dark canvas the face is the canvas colour, which is
+ * what a counter cut out with the semi fill shows, and the ground a step
+ * lighter so the shadow reads on it the same way.
  *
- * Contrast (WCAG ratio, from the tokens): light ground #d8dce0, face 1.34
- * against it, edge 2.11; dark ground #0c0c0d, face 1.53, edge 1.39. A tight
- * contact shadow under the edge marks where the slab stands.
+ * Contrast (WCAG ratio): light ground #f4f5f7, face #ffffff 1.09 against it,
+ * edge #b4b8bf 1.82 against the ground and 1.99 against the face; dark ground
+ * #232324, face #101011 1.21, edge #050505 1.30. A tight contact shadow under
+ * the edge marks where the slab stands.
  */
 function tileLook(editor: Editor, settings: Settings, radius: number): TileLook {
   const key = `${settings.theme}|${settings.tileShadow}|${radius}`
@@ -1107,15 +1106,18 @@ function tileLook(editor: Editor, settings: Settings, radius: number): TileLook 
 
   const dark = settings.theme === 'dark'
   const token = (name: string, fallback: string) => toHex(getComputedStyle(editor.getContainer()).getPropertyValue(name).trim() || fallback)
-  const panel = token('--tl-color-panel', dark ? '#202124' : '#fcfcfc')
-  const face = dark && settings.tileShadow !== 'off' ? mix(panel, '#ffffff', 0.08) : panel
-  const ground = dark ? mix(token('--tl-color-background', '#101011'), '#000000', 0.25) : mix(token('--tl-color-low', '#eef0f2'), '#1e293b', 0.1)
+  const background = token('--tl-color-background', dark ? '#101011' : '#f9fafb')
+  // Dark: the face is the canvas itself, which is also what a counter cut out with tldraw's semi fill shows; on a
+  // lifted face the holes of a drawn "o" were black. The ground is a step lighter, so the shadow shows on it, as on
+  // the light ground.
+  const face = dark ? background : '#ffffff'
+  const ground = dark ? mix(background, '#ffffff', 0.08) : mix(token('--tl-color-low', '#eef0f2'), '#ffffff', 0.35)
   const ink = dark ? '0, 0, 0' : '30, 41, 59'
   const look: TileLook = {
     ground,
     face,
     // The edge separates the tile from its ground: a mid grey under a white face, a lit rim close to the face on black.
-    side: dark ? mix(face, '#000000', 0.15) : mix(ground, '#1e293b', 0.38),
+    side: dark ? mix(face, '#000000', 0.7) : mix(ground, '#1e293b', 0.3),
     radius,
     depth: 12,
     shadow:

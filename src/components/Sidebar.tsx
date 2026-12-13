@@ -100,10 +100,17 @@ const COLOR_SOURCE_ITEMS: PickerItem<Settings['colorSource']>[] = [
   { value: 'logo', label: 'From logo' },
   { value: 'palette', label: 'tldraw palette' },
 ]
-const LOGO_INK_ITEMS: PickerItem<Settings['logoInk']>[] = [
-  { value: 'original', label: 'Original' },
-  { value: 'ink', label: 'Black' },
-]
+/** In ink the logo is tldraw's black on the light canvas and its white on the dark one: the row says which. */
+const LOGO_INK_ITEMS: Record<Settings['theme'], PickerItem<Settings['logoInk']>[]> = {
+  light: [
+    { value: 'original', label: 'Original' },
+    { value: 'ink', label: 'Black' },
+  ],
+  dark: [
+    { value: 'original', label: 'Original' },
+    { value: 'ink', label: 'White' },
+  ],
+}
 const THEME_ITEMS: PickerItem<Settings['theme']>[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
@@ -543,37 +550,14 @@ function LogoSection({
   }
 
   // At most one notice. A file that was refused comes before anything about the logo in use; of
-  // what the engine says about that logo, the adapter picks the most pressing. A video is light
-  // and its theme never changes without the user. A light logo gets the question and the ways
-  // out: in black, if it is of one color, or on the dark canvas. The rows "Logo color" and
-  // "Theme" are there for the way back.
+  // what the engine says about that logo, the adapter picks the most pressing. A logo lost on its
+  // canvas, light on light or dark on dark, is said over the preview instead, where it is seen
+  // (`ContrastNotice` in Stage). The rows "Logo color" and "Theme" are there for the way back.
   const inkable = canInk(logo)
   const about = logoError ? null : logoNotice(logo, settings)
-  const useDarkCanvas = { label: 'Use dark canvas', onClick: () => update('theme', 'dark') }
   let notice: ReactNode = null
-  if (logoError) {
-    notice = <Notice tone="danger">{logoError}</Notice>
-  } else if (about === 'light' && inkable) {
-    notice = (
-      <Notice tone="warning" actions={[{ label: 'Draw it in black', onClick: () => update('logoInk', 'ink') }, useDarkCanvas]}>
-        This logo is light. Draw it in black, or use the dark canvas?
-      </Notice>
-    )
-  } else if (about === 'light') {
-    notice = (
-      <Notice tone="warning" actions={[useDarkCanvas]}>
-        This logo is light. Use the dark canvas?
-      </Notice>
-    )
-  } else if (about === 'dark') {
-    notice = (
-      <Notice tone="warning" actions={[{ label: 'Use light canvas', onClick: () => update('theme', 'light') }]}>
-        This logo is dark. Use the light canvas?
-      </Notice>
-    )
-  } else if (about) {
-    notice = <Notice tone="warning">{NOTICE_COPY[about]}</Notice>
-  }
+  if (logoError) notice = <Notice tone="danger">{logoError}</Notice>
+  else if (about && about !== 'light' && about !== 'dark') notice = <Notice tone="warning">{NOTICE_COPY[about]}</Notice>
 
   return (
     <Section title="Logo">
@@ -629,7 +613,7 @@ function LogoSection({
       {/* Whenever the logo is of one color, not only while it is hard to see: a white mark can be switched at any time. */}
       {inkable && (
         <Row label="Logo color">
-          <TextPicker title="Logo color" value={settings.logoInk} items={LOGO_INK_ITEMS} onChange={(v) => update('logoInk', v)} />
+          <TextPicker title="Logo color" value={settings.logoInk} items={LOGO_INK_ITEMS[settings.theme === 'dark' ? 'dark' : 'light']} onChange={(v) => update('logoInk', v)} />
         </Row>
       )}
 

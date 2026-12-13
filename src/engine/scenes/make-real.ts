@@ -5,7 +5,7 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime, type Typing } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, type Frame } from '../frame'
-import { along, arc, clamp01, clearSpace, distance, glide, lerpPt, moveTime, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
+import { along, arc, clamp01, clearSpace, distance, glide, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
 import { showLocalArrow } from '../cursor'
 import { drawProps, logoImageShape, LOGO_SHAPE_ID, orderKey, setCamera, setCollaborators, setNextStyles, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
 import { planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
@@ -107,7 +107,7 @@ export const makeReal: Scene = {
       // Counters sit above every outline, islands above every counter.
       index: orderKey(item.contour.depth * count + item.index),
       opacity,
-      props: drawProps(points, item.style, done),
+      props: drawProps(points, item.style, done && item.closed, done),
     })
     const written = (q: number): TLShapePartial[] => (layout.caption && caption ? captionShapes(CAPTION_ID, caption, layout.caption, 'black', q === Infinity ? null : typing, q, orderKey(count * 4 + 1)) : [])
 
@@ -122,7 +122,7 @@ export const makeReal: Scene = {
         // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
         if (s < item.drawFrom || fade.sketch < 0.01) continue
         const done = s >= item.drawTo
-        shapes.push(stroke(item, done ? item.contour.points : partialLoop(item.contour.points, item.progress(s)), done, fade.sketch))
+        shapes.push(stroke(item, item.drawn(s), done, fade.sketch))
         sketch.push(strokeId(item.index))
       }
       if (s >= plan.result && fade.logo >= 0.01) shapes.push(logoImageShape(editor, logo, layout.logo, fade.logo, orderKey(count * 4)))
@@ -147,7 +147,7 @@ export const makeReal: Scene = {
       for (const item of strokes) {
         if (s >= item.travelFrom) active = item
         if (s >= item.travelFrom && s < item.drawTo) {
-          pen = s >= item.drawFrom ? toPage(pointOnLoop(item.contour.points, item.progress(s))) : item.from ? lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s)) : plan.first
+          pen = s >= item.drawFrom ? toPage(item.penAt(s)) : item.from ? lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s)) : plan.first
         }
       }
     }
@@ -423,7 +423,7 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
     for (let tries = 0; tries < 3; tries++) {
       penTo = penToFor(last)
       strokes = planStrokes(fitted, sketchSettings, { from: drawFrom, to: penTo, indices: viewerGroup })
-      const actual = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : last
+      const actual = strokes.length ? toPage(strokes[strokes.length - 1].end) : last
       if (distance(actual, last) < 1) break
       last = actual
     }
@@ -451,7 +451,7 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
     const from = Math.max(drawFrom + STAGGER * (k + 1), beats.reset + go(rests[k], start))
     const teamStrokes = planStrokes(fitted, sketchSettings, { from, to: teamTo, indices })
     const first = teamStrokes.length ? toPage(teamStrokes[0].contour.points[0]) : rests[k]
-    const lastPt = teamStrokes.length ? toPage(teamStrokes[teamStrokes.length - 1].contour.points[0]) : rests[k]
+    const lastPt = teamStrokes.length ? toPage(teamStrokes[teamStrokes.length - 1].end) : rests[k]
     const done = teamStrokes.length ? teamStrokes[teamStrokes.length - 1].drawTo : from
     // To the part while the canvas is cleared; back to the resting place by the time the logo stands, a slow walk rather than a wait.
     const legs: Leg[] = [
@@ -463,7 +463,7 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
 
   // Where the viewer's pen leaves out contours, the first and last drawn are what the hand goes to and comes from.
   const first = strokes.length ? toPage(strokes[0].contour.points[0]) : brushA
-  const last = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : brushA
+  const last = strokes.length ? toPage(strokes[strokes.length - 1].end) : brushA
   const brushTo = (s: number) => lerpPt(brushA, brushB, steady(span(s, brushFrom, select)))
 
   // After the click: over to the caption's line with the text tool, or off the button once the logo stands.
@@ -483,7 +483,7 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
   const penStrokes = (list: Stroke[], s: number): Pt | null => {
     for (const item of list) {
       if (s < item.travelFrom || s >= item.drawTo) continue
-      if (s >= item.drawFrom) return toPage(pointOnLoop(item.contour.points, item.progress(s)))
+      if (s >= item.drawFrom) return toPage(item.penAt(s))
       return item.from ? lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s)) : toPage(item.contour.points[0])
     }
     return null

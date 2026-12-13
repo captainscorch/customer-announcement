@@ -5,13 +5,13 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionShapes } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, type Frame } from '../frame'
-import { along, distance, entering, hand, lerpPt, moveTime, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
+import { along, distance, entering, hand, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
 import { NAME_TAG } from '../nametag'
 import { drawProps, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
-import { planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
-import type { Pt } from '../trace'
+import { drawsEveryShape, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
+import type { LogoTrace, Pt } from '../trace'
 import type { Scene } from '../types'
-import { halves } from './canvas'
+import { halves, type Half } from './canvas'
 import { ARROW_ID, arrowShape, BEATS, between, boundEnd, CAPTION_ID, LABEL, layoutOf, markShape, middleOf, MIN_DRAG, RATE, setBindings, startOf, TEAM, toward, type Layout } from './connect'
 import { logoAir, restingPlace, TEAM_COLORS, type Box } from './placing'
 import { cropShape } from './together'
@@ -49,6 +49,7 @@ const ALONE = 0.3
 const GRAB = { x: 0.6, y: 0.55 }
 
 const FETCHED_ID = createShapeId('connect-plus-fetched')
+const FETCHED_2_ID = createShapeId('connect-plus-fetched-2')
 const LOGO_ID = createShapeId('connect-plus-logo')
 const strokeId = (index: number) => createShapeId(`connect-plus-stroke-${index}`)
 
@@ -86,7 +87,7 @@ export const connectPlus: Scene = {
       for (const item of plan.strokes) {
         if (s < item.drawFrom || sketch < 0.01) continue
         const done = s >= item.drawTo
-        const points = done ? item.contour.points : partialLoop(item.contour.points, item.progress(s))
+        const points = item.drawn(s)
         shapes.push({
           id: strokeId(item.index),
           type: 'draw',
@@ -94,11 +95,13 @@ export const connectPlus: Scene = {
           y: layout.logo.y,
           index: orderKey(LAYER.strokes + item.contour.depth * count + item.index),
           opacity: sketch,
-          props: drawProps(points, item.styleAt(s), done),
+          props: drawProps(points, item.styleAt(s), done && item.closed, done),
         })
       }
       const held = plan.fetchedAt(s)
       if (held && plan.fetched) shapes.push(cropShape(image, FETCHED_ID, held, plan.fetched, 1, orderKey(LAYER.fetched)))
+      const second = plan.secondAt(s)
+      if (second && plan.second) shapes.push(cropShape(image, FETCHED_2_ID, second, plan.second, 1, orderKey(LAYER.fetched + 1)))
     }
     const arrow = plan.arrow(s)
     if (arrow) shapes.push({ ...arrowShape(plan.start, arrow.tip, arrow.label), index: orderKey(LAYER.arrow) })
@@ -146,6 +149,9 @@ interface Plan {
   fetched: Box | null
   /** Where the fetched part is on the page, if it is there. */
   fetchedAt(s: number): Box | null
+  /** The other piece of the fetched part, which Steve brings, where the part has a gap of its own; null otherwise. */
+  second: Box | null
+  secondAt(s: number): Box | null
   start: Pt
   arrow(s: number): { tip: Pt; label: string; bound: boolean } | null
   /** 0 Steve, 1 Lu, 2 Peter. */
@@ -161,15 +167,122 @@ function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitted
   const known = plans.get(key)
   if (known) return known
   if (plans.size > 40) plans.clear()
+  // Lu draws every shape of her part. Where the pen has not the time for the half `halves` gives her, she draws fewer
+  // shapes from the right and Peter fetches the rest: the cut moves left, to the next gap between shapes.
+  let parts = halves(logo.trace)
+  const fits = (candidate: Half[]) => schedule(frame, layout, logo, fitted, names, settings, 0, false, candidate).complete
+  if (!fits(parts)) {
+    const drawn = parts.length === 2 ? parts[1].contours.length : fitted.contours.length
+    const smaller = cutsFromRight(logo.trace).filter((candidate) => candidate[1].contours.length < drawn)
+    parts = smaller.find(fits) ?? smaller[smaller.length - 1] ?? parts
+  }
   // With no pauses first; where the pen has more than enough time, some of it goes to pauses between the actions.
-  const tight = schedule(frame, layout, logo, fitted, names, settings, 0)
+  // The part fetched in two pieces by two hands where there is time for it, else in one.
+  let tight = schedule(frame, layout, logo, fitted, names, settings, 0, true, parts)
+  const staggered = tight.staggered && tight.complete
+  if (!staggered) tight = schedule(frame, layout, logo, fitted, names, settings, 0, false, parts)
   const pause = Math.min(0.3, Math.max(0, (tight.penWindow - 1.6) / 4))
-  const plan = pause > 0.02 ? schedule(frame, layout, logo, fitted, names, settings, pause) : tight
+  let plan: Plan & { staggered: boolean } = tight
+  if (pause > 0.02) {
+    const relaxed = schedule(frame, layout, logo, fitted, names, settings, pause, staggered, parts)
+    if (relaxed.staggered === staggered && relaxed.complete >= tight.complete) plan = relaxed
+  }
   plans.set(key, plan)
   return plan
 }
 
-function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: FittedLogo, names: string[], settings: Settings, pause: number): Plan & { penWindow: number } {
+/**
+ * Every clean cut of the logo between its shapes, left to right, as [fetched, drawn]: the cut runs through an empty
+ * column, so neither part's crop shows a piece of the other. The first one leaves the most to draw.
+ */
+function cutsFromRight(trace: LogoTrace): Half[][] {
+  const roots = trace.contours
+    .map((contour, index) => ({ contour, index }))
+    .filter(({ contour }) => contour.parent < 0)
+    .map(({ contour, index }) => {
+      const xs = contour.points.map((p) => p.x)
+      const ys = contour.points.map((p) => p.y)
+      return { index, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
+    })
+    .sort((a, b) => a.x0 - b.x0)
+  const rootOf = (index: number) => {
+    let at = index
+    while (trace.contours[at].parent >= 0) at = trace.contours[at].parent
+    return at
+  }
+  const half = (group: typeof roots): Half => {
+    const members = new Set(group.map((root) => root.index))
+    const fringe = 1.5
+    const x0 = Math.max(0, Math.min(...group.map((r) => r.x0)) - fringe)
+    const y0 = Math.max(0, Math.min(...group.map((r) => r.y0)) - fringe)
+    const x1 = Math.min(trace.width, Math.max(...group.map((r) => r.x1)) + fringe)
+    const y1 = Math.min(trace.height, Math.max(...group.map((r) => r.y1)) + fringe)
+    return {
+      contours: trace.contours.map((_, index) => index).filter((index) => members.has(rootOf(index))),
+      box: { x: x0 / trace.width, y: y0 / trace.height, w: (x1 - x0) / trace.width, h: (y1 - y0) / trace.height },
+    }
+  }
+  const cuts: Half[][] = []
+  let reach = roots[0]?.x1 ?? 0
+  for (let i = 1; i < roots.length; i++) {
+    if (roots[i].x0 - reach >= 2 * 1.5 + 1) cuts.push([half(roots.slice(0, i)), half(roots.slice(i))])
+    reach = Math.max(reach, roots[i].x1)
+  }
+  return cuts
+}
+
+/**
+ * The fetched part in two pieces at the widest gap inside it, as fractions of the logo: [left, right]. Null where the
+ * part is one shape, or its shapes reach into each other.
+ */
+function piecesOf(logo: PreparedLogo, contours: number[]): [Box, Box] | null {
+  const { trace } = logo
+  const roots = contours
+    .filter((index) => trace.contours[index].parent < 0)
+    .map((index) => {
+      const xs = trace.contours[index].points.map((p) => p.x)
+      const ys = trace.contours[index].points.map((p) => p.y)
+      return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), ink: trace.contours[index].area }
+    })
+    .sort((a, b) => a.x0 - b.x0)
+  if (roots.length < 2) return null
+  const total = roots.reduce((sum, root) => sum + root.ink, 0) || 1
+  let best = -1
+  let bestShare = 0.15
+  let reach = roots[0].x1
+  let ink = roots[0].ink
+  for (let i = 1; i < roots.length; i++) {
+    const share = Math.min(ink, total - ink) / total
+    if (roots[i].x0 - reach >= 2 && share > bestShare) {
+      best = i
+      bestShare = share
+    }
+    reach = Math.max(reach, roots[i].x1)
+    ink += roots[i].ink
+  }
+  if (best < 0) return null
+  const fringe = 1.5
+  const box = (group: typeof roots): Box => {
+    const x0 = Math.max(0, Math.min(...group.map((r) => r.x0)) - fringe)
+    const y0 = Math.max(0, Math.min(...group.map((r) => r.y0)) - fringe)
+    const x1 = Math.min(trace.width, Math.max(...group.map((r) => r.x1)) + fringe)
+    const y1 = Math.min(trace.height, Math.max(...group.map((r) => r.y1)) + fringe)
+    return { x: x0 / trace.width, y: y0 / trace.height, w: (x1 - x0) / trace.width, h: (y1 - y0) / trace.height }
+  }
+  return [box(roots.slice(0, best)), box(roots.slice(best))]
+}
+
+function schedule(
+  frame: Frame,
+  layout: Layout,
+  logo: PreparedLogo,
+  fitted: FittedLogo,
+  names: string[],
+  settings: Settings,
+  pause: number,
+  stagger: boolean,
+  parts: Half[],
+): Plan & { penWindow: number; staggered: boolean; complete: boolean } {
   const beats = BEATS[settings.speed]
   // Five actions in one loop leave no room for a slow hand: every way is at the cursor's speed limit, whatever the setting.
   // The setting keeps the pen's character, and the holds.
@@ -184,12 +297,17 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
   const onLabel = { x: mid.x + (upright ? 6 : 0), y: mid.y + (upright ? 0 : 5) }
 
   // ── The parts: the left one is fetched, finished; the right one is drawn ──
-  const parts = halves(logo.trace)
   const split = parts.length === 2 && parts[0].box && parts[1].box
-  const fetched = split ? parts[0].box! : null
+  // Where the fetched part has a gap of its own, two hands bring it, a piece each and one after the other: Peter the
+  // outer piece, Steve, once he has cleared the canvas, the one next to the drawing. Peter, who set his piece down at
+  // the logo's left, then drags the selection over all of it.
+  const pieces = split && stagger ? piecesOf(logo, parts[0].contours) : null
+  const fetched = split ? (pieces ? pieces[0] : parts[0].box!) : null
+  const second = pieces ? pieces[1] : null
   const drawnContours = split ? parts[1].contours : fitted.contours.map((_, index) => index)
   const partBox = (box: Box): Box => ({ x: L.x + box.x * L.w, y: L.y + box.y * L.h, w: box.w * L.w, h: box.h * L.h })
   const carried = fetched && partBox(fetched)
+  const carriedS = second && partBox(second)
   const drawnBox = split ? partBox(parts[1].box!) : L
 
   // The first selection: over the arrow's middle and the logo, short of tldraw's logo and of the caption.
@@ -230,7 +348,8 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
   const home = carried && grab ? { x: carried.x + grab.x, y: carried.y + grab.y } : null
   const reach = NAME_TAG.left + NAME_TAG.maxWidth
   const pickUp = carried && grab ? { x: -8 - Math.max(reach, carried.w - grab.x), y: home!.y } : null
-  const dragTime = home && pickUp ? Math.max(0.7, moveTime(distance(pickUp, home), 0, limit, PEAK.entering)) : 0
+  // A piece of the part is smaller and quicker to bring than the whole part.
+  const dragTime = home && pickUp ? Math.max(stagger ? 0.5 : 0.7, moveTime(distance(pickUp, home), 0, limit, PEAK.entering)) : 0
 
   // ── 3. Steve drags a selection over both parts, from the top left corner: the fetched part is in it first, the drawing last ──
   const mergeA = { x: L.x - 14, y: L.y - 14 }
@@ -254,14 +373,32 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
   let penTo = Math.max(penFrom + 0.4, touchDrawn - 0.1 - pause)
   // The part comes in a moment after the pen sets on, or sooner, where Peter needs the time to get to the arrow.
   const outBy = beats.reset + 0.1 + (home && pickUp ? go(rests[2], pickUp) : 0) + 0.05
-  const dragFrom = Math.max(clear + 0.05, outBy, Math.min(penFrom + ALONE, labelClick - 0.05 - (home ? go(home, onLabel) : 0) - 0.2 - dragTime))
+  // Steve's piece: out of the picture from where his selection ended, and in with it, a beat after Peter's.
+  const grabS = carriedS && { x: carriedS.w * GRAB.x, y: carriedS.h * GRAB.y }
+  const homeS = carriedS && grabS ? { x: carriedS.x + grabS.x, y: carriedS.y + grabS.y } : null
+  const pickUpS = carriedS && grabS && homeS ? { x: -8 - Math.max(reach, carriedS.w - grabS.x), y: homeS.y } : null
+  const dragTimeS = homeS && pickUpS ? Math.max(0.5, moveTime(distance(pickUpS, homeS), 0, limit, PEAK.entering)) : 0
+  const dragFrom = pieces ? Math.max(clear + 0.05, outBy) : Math.max(clear + 0.05, outBy, Math.min(penFrom + ALONE, labelClick - 0.05 - (home ? go(home, onLabel) : 0) - 0.2 - dragTime))
   const dragTo = dragFrom + dragTime
+  const dragFromS = pickUpS ? Math.max(clear + 0.1 + go(clearA, pickUpS) + 0.05, dragTo + 0.3 - dragTimeS) : 0
+  const dragToS = dragFromS + dragTimeS
+  // Steve's piece is down before the selection reaches it; Peter gets from his piece to the selection's corner and on
+  // from its end to the label.
+  const reachedAt = (x: number) => mergeFrom + mergeBrush * Math.max(0, Math.min(1, (x - mergeA.x) / (mergeB.x - mergeA.x)))
+  const staggered =
+    !!pieces &&
+    !!carriedS &&
+    !!home &&
+    dragToS + 0.05 <= reachedAt(carriedS.x) &&
+    dragTo + 0.15 + go(home, mergeA) <= mergeFrom &&
+    merge + 0.3 + go(mergeB, onLabel) <= labelClick - 0.05
+  const merger = staggered ? 2 : 0
   const toPage = (p: Pt) => ({ x: L.x + p.x, y: L.y + p.y })
   const penPlan = () => planStrokes(fitted, settings, { from: penFrom, to: penTo, indices: drawnContours, approach: Math.max(clear - 0.3, beats.reset + 0.2) })
   let strokes = penPlan()
   // From the drawing's last stroke Lu goes on to the arrow's start: the pen ends early enough for that way.
   for (let tries = 0; tries < 3 && strokes.length; tries++) {
-    const latest = drawFrom - 0.08 - go(toPage(strokes[strokes.length - 1].contour.points[0]), start) - 0.1
+    const latest = drawFrom - 0.08 - go(toPage(strokes[strokes.length - 1].end), start) - 0.1
     if (penTo <= latest + 1e-3 || latest < penFrom + 0.4) break
     penTo = latest
     strokes = penPlan()
@@ -269,11 +406,11 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
 
   // ── The pen ──
   const firstPoint = strokes.length ? toPage(strokes[0].contour.points[0]) : middleOf(drawnBox)
-  const lastPoint = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : firstPoint
+  const lastPoint = strokes.length ? toPage(strokes[strokes.length - 1].end) : firstPoint
   const penAt = (s: number): Pt | null => {
     for (const item of strokes) {
       if (s < item.travelFrom || s >= item.drawTo) continue
-      if (s >= item.drawFrom) return toPage(pointOnLoop(item.contour.points, item.progress(s)))
+      if (s >= item.drawFrom) return toPage(item.penAt(s))
       return item.from ? lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s)) : null
     }
     return null
@@ -287,13 +424,17 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
     const need = go(a, b)
     return { from: Math.max(free, due - Math.max(need, Math.min(1.2, due - free))), to: due, a, b }
   }
-  const steve: Leg[] = [
-    towards(rests[0], clearB, beats.reset, clearFrom),
-    { from: clearFrom, to: clearTo, a: clearB, b: clearA, pace: steady, bow: 0 },
-    towards(clearA, mergeA, clear + 0.1, mergeFrom),
-    { from: mergeFrom, to: mergeFrom + mergeBrush, a: mergeA, b: mergeB, pace: steady, bow: 0 },
-    { from: merge + 0.3, to: merge + 0.3 + go(mergeB, rests[0]), a: mergeB, b: rests[0] },
-  ]
+  const mergeLeg: Leg = { from: mergeFrom, to: mergeFrom + mergeBrush, a: mergeA, b: mergeB, pace: steady, bow: 0 }
+  const steve: Leg[] = [towards(rests[0], clearB, beats.reset, clearFrom), { from: clearFrom, to: clearTo, a: clearB, b: clearA, pace: steady, bow: 0 }]
+  if (pieces && pickUpS && homeS) {
+    steve.push(
+      { from: clear + 0.1, to: dragFromS - 0.05, a: clearA, b: pickUpS },
+      { from: dragFromS, to: dragToS, a: pickUpS, b: homeS, pace: entering, bow: 0 },
+      { from: dragToS + 0.3, to: dragToS + 0.3 + go(homeS, rests[0]), a: homeS, b: rests[0] },
+    )
+  } else {
+    steve.push(towards(clearA, mergeA, clear + 0.1, mergeFrom), mergeLeg, { from: merge + 0.3, to: merge + 0.3 + go(mergeB, rests[0]), a: mergeB, b: rests[0] })
+  }
   // Lu draws, and goes on from the drawing's end to the arrow's start, which is near it.
   const lu: Leg[] = [
     { from: penSetOut, to: penFrom, a: rests[1], b: firstPoint },
@@ -306,7 +447,8 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
     // Out of the picture on the side the part comes from, and straight back with it.
     const outFrom = Math.max(beats.reset + 0.1, dragFrom - 0.05 - go(rests[2], pickUp))
     peterLegs.push({ from: outFrom, to: dragFrom - 0.05, a: rests[2], b: pickUp }, { from: dragFrom, to: dragTo, a: pickUp, b: home, pace: entering, bow: 0 })
-    peterLegs.push(towards(home, onLabel, dragTo + 0.2, labelClick - 0.05))
+    if (pieces) peterLegs.push(towards(home, mergeA, dragTo + 0.15, mergeFrom), mergeLeg, towards(mergeB, onLabel, merge + 0.3, labelClick - 0.05))
+    else peterLegs.push(towards(home, onLabel, dragTo + 0.2, labelClick - 0.05))
   } else peterLegs.push(towards(rests[2], onLabel, beats.reset + 0.3, labelClick - 0.05))
   peterLegs.push({ from: labelTo + 0.3, to: labelTo + 0.3 + go(onLabel, rests[2]), a: onLabel, b: rests[2] })
   const ways = [steve, lu, peterLegs]
@@ -314,13 +456,15 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
   const boxOf = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
   const brushes = (s: number): Box | null => {
     if (s >= clearFrom && s < clearTo) return boxOf(clearB, along([steve[1]], s))
-    if (s >= mergeFrom && s < mergeFrom + mergeBrush) return boxOf(mergeA, along([steve[3]], s))
+    if (s >= mergeFrom && s < mergeFrom + mergeBrush) return boxOf(mergeA, along([mergeLeg], s))
     return null
   }
   const strokeIds = strokes.map((item) => strokeId(item.index))
 
   return {
     penWindow: penTo - penFrom,
+    staggered,
+    complete: drawsEveryShape(fitted, strokes, drawnContours),
     clear,
     merge,
     strokes,
@@ -330,6 +474,13 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
       if (s >= dragTo) return carried
       const at = along([peterLegs[1]], s)
       return { ...carried, x: at.x - grab.x, y: at.y - grab.y }
+    },
+    second,
+    secondAt(s) {
+      if (!carriedS || !grabS || !homeS || s < dragFromS) return null
+      if (s >= dragToS) return carriedS
+      const at = along([steve[3]], s)
+      return { ...carriedS, x: at.x - grabS.x, y: at.y - grabS.y }
     },
     start,
     arrow(s) {
@@ -352,20 +503,24 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitt
       return along(ways[who], s)
     },
     selected(who, s) {
-      if (who === 0) {
-        const brush = brushes(s)
+      const brush = brushes(s)
+      if (who === 0 && brush && s < clearTo) {
         // tldraw's brush takes every shape it touches.
         // The arrow is in the brush from the start, the logo once the brush reaches it.
-        if (brush && s < clearTo) return brush.x < L.x + L.w && brush.y < L.y + L.h ? [ARROW_ID, LOGO_ID] : [ARROW_ID]
-        if (brush) return [...(carried && brush.x + brush.w > carried.x ? [FETCHED_ID] : []), ...(brush.x + brush.w > drawnBox.x && brush.y + brush.h > drawnBox.y ? strokeIds : [])]
-        if (s >= clearTo && s < clear) return [LOGO_ID, ARROW_ID]
-        return s >= merge && s < merge + 0.3 ? [LOGO_ID] : []
+        return brush.x < L.x + L.w && brush.y < L.y + L.h ? [ARROW_ID, LOGO_ID] : [ARROW_ID]
       }
-      // A new arrow is selected once the pointer is up; a part in hand is, and the arrow whose label is written.
+      if (who === 0 && s >= clearTo && s < clear) return [LOGO_ID, ARROW_ID]
+      if (who === merger && brush && s >= mergeFrom) {
+        const reached = (box: Box | null) => !!box && brush.x + brush.w > box.x
+        return [...(reached(carriedS) ? [FETCHED_2_ID] : []), ...(reached(carried) ? [FETCHED_ID] : []), ...(brush.x + brush.w > drawnBox.x && brush.y + brush.h > drawnBox.y ? strokeIds : [])]
+      }
+      if (who === merger && s >= merge && s < merge + 0.3) return [LOGO_ID]
+      // A part in hand is selected; a new arrow once the pointer is up, and the arrow whose label is written.
+      if (who === 0) return carriedS && s >= dragFromS && s < dragToS + 0.15 ? [FETCHED_2_ID] : []
       if (who === 1) return s >= drawTo && s < drawTo + 0.25 ? [ARROW_ID] : []
       if (s >= dragFrom && s < dragTo + 0.15 && carried) return [FETCHED_ID]
       return s >= labelClick && s < labelTo + 0.25 ? [ARROW_ID] : []
     },
-    brush: (who, s) => (who === 0 ? brushes(s) : null),
+    brush: (who, s) => (who === 0 && s < clear ? brushes(s) : who === merger && s >= mergeFrom ? brushes(s) : null),
   }
 }

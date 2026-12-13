@@ -5,7 +5,7 @@ import { FPS, LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime } from '../caption'
 import { fitLogo } from '../fit'
 import { getFrame, logoSize, type Frame } from '../frame'
-import { clearSpace, glide, lerpPt, partialLoop, pointOnLoop, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
+import { clearSpace, glide, lerpPt, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
 import {
   drawProps,
   logoImageShape,
@@ -21,7 +21,7 @@ import {
   showUndone,
   writeFrame,
 } from '../store'
-import { countRoundSteps, planStrokes, roundSteps, STROKE_WIDTH, type Stroke } from '../strokes'
+import { countRoundSteps, drawsEveryShape, planStrokes, roundSteps, STROKE_WIDTH, type Stroke } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
 
@@ -70,9 +70,11 @@ const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
  * `window`.
  */
 const REWIND = { wait: 5, window: 18 }
+/** The rewind of a logo with more to draw than the pen has time for: a shorter wait, and the strokes off within 8 frames. */
+const RUSHED = { wait: 3, window: 8 }
 
 /** The first stroke starts 0.18 s after the canvas is empty, and half a second to a second after the first undo. */
-const DRAW_FROM = { gap: 0.18, earliest: 0.5, latest: 0.95 }
+const DRAW_FROM = { gap: 0.18, earliest: 0.5, latest: 0.95, rushedGap: 0.1, rushed: 0.35 }
 /**
  * The pen sets out for the first stroke while the strokes come off: 0.4 s
  * after the first undo, or earlier where the way is long, in the lead-in if
@@ -123,7 +125,13 @@ export const sketch: Scene = {
       beats = beatsOf(steps, settings.speed, caption)
       ;({ approach: approachFrom, strokes } = plan())
     }
-    const last = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : layout.rest
+    // Still short of time for every shape: the key repeats faster and the pen sets on sooner after the canvas is empty.
+    if (!drawsEveryShape(fitted, strokes)) {
+      beats = beatsOf(steps, settings.speed, caption, true)
+      ;({ approach: approachFrom, strokes } = plan())
+      steps = roundSteps(strokes).length + (caption ? 1 : 0)
+    }
+    const last = strokes.length ? toPage(strokes[strokes.length - 1].end) : layout.rest
     // With a caption the pen is done sooner and writes it: the text tool, a click where the line will stand, the keys.
     // It may still be writing while the sketch resolves, and is done, caret and all, before the loop's seam.
     const line = layout.caption && caption ? captionClick(layout.caption) : null
@@ -142,7 +150,7 @@ export const sketch: Scene = {
       // Counters sit above every outline, islands above every counter.
       index: orderKey(item.contour.depth * count + item.index),
       opacity,
-      props: drawProps(points, style, done),
+      props: drawProps(points, style, done && item.closed, done),
     })
     const finished = (opacity: number): TLShapePartial[] => [logoImageShape(editor, logo, layout.logo, opacity, orderKey(count * 4))]
     /** The caption as it stands at second `q`; written out for `Infinity`. */
@@ -158,7 +166,7 @@ export const sketch: Scene = {
       for (const item of strokes) {
         if (s >= item.travelFrom) active = item
         if (s >= item.travelFrom && s < item.drawTo) {
-          if (s >= item.drawFrom) pen = toPage(pointOnLoop(item.contour.points, item.progress(s)))
+          if (s >= item.drawFrom) pen = toPage(item.penAt(s))
           else if (item.from) pen = lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s))
           else pen = glide(waiting, toPage(item.contour.points[0]), span(s, item.travelFrom, item.drawFrom))
         }
@@ -174,7 +182,7 @@ export const sketch: Scene = {
           // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
           if (s < item.drawFrom || fade.sketch < 0.01) continue
           const done = s >= item.drawTo
-          shapes.push(stroke(item, done ? item.contour.points : partialLoop(item.contour.points, item.progress(s)), done, fade.sketch, item.styleAt(s)))
+          shapes.push(stroke(item, item.drawn(s), done, fade.sketch, item.styleAt(s)))
         }
       }
       // ── The real logo, from the resolve until the round is undone ──
@@ -209,7 +217,7 @@ export const sketch: Scene = {
         editor.deleteShapes(strokes.map((item) => strokeId(item.index)))
         editor.createShapes(finished(1))
       })
-      showUndone(editor, [strokes, layout, settings.caption], entries, undosAt(s, steps, beats.reset))
+      showUndone(editor, [strokes, layout, settings.caption], entries, undosAt(s, steps, beats.reset, beats.rewind))
     }
 
     writeFrame(editor, () => {
@@ -232,15 +240,15 @@ export const sketch: Scene = {
 const frameOf = (s: number) => Math.floor(s * FPS + 1e-6)
 
 /** How the key repeats for `count` strokes: a stroke every `every` frames, `each` of them at a time. */
-function repeatOf(count: number) {
-  return { every: count <= REWIND.window / 2 ? 2 : 1, each: Math.max(1, Math.ceil(count / REWIND.window)) }
+function repeatOf(count: number, rewind = REWIND) {
+  return { every: count <= rewind.window / 2 ? 2 : 1, each: Math.max(1, Math.ceil(count / rewind.window)) }
 }
 
 /** How many steps of the round are undone at second `s` of the rewind: the resolve first, then the strokes, last drawn first. */
-function undosAt(s: number, count: number, reset: number): number {
-  const sinceRepeat = frameOf(s) - (frameOf(reset) + REWIND.wait)
+function undosAt(s: number, count: number, reset: number, rewind = REWIND): number {
+  const sinceRepeat = frameOf(s) - (frameOf(reset) + rewind.wait)
   if (sinceRepeat < 0) return 1
-  const { every, each } = repeatOf(count)
+  const { every, each } = repeatOf(count, rewind)
   return 1 + Math.min(count, (Math.floor(sinceRepeat / every) + 1) * each)
 }
 
@@ -254,20 +262,24 @@ interface Beats {
   drawTo: number
   /** The logo stands finished and still from here until `reset`, across the loop's seam. */
   holdFrom: number
+  /** How the held key takes the round back. */
+  rewind: typeof REWIND
 }
 
 /** With a caption the pen gives up to this much of its time to writing it; what the caption needs beyond that, it gets while the sketch resolves and after. */
 const WRITING = 0.9
 
-function beatsOf(count: number, speed: Settings['speed'], caption = ''): Beats {
+function beatsOf(count: number, speed: Settings['speed'], caption = '', rushed = false): Beats {
   const { reset, holdFrom } = BEATS[speed]
-  const { every, each } = repeatOf(count)
+  const rewind = rushed ? RUSHED : REWIND
+  const { every, each } = repeatOf(count, rewind)
   // The frame the last stroke comes off in.
-  const emptyAt = (frameOf(reset) + REWIND.wait + (Math.ceil(count / each) - 1) * every) / FPS
+  const emptyAt = (frameOf(reset) + rewind.wait + (Math.ceil(count / each) - 1) * every) / FPS
   // A logo of few contours is undone sooner, and the time that saves goes to the pen, not to the hold.
-  const drawFrom = Math.min(reset + DRAW_FROM.latest, Math.max(reset + DRAW_FROM.earliest, emptyAt + DRAW_FROM.gap))
+  const earliest = rushed ? DRAW_FROM.rushed : DRAW_FROM.earliest
+  const drawFrom = Math.min(reset + DRAW_FROM.latest, Math.max(reset + earliest, emptyAt + (rushed ? DRAW_FROM.rushedGap : DRAW_FROM.gap)))
   const drawTo = holdFrom - RESOLVE
-  return { reset, drawFrom, penTo: caption ? drawTo - Math.min(WRITING, typingTime(caption)) : drawTo, drawTo, holdFrom }
+  return { reset, drawFrom, penTo: caption ? drawTo - Math.min(WRITING, typingTime(caption)) : drawTo, drawTo, holdFrom, rewind }
 }
 
 interface Composition {

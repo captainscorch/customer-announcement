@@ -5,7 +5,7 @@ import { LOOP_SECONDS } from '../../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime, type Typing } from '../../caption'
 import { fitLogo } from '../../fit'
 import { getFrame } from '../../frame'
-import { along, bowAround, entering, hand, leaving, lerp, lerpPt, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
+import { along, bowAround, entering, hand, leaving, lerp, lerpPt, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
 import { strokeColor } from '../../palette'
 import {
   drawProps,
@@ -704,7 +704,7 @@ function strokeShapes(shapes: TLShapePartial[], strokes: Stroke[], s: number, op
   for (const stroke of strokes) {
     if (s < stroke.drawFrom) continue
     const done = s >= stroke.drawTo
-    const points = done ? stroke.contour.points : partialLoop(stroke.contour.points, stroke.progress(s))
+    const points = stroke.drawn(s)
     shapes.push({
       id: strokeId(stroke.index),
       type: 'draw',
@@ -713,7 +713,7 @@ function strokeShapes(shapes: TLShapePartial[], strokes: Stroke[], s: number, op
       // Counters sit above every outline, islands above every counter.
       index: orderKey(stroke.contour.depth * count + stroke.index),
       opacity,
-      props: { ...drawProps(points, stroke.styleAt(s), done), scaleX: scale, scaleY: scale },
+      props: { ...drawProps(points, stroke.styleAt(s), done && stroke.closed, done), scaleX: scale, scaleY: scale },
     })
   }
 }
@@ -723,7 +723,7 @@ function penOn(strokes: Stroke[], s: number, origin: Pt, scale: number): Pt | nu
   const toPage = (p: Pt) => ({ x: origin.x + p.x * scale, y: origin.y + p.y * scale })
   for (const stroke of strokes) {
     if (s < stroke.travelFrom || s >= stroke.drawTo) continue
-    if (s >= stroke.drawFrom) return toPage(pointOnLoop(stroke.contour.points, stroke.progress(s)))
+    if (s >= stroke.drawFrom) return toPage(stroke.penAt(s))
     return stroke.from ? lerpPt(toPage(stroke.from), toPage(stroke.contour.points[0]), stroke.way(s)) : toPage(stroke.contour.points[0])
   }
   return null
