@@ -54,6 +54,9 @@ export async function createProject(name: string): Promise<ProjectRecord> {
   return project
 }
 
+/** Fired on `window` with the project's id whenever a project is written, so a list on show can read it again. */
+export const PROJECT_CHANGED = 'ca:project-changed'
+
 export async function updateProject(
   id: string,
   patch: Partial<Omit<ProjectRecord, 'id' | 'settings'>> & { settings?: Settings },
@@ -64,6 +67,7 @@ export async function updateProject(
   if (!existing) return
   await tx.store.put({ ...existing, ...patch, updatedAt: Date.now() })
   await tx.done
+  window.dispatchEvent(new CustomEvent(PROJECT_CHANGED, { detail: id }))
 }
 
 export async function renameProject(id: string, name: string): Promise<void> {

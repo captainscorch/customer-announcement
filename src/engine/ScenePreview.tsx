@@ -54,8 +54,9 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
   const stageRef = useRef<Stage | null>(null)
   const scene = getScene(sceneId)
   // Latest values for the clock and for a stage that finishes mounting later.
-  const live = useRef({ t: t ?? 0, scene, onTime })
+  const live = useRef({ t: t ?? 0, scene, settings, onTime })
   live.current.scene = scene
+  live.current.settings = settings
   live.current.onTime = onTime
 
   const show = () => stageRef.current?.show((live.current.scene.posterT + live.current.t) % 1)
@@ -73,6 +74,8 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       }
       mounted = stage
       stageRef.current = stage
+      // A style or a setting chosen while the stage was mounting reached no stage: the new one takes the latest of both.
+      stage.update({ scene: live.current.scene, settings: live.current.settings })
       stage.resize(pixelWidthOf(host))
       show()
     })

@@ -20,7 +20,7 @@ import { HoldMenuItem } from '../components/HoldMenuItem'
 import { PreferenceItems } from '../components/menus'
 import { TextField } from '../components/Sidebar'
 import { SolidButton } from '../components/ui'
-import { listProjects } from '../lib/db'
+import { listProjects, PROJECT_CHANGED } from '../lib/db'
 import { ACCEPTED_TYPES, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { EMPTY_STILL, stillOf } from '../lib/styleStills'
@@ -42,6 +42,12 @@ export function Dashboard() {
 
   // Read again when a deleted video is brought back.
   useEffect(refresh, [refresh, restored])
+  // And when a video is written while the dashboard is on show: the editor that was just left
+  // writes its last change and then its new thumbnail, which can take a moment longer.
+  useEffect(() => {
+    window.addEventListener(PROJECT_CHANGED, refresh)
+    return () => window.removeEventListener(PROJECT_CHANGED, refresh)
+  }, [refresh])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

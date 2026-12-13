@@ -37,6 +37,7 @@ import {
   LOGO_SCALE_MIN,
   UNTITLED,
   magneticLogoScale,
+  nameFromLogoFile,
   type SceneId,
   type Settings,
 } from '../lib/settings'
@@ -142,41 +143,120 @@ export function Editor() {
   const videoSettings = settings
 
   // ── Autosave ──
-  // Only after a real change, so opening a video does not bump its "edited" time.
+  // Only after a real change, so opening a video does not bump its "edited" time. A change is
+  // written 300 ms after the last one, and at once when the editor goes or the tab is hidden.
+  // What is written is always the latest state, whenever the write runs, and writes run one after
+  // another: a slow write can never land after a newer one. The thumbnail follows on its own; it
+  // takes a stage to draw, and "Saved" does not wait for it.
   const [logoVersion, setLogoVersion] = useState(0)
+  const latest = useRef<{ key: string; look: string; settings: Settings; name: string; logo: PreparedLogo | null; logoName: string | null; logoSample: string | null } | null>(null)
   const lastSaved = useRef<string | null>(null)
-  const pendingSave = useRef<{ save: () => Promise<void>; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const writes = useRef<Promise<void>>(Promise.resolve())
+  const thumbnailFor = useRef<string | null>(null)
+  const mountedRef = useRef(true)
   useEffect(() => {
-    if (!id || !settings || !videoSettings) return
-    const key = JSON.stringify([settings, name, logoName, logoSample, logoVersion])
-    if (lastSaved.current === null) lastSaved.current = key
-    if (lastSaved.current === key) return
-    lastSaved.current = key
-    setSaveState('saving')
-    const save = async () => {
-      if (pendingSave.current?.save === save) pendingSave.current = null
-      try {
-        // Without a logo the dashboard says so instead of showing an empty canvas.
-        const thumbnail = logo ? await renderPoster({ logo, settings: videoSettings, format: POSTER_FORMAT, width: 640 }) : null
-        await updateProject(id, { settings, name: name.trim() || UNTITLED, logoName, logoSample, thumbnail })
-        setSaveState('saved')
-      } catch {
-        setSaveState('error')
-      }
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
     }
-    const timer = setTimeout(save, 600)
-    pendingSave.current = { save, timer }
-    return () => clearTimeout(timer)
-  }, [id, settings, videoSettings, name, logo, logoName, logoSample, logoVersion])
+  }, [])
+
+  const thumbnailBusy = useRef(false)
+  const failed = useRef(false)
+  const drawThumbnail = useCallback(() => {
+    if (!id || thumbnailBusy.current) return
+    thumbnailBusy.current = true
+    void (async () => {
+      try {
+        // One thumbnail at a time, of the latest state; a change while it draws draws it again after.
+        for (;;) {
+          const state = latest.current
+          if (!state || thumbnailFor.current === state.look) return
+          // Without a logo the dashboard says so instead of showing an empty canvas.
+          const thumbnail = state.logo ? await renderPoster({ logo: state.logo, settings: state.settings, format: POSTER_FORMAT, width: 640 }).catch(() => undefined) : null
+          // Written only if nothing has changed since: the newer state is drawn next.
+          if (latest.current?.look !== state.look) continue
+          thumbnailFor.current = state.look
+          if (thumbnail === undefined) return
+          // Its own patch: IndexedDB runs the writes in order and neither touches the other's fields.
+          await updateProject(id, { thumbnail }).catch(() => {})
+        }
+      } finally {
+        thumbnailBusy.current = false
+      }
+    })()
+  }, [id])
+
+  /** "Saved" once every write asked for so far has landed and nothing newer waits. */
+  const settleState = useCallback(() => {
+    const written = writes.current
+    void written.then(() => {
+      if (mountedRef.current && !failed.current && writes.current === written && !saveTimer.current && latest.current?.key === lastSaved.current) setSaveState('saved')
+    })
+  }, [])
+
+  const writeNow = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    const state = latest.current
+    if (!id || !state) return writes.current
+    if (lastSaved.current !== state.key) {
+      lastSaved.current = state.key
+      writes.current = writes.current.then(async () => {
+        // The newest state when the write runs, not the one that asked for it.
+        const now = latest.current ?? state
+        try {
+          await updateProject(id, { settings: now.settings, name: now.name.trim() || UNTITLED, logoName: now.logoName, logoSample: now.logoSample })
+          failed.current = false
+        } catch {
+          failed.current = true
+          if (mountedRef.current) setSaveState('error')
+        }
+      })
+      drawThumbnail()
+    }
+    settleState()
+    return writes.current
+  }, [id, drawThumbnail, settleState])
+
+  useEffect(() => {
+    if (!id || !settings) return
+    const key = JSON.stringify([settings, name, logoName, logoSample, logoVersion])
+    // What the thumbnail shows: the name is not in it.
+    const look = JSON.stringify([settings, logoVersion])
+    latest.current = { key, look, settings, name, logo, logoName, logoSample }
+    if (lastSaved.current === null) {
+      // What was loaded is what is stored, thumbnail included.
+      lastSaved.current = key
+      thumbnailFor.current = look
+      return
+    }
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    // Back to what is stored, by an undo: nothing to write.
+    if (lastSaved.current === key) return settleState()
+    setSaveState('saving')
+    saveTimer.current = setTimeout(writeNow, 300)
+  }, [id, settings, name, logo, logoName, logoSample, logoVersion, writeNow, settleState])
 
   /** Write an unsaved change now, and wait for it: before the video is copied, and when the editor goes. */
-  const flushSave = useCallback(async () => {
-    const pending = pendingSave.current
-    if (!pending) return
-    clearTimeout(pending.timer)
-    await pending.save()
-  }, [])
-  useEffect(() => () => void flushSave(), [flushSave])
+  const flushSave = useCallback(() => writeNow(), [writeNow])
+  useEffect(() => {
+    // A tab that is hidden may be closed or frozen next: what is pending is written now.
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void writeNow()
+    }
+    const onPageHide = () => void writeNow()
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', onPageHide)
+      // Leaving the editor: the change is written at once, the thumbnail follows and the dashboard reads it then.
+      void writeNow()
+    }
+  }, [writeNow])
 
   // The tab says which video is open.
   useEffect(() => {
@@ -366,6 +446,10 @@ export function Editor() {
     [settings, activeFormatId, update],
   )
 
+  // The name as it is now, for a logo that arrives after an await.
+  const naming = useRef({ name, logoName, logoSample })
+  naming.current = { name, logoName, logoSample }
+
   const handleFile = useCallback(
     // `sample` is the file name of the sample the file is; an upload has none.
     async (file: File, sample: string | null = null) => {
@@ -380,6 +464,9 @@ export function Editor() {
         await putLogo(id, file).catch(() => {
           throw new LogoError('The logo could not be saved in this browser. Try again.')
         })
+        // A name that came from the old logo comes from the new one; a name somebody typed stays.
+        const before = naming.current
+        if (isNamedAfterLogo(before.name, before.logoName, before.logoSample)) setName(nameOfLogo(file.name, sample) || UNTITLED)
         setLogo(prepared)
         setLogoName(file.name)
         setLogoSample(sample)
@@ -485,7 +572,7 @@ export function Editor() {
               <TldrawUiButton
                 type="menu"
                 onClick={async () => {
-                  // The copy is made from what is stored: a change of the last 600 ms is written first.
+                  // The copy is made from what is stored: a change of the last 300 ms is written first.
                   await flushSave()
                   const copy = await actions.duplicate(current)
                   if (copy) navigate(`/p/${copy.id}`)
@@ -548,6 +635,20 @@ export function Editor() {
       />
     </div>
   )
+}
+
+/** The name a video gets from its logo: the sample's name, or the customer the file is named after. */
+function nameOfLogo(fileName: string | null, sample: string | null): string {
+  const known = sample ? SAMPLE_LOGOS.find((s) => s.fileName === sample) : undefined
+  return known?.name ?? nameFromLogoFile(fileName)
+}
+
+/** Whether the video's name is the one it was given from its logo, or none at all, rather than one somebody chose. */
+function isNamedAfterLogo(name: string, logoName: string | null, logoSample: string | null): boolean {
+  const trimmed = name.trim()
+  if (!trimmed || trimmed === UNTITLED) return true
+  if (!logoName) return false
+  return trimmed === nameOfLogo(logoName, logoSample) || trimmed === nameFromLogoFile(logoName)
 }
 
 /** A page for an address the app has nothing for: a deleted video, or a path that never was one. */
