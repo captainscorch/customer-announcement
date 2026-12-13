@@ -25,7 +25,7 @@ const formats = option('formats', 'landscape,portrait,square').split(',')
 const video = option('video', 'MP4')
 const image = option('image', 'PNG')
 // The order of FORMATS in src/lib/types.ts, which is the order of the switches.
-const FORMAT_IDS = ['landscape', 'portrait', 'square', 'vertical', 'classic', 'landscape-hd', 'link']
+const FORMAT_IDS = ['landscape', 'portrait', 'square', 'vertical', 'classic']
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const exported = () => fs.readdirSync(outDir).filter((f) => f.endsWith(`.${video.toLowerCase()}`) || f.endsWith(`-poster.${image.toLowerCase()}`))
 
@@ -44,8 +44,6 @@ try {
       console.log('  [page]', message.text().slice(0, 300))
     }
   })
-  // Every format has its switch only with "More options" on.
-  await page.evaluateOnNewDocument(() => localStorage.setItem('customer-announcement-more-options-v1', 'on'))
   const cdp = await browser.target().createCDPSession()
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: outDir })
 

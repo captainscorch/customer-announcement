@@ -2,12 +2,12 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppDialogs } from '../components/dialogs'
 import { createProject, duplicateProject, putLogo, renameProject, updateProject } from '../lib/db'
-import { prepareLogo } from '../lib/logo'
+import { isAcceptedFile, prepareLogo } from '../lib/logo'
 import { loadSampleLogo, type SampleLogo } from '../lib/samples'
 import { withCustomerName, type SceneId } from '../lib/settings'
 import { getFormat } from '../lib/types'
 import { useDeletions } from './deletions'
-import { renderedTheme, renderPoster } from './engineAdapter'
+import { renderPoster } from './engineAdapter'
 import type { ProjectRecord } from '../lib/types'
 
 type ProjectRef = Pick<ProjectRecord, 'id' | 'name'>
@@ -45,7 +45,6 @@ export function useProjectActions() {
         const logo = await prepareLogo(file)
         const project = await createProject(sample.name)
         const settings = { ...project.settings, sceneId }
-        settings.theme = renderedTheme(settings, logo)
         await putLogo(project.id, file)
         const thumbnail = await renderPoster({
           logo,
@@ -54,6 +53,26 @@ export function useProjectActions() {
           width: 640,
         }).catch(() => null)
         await updateProject(project.id, { settings, logoName: file.name, logoSample: sample.fileName, thumbnail })
+        navigate(`/p/${project.id}`)
+      },
+
+      /**
+       * A new video from a logo file alone, as a drop on the dashboard gives it: named after the
+       * file, with a new video's settings. Opens in the editor. Throws, with a message for the
+       * user, if the file is no SVG or PNG or cannot be read; nothing is created then.
+       */
+      async createFromFile(file: File) {
+        if (!isAcceptedFile(file)) throw new Error('Please drop an SVG or PNG file.')
+        const logo = await prepareLogo(file)
+        const project = await createProject(nameFromFile(file.name))
+        await putLogo(project.id, file)
+        const thumbnail = await renderPoster({
+          logo,
+          settings: withCustomerName(project.settings, project.name),
+          format: getFormat('landscape'),
+          width: 640,
+        }).catch(() => null)
+        await updateProject(project.id, { logoName: file.name, thumbnail })
         navigate(`/p/${project.id}`)
       },
 
@@ -85,4 +104,19 @@ export function useProjectActions() {
     }),
     [askName, navigate, remove],
   )
+}
+
+/**
+ * A video's name from its logo's file name: "acme-logo.svg" and "Acme_Logo_RGB.png" are "Acme".
+ * What says nothing about the customer goes: the extension, the word "logo" and what usually
+ * follows it. Lower-case words get a capital; a name that is written with capitals keeps them.
+ */
+export function nameFromFile(fileName: string): string {
+  const words = fileName
+    .replace(/\.[a-z0-9]+$/i, '')
+    .split(/[\s_\-.]+/)
+    .filter(Boolean)
+  const cut = words.findIndex((word) => /^logos?$/i.test(word))
+  const kept = (cut > 0 ? words.slice(0, cut) : words.filter((word) => !/^logos?$/i.test(word))).filter((word) => !/^(rgb|cmyk|final|v?\d+)$/i.test(word))
+  return kept.map((word) => (word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word)).join(' ')
 }

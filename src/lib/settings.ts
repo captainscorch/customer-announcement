@@ -1,8 +1,11 @@
 import { isDark } from './color'
 import { FORMATS } from './types'
 
-/** The video styles the engine offers. */
-export const SCENE_IDS = ['sketch', 'together', 'canvas'] as const
+/**
+ * The video styles the engine offers, in the order the app shows them: on the empty dashboard, in
+ * the editor's style picker. The first is the one a new video starts in.
+ */
+export const SCENE_IDS = ['canvas', 'together', 'sketch'] as const
 export type SceneId = (typeof SCENE_IDS)[number]
 
 /** tldraw's twelve palette colours, in the order of its style panel. */
@@ -88,7 +91,7 @@ export const LOGO_SCALE_MARKS = [
 export const LOGO_SCALE_SNAP = 0.03
 
 export const DEFAULT_SETTINGS: Settings = {
-  sceneId: 'sketch',
+  sceneId: SCENE_IDS[0],
   customerName: '',
   logoScale: 1,
   colorSource: 'logo',
@@ -231,6 +234,7 @@ export function normalizeSettings(raw: unknown): Settings {
   const caption = legacy ? r.captionText : r.caption
   const legacyTheme = typeof r.bgColor === 'string' && isDark(r.bgColor) ? 'dark' : 'light'
 
+  // A format that no longer exists (the prototype's 1280 × 720 and 1.91:1) is dropped without a word.
   const known = new Set(FORMATS.map((f) => f.id))
   const formats = Array.isArray(r.formats)
     ? [...new Set(r.formats.filter((id): id is string => typeof id === 'string' && known.has(id)))]

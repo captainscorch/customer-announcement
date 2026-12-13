@@ -14,18 +14,20 @@ import {
 import {
   DEFAULT_IMAGE_TYPE,
   DEFAULT_VIDEO_TYPE,
+  canExport,
   renderPoster,
-  renderedTheme,
   scenes,
   type ImageType,
   type VideoType,
 } from '../app/engineAdapter'
+import { COMPACT_NOTE, useCompact } from '../app/useCompact'
 import { useProjectActions } from '../app/useProjectActions'
 import { ExportDialog } from '../components/ExportDialog'
 import { HoldMenuItem } from '../components/HoldMenuItem'
 import { PreferenceItems } from '../components/menus'
 import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
+import { SolidButton } from '../components/ui'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
 import { isAcceptedFile, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { customerOfLogo, loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
@@ -53,6 +55,7 @@ export function Editor() {
   const navigate = useNavigate()
   const actions = useProjectActions()
   const { addDialog } = useDialogs()
+  const compact = useCompact()
 
   const [project, setProject] = useState<ProjectRecord | null>(null)
   const [notFound, setNotFound] = useState(false)
@@ -246,8 +249,6 @@ export function Editor() {
         setLogoName(file.name)
         setLogoSample(sample)
         setLogoVersion((v) => v + 1)
-        // The setting follows what the engine will show: a white logo moves to the dark canvas.
-        setSettings((s) => (s ? { ...s, theme: renderedTheme(s, prepared) } : s))
       } catch (e) {
         setLogoError((e as Error).message)
       }
@@ -298,6 +299,36 @@ export function Editor() {
         />
       ),
     })
+  }
+
+  // A narrow window has no room for the settings: the video plays and can be downloaded as it is.
+  if (compact) {
+    return (
+      <div className="ca-viewer">
+        <header className="ca-viewer__bar">
+          <TldrawUiButton type="icon" title="All videos" onClick={() => navigate('/')}>
+            <TldrawUiButtonIcon icon="chevron-left" />
+          </TldrawUiButton>
+          <h1 className="ca-viewer__title">{current.name}</h1>
+          <SolidButton disabled={!canExport() || !logo || formats.length === 0} onClick={startExport}>
+            <TldrawUiButtonIcon icon="download" small />
+            <TldrawUiButtonLabel>Download</TldrawUiButtonLabel>
+          </SolidButton>
+        </header>
+        <p className="ca-compact-note">{COMPACT_NOTE}</p>
+        <Stage
+          settings={videoSettings}
+          logo={logo}
+          formats={formats}
+          activeFormat={activeFormat}
+          onSelectFormat={setActiveFormatId}
+          showSafeZone={false}
+          onScaleLogo={scaleLogo}
+          onDropFile={handleFile}
+          readOnly
+        />
+      </div>
+    )
   }
 
   const header = (

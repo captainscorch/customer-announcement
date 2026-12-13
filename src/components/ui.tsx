@@ -14,7 +14,6 @@ import {
   TldrawUiDropdownMenuTrigger,
   TldrawUiGrid,
   TldrawUiIcon,
-  TldrawUiKbd,
   TldrawUiRow,
   TldrawUiShowTooltipsProvider,
   TldrawUiSlider,
@@ -163,16 +162,14 @@ export function TextPicker<T extends string>({
 export interface MenuPickerItem<T extends string> extends PickerItem<T> {
   /** What the option is, in a word or two, after its label. */
   detail?: string
-  /** A shortcut in tldraw's notation, such as `shift+1`. The caller listens for it. */
-  kbd?: string
   disabled?: boolean
 }
 
 /**
- * One of a few options as a menu, after tldraw's zoom menu: a compact button that states the
- * current value and opens tldraw's dropdown with every option, a check on the one in use and its
- * shortcut. For a choice that is made rarely, where a row of buttons would spell out every option
- * all the time. The options are a radio group; picking one closes the menu, like a select.
+ * One of a few options as a menu: a compact button that states the current value and opens
+ * tldraw's dropdown with every option and a check on the one in use. For a choice that is made
+ * rarely, where a row of buttons would spell out every option all the time. The options are a
+ * radio group; picking one closes the menu, like a select.
  */
 export function MenuPicker<T extends string>({
   id,
@@ -204,7 +201,7 @@ export function MenuPicker<T extends string>({
           title={`${title} — ${current.label}`}
         >
           <TldrawUiButtonLabel>{current.label}</TldrawUiButtonLabel>
-          {/* What says "this opens a list". tldraw's zoom button has none and reads as a plain button. */}
+          {/* What says "this opens a list". */}
           <TldrawUiButtonIcon icon="chevron-down" small />
         </TldrawUiButton>
       </TldrawUiDropdownMenuTrigger>
@@ -222,7 +219,6 @@ export function MenuPicker<T extends string>({
                 {item.label}
                 {item.detail && <span className="ca-menu-picker__detail"> · {item.detail}</span>}
               </span>
-              {item.kbd && <TldrawUiKbd>{item.kbd}</TldrawUiKbd>}
             </DropdownMenu.RadioItem>
           ))}
         </DropdownMenu.RadioGroup>

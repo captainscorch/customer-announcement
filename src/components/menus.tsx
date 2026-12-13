@@ -3,7 +3,7 @@
  * from tldraw's translations and ask the menu context what kind of menu they are in.
  */
 import { TldrawUiMenuCheckboxItem, TldrawUiMenuContextProvider, TldrawUiMenuGroup, TldrawUiMenuSubmenu, type TLUiTranslationKey } from 'tldraw'
-import { useAppTheme, useMoreOptions, type ColorScheme } from '../app/AppShell'
+import { useAppTheme, type ColorScheme } from '../app/AppShell'
 
 const COLOR_SCHEMES: { scheme: ColorScheme; label: TLUiTranslationKey }[] = [
   { scheme: 'light', label: 'theme.light' },
@@ -38,29 +38,17 @@ function ColorSchemeMenu() {
 }
 
 /**
- * The app's preferences, the same in every menu of the app: "Theme" and "More options".
+ * The app's preferences, the same in every menu of the app. There is one, "Theme".
  *
- * Theme is an entry of the menu itself. tldraw keeps it one level down, under "Preferences", next
- * to a dozen other preferences; this app has two, and a submenu that holds little but another
- * submenu is a level too many.
- *
- * "More options" is tldraw's menu checkbox shown as a switch, as tldraw's own preferences are, so
- * its label lines up with the items around it. See `useMoreOptions` for what it shows.
+ * It is an entry of the menu itself. tldraw keeps it one level down, under "Preferences", next to a
+ * dozen other preferences; a submenu that holds little but another submenu is a level too many.
+ * "More options" was here too and is the last row of the editor's settings now, where it is seen.
  */
 export function PreferenceItems() {
-  const { moreOptions, setMoreOptions } = useMoreOptions()
   return (
     <TldrawUiMenuContextProvider type="menu" sourceId="main-menu">
       <TldrawUiMenuGroup id="preferences">
         <ColorSchemeMenu />
-        <TldrawUiMenuCheckboxItem
-          id="more-options"
-          label="More options"
-          toggle
-          checked={moreOptions}
-          readonlyOk
-          onSelect={() => setMoreOptions(!moreOptions)}
-        />
       </TldrawUiMenuGroup>
     </TldrawUiMenuContextProvider>
   )

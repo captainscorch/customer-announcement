@@ -11,16 +11,17 @@ export interface Format {
   width: number
   height: number
   use: string
-  /** Listed only with "More options" on, or while it is ticked. */
-  more?: boolean
 }
 
 /**
  * Every export format, in the order the editor lists them. The first three are the ones a new
  * video has ticked, for the feeds tldraw posts to (X, LinkedIn and Bluesky): 16:9, 4:5 and 1:1.
- * 9:16 for Stories, Reels, TikTok and Shorts and 4:3, which the brief names, follow. The last two
- * are a second size of 16:9 and a ratio for one kind of post; the editor lists them with "More
- * options" on. The first ticked format is the one the editor opens on.
+ * 9:16 for Stories, Reels, TikTok and Shorts and 4:3, which the brief names, follow. The first
+ * ticked format is the one the editor opens on.
+ *
+ * The prototype also had 1280 × 720 and 1200 × 628 (1.91:1). Both are gone: a second 16:9 at fewer
+ * pixels adds nothing, and the preview of a link post is a still, not a video. A video saved with
+ * one of them ticked loads without it, see `normalizeSettings`.
  */
 export const FORMATS: Format[] = [
   { id: 'landscape', label: 'Landscape', ratio: '16:9', width: 1920, height: 1080, use: 'YouTube, X, LinkedIn' },
@@ -28,8 +29,6 @@ export const FORMATS: Format[] = [
   { id: 'square', label: 'Square', ratio: '1:1', width: 1080, height: 1080, use: 'Instagram, LinkedIn, X feed' },
   { id: 'vertical', label: 'Vertical', ratio: '9:16', width: 1080, height: 1920, use: 'Stories, Reels, TikTok, Shorts' },
   { id: 'classic', label: 'Classic', ratio: '4:3', width: 1440, height: 1080, use: 'Slides, web embeds' },
-  { id: 'landscape-hd', label: 'Landscape (small)', ratio: '16:9', width: 1280, height: 720, use: 'Smaller file for quick sharing', more: true },
-  { id: 'link', label: 'Link post', ratio: '1.91:1', width: 1200, height: 628, use: 'LinkedIn & Facebook link posts', more: true },
 ]
 
 /**

@@ -63,7 +63,7 @@ body {
 
 /* Focus rings for the few controls that are not tldraw buttons. */
 .tl-container__focused:not(.tl-container__no-focus-ring)
-  :is(.ca-style, .ca-dropzone, .ca-frames__item, .ca-card__link, .ca-card--style):focus-visible {
+  :is(.ca-style, .ca-dropzone, .ca-frames__item, .ca-card__link, .ca-card__button, .ca-card--style):focus-visible {
   outline: 2px solid var(--tl-color-focus);
   outline-offset: 2px;
 }
@@ -535,6 +535,160 @@ body {
   inset: 0;
 }
 
+/*
+ * The first card of the grid: a new video. A card like the others, as one button. Its canvas is
+ * light like a new video's, in either theme of the app.
+ */
+.ca-card__button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  overflow: hidden;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ca-card__button:disabled {
+  cursor: default;
+}
+
+.ca-card--new .ca-card__meta {
+  padding-inline-end: var(--tl-space-4);
+}
+
+.ca-card__sub--error {
+  color: var(--tl-color-danger);
+}
+
+/* A file held over the card: tldraw's selection outline, as around a shape that takes a drop. */
+.ca-card--new[data-over] {
+  outline: 2px solid var(--tl-color-selected);
+  outline-offset: 2px;
+  box-shadow: var(--tl-shadow-2);
+}
+
+.ca-card--new[data-over] .ca-card__sub {
+  color: var(--tl-color-selected);
+}
+
+/*
+ * The plus on the canvas, in the canvas's own units (320 × 180). Two strokes in tldraw's draw
+ * style, black on the light canvas, and the cursor that draws them, in the app's accent.
+ * At rest the canvas is empty. Pointed at or focused, the cursor comes in, draws across, then
+ * down, and steps aside. The strokes are transitions, so leaving fades the finished plus out
+ * and only then takes it back; the cursor rests where its path ends, so it has nowhere to jump.
+ */
+.ca-plus {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: var(--tl-color-selected);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.ca-plus__stroke {
+  fill: none;
+  stroke: hsl(0, 0%, 11%);
+  stroke-width: 3;
+  stroke-linecap: round;
+  /* One dash as long as the stroke, held back by a little more than its length: no cap shows. */
+  stroke-dasharray: 1 1.4;
+  stroke-dashoffset: 1.2;
+  transition: stroke-dashoffset 0s 160ms;
+}
+
+.ca-plus__cursor {
+  transform: translate(178px, 100px);
+}
+
+.ca-card--new:is(:hover, :has(:focus-visible), [data-over], [data-busy]) .ca-plus {
+  opacity: 1;
+}
+
+.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__stroke {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 220ms cubic-bezier(0.4, 0, 0.4, 1) 200ms;
+}
+
+.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__stroke--down {
+  transition-delay: 560ms;
+}
+
+.ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__cursor {
+  animation: ca-plus-cursor 920ms both;
+}
+
+/* In step with the strokes: across from 200 to 420 ms, down from 560 to 780 ms. */
+@keyframes ca-plus-cursor {
+  0% {
+    transform: translate(196px, 118px);
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  21.7% {
+    transform: translate(146px, 80.7px);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.4, 1);
+  }
+  45.7% {
+    transform: translate(174px, 79.3px);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  60.9% {
+    transform: translate(160.4px, 66px);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.4, 1);
+  }
+  84.8% {
+    transform: translate(159.7px, 94px);
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  100% {
+    transform: translate(178px, 100px);
+  }
+}
+
+/* A file is held over the card, or the video is being made: the plus is there, nobody draws. */
+.ca-card--new:is([data-over], [data-busy]) .ca-plus__stroke {
+  stroke-dashoffset: 0;
+  transition: none;
+}
+
+.ca-card--new:is([data-over], [data-busy]) .ca-plus__cursor {
+  display: none;
+}
+
+.ca-card--new[data-over] .ca-plus__stroke {
+  stroke: var(--tl-color-selected);
+}
+
+/* Less motion asked for, or nothing that can point: the plus stands on the canvas. */
+@media (prefers-reduced-motion: reduce), (hover: none) {
+  .ca-plus {
+    opacity: 1;
+    transition: none;
+  }
+
+  .ca-card--new .ca-plus__stroke,
+  .ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__stroke {
+    stroke-dashoffset: 0;
+    transition: none;
+  }
+
+  .ca-card--new .ca-plus__cursor,
+  .ca-card--new:is(:hover, :has(:focus-visible)) .ca-plus__cursor {
+    display: none;
+    animation: none;
+  }
+}
+
 .ca-empty__actions {
   display: flex;
   align-items: center;
@@ -663,6 +817,17 @@ body {
 
 .ca-section:last-child {
   border-bottom: none;
+}
+
+/* "More options", the last row of the settings: a switch like any other, with a quieter label. */
+.ca-more {
+  display: flex;
+  flex-direction: column;
+  padding: var(--tl-space-1) 0;
+}
+
+.ca-more .tlui-button__label {
+  color: var(--tl-color-text-3);
 }
 
 .ca-section__header {
@@ -1363,12 +1528,6 @@ body {
   flex-shrink: 0;
 }
 
-/* One width for "Fit" and "100%": the value starts where it started, the chevron stays put. */
-.ca-zoom .ca-menu-picker.tlui-button {
-  justify-content: space-between;
-  min-width: 72px;
-}
-
 /* Only there to hear a press on the timeline; the slider lays itself out in the transport. */
 .ca-transport__scrub {
   display: contents;
@@ -1464,4 +1623,88 @@ body {
 
 .ca-app .ca-export__note {
   padding-top: var(--tl-space-4);
+}
+
+/* ── Narrow windows ── */
+
+/*
+ * Below 760 px (COMPACT_BELOW in useCompact.ts) the app only shows what is there: the videos, and
+ * one of them playing, with its download. What makes or changes a video is not rendered at all;
+ * these rules lay out what is left.
+ */
+.ca-app .ca-compact-note {
+  padding: 0 var(--tl-space-4) var(--tl-space-4);
+  color: var(--tl-color-text-3);
+}
+
+/* On the dashboard the cards' edge is the main area's. */
+.ca-app .ca-dashboard__main > .ca-compact-note {
+  padding-inline: var(--tl-space-1);
+}
+
+/* A card without its menu has its whole width for the two lines. */
+.ca-card--plain .ca-card__meta {
+  padding-inline-end: var(--tl-space-4);
+}
+
+.ca-viewer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--tl-color-background);
+}
+
+.ca-viewer__bar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 48px;
+  padding: var(--tl-space-2);
+}
+
+.ca-app .ca-viewer__title {
+  flex: 1;
+  min-width: 0;
+  padding-inline: var(--tl-space-2) var(--tl-space-3);
+  color: var(--tl-color-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ca-viewer .ca-stage {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+@media (max-width: 759px) {
+  /* The search has the bar's second line to itself, so the name is not squeezed out of the first. */
+  .ca-dashboard__bar {
+    flex-wrap: wrap;
+    height: auto;
+  }
+
+  .ca-app .ca-dashboard__title {
+    line-height: 40px;
+  }
+
+  .ca-dashboard__tools {
+    flex: 1 0 100%;
+  }
+
+  .ca-dashboard__tools .ca-field--search {
+    flex: 1;
+    width: auto;
+  }
+
+  .ca-dashboard__main {
+    padding-inline: var(--tl-space-4);
+  }
+
+  /* The position in the loop is on the slider; its numbers and the preview's size give way. */
+  .ca-transport__time,
+  .ca-zoom {
+    display: none;
+  }
 }

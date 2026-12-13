@@ -16,7 +16,8 @@ import {
   canvasColor,
   exportableVideoTypes,
   IMAGE_TYPES,
-  renderedTheme,
+  isHardToSee,
+  isLightLogo,
   scenes,
   VIDEO_TYPES,
   type ImageType,
@@ -24,8 +25,7 @@ import {
 } from '../app/engineAdapter'
 import { useMoreOptions } from '../app/AppShell'
 import { sceneUses, showsNames } from '../app/sceneControls'
-import { hexToRgb } from '../lib/color'
-import { ACCEPTED_TYPES, lowContrastShare, type PreparedLogo } from '../lib/logo'
+import { ACCEPTED_TYPES, type PreparedLogo } from '../lib/logo'
 import { customerOfLogo, SAMPLE_LOGOS } from '../lib/samples'
 import {
   DEFAULT_SETTINGS,
@@ -62,9 +62,6 @@ import {
 } from './ui'
 
 type Update = <K extends keyof Settings>(key: K, value: Settings[K]) => void
-
-/** Above this share of hard-to-see pixels the logo counts as low in contrast. */
-const LOW_CONTRAST = 0.2
 
 /** "MP4 · for social" and "WebM · for websites": the file type and what it is for, not its codec. */
 const VIDEO_TYPE_ITEMS: MenuPickerItem<VideoType>[] = (Object.keys(VIDEO_TYPES) as VideoType[]).map((type) => ({
@@ -178,10 +175,9 @@ export function Sidebar({
     return changed ? () => onReset(keys) : undefined
   }
 
-  // On rails unless "More options" is on: the video's theme, the extra large stroke and the two
-  // extra formats are put away. One that a video already uses stays, so no setting is out of reach.
-  const { moreOptions } = useMoreOptions()
-  const listedFormats = FORMATS.filter((format) => moreOptions || !format.more || settings.formats.includes(format.id))
+  // On rails unless "More options" is on: the video's theme and the extra large stroke are put
+  // away. One that a video already uses stays, so no setting is out of reach.
+  const { moreOptions, setMoreOptions } = useMoreOptions()
   const showTheme = moreOptions || settings.theme !== DEFAULT_SETTINGS.theme
   const strokeItems = moreOptions || settings.strokeSize === 'xl' ? STROKE_ITEMS : STROKE_ITEMS.filter((item) => item.value !== 'xl')
 
@@ -227,6 +223,20 @@ export function Sidebar({
     observer.observe(scroller.current!)
     return () => observer.disconnect()
   }, [])
+
+  // The switch shows rows above itself. The list is scrolled by as much as they take, so the
+  // switch stays under the pointer that pressed it.
+  const moreRow = useRef<HTMLDivElement>(null)
+  const moreRowTop = useRef<number | null>(null)
+  const toggleMoreOptions = (on: boolean) => {
+    moreRowTop.current = moreRow.current?.getBoundingClientRect().top ?? null
+    setMoreOptions(on)
+  }
+  useLayoutEffect(() => {
+    if (moreRowTop.current === null || !moreRow.current || !scroller.current) return
+    scroller.current.scrollTop += moreRow.current.getBoundingClientRect().top - moreRowTop.current
+    moreRowTop.current = null
+  }, [moreOptions])
 
   return (
     <aside className="ca-sidebar" data-more={hasMore}>
@@ -389,7 +399,7 @@ export function Sidebar({
           aside={count === 1 ? '1 selected' : `${count} selected`}
           onReset={resetFor('formats')}
         >
-          {listedFormats.map((format) => (
+          {FORMATS.map((format) => (
             <Toggle
               key={format.id}
               leading={
@@ -411,6 +421,11 @@ export function Sidebar({
             />
           ))}
         </Section>
+
+        {/* After the last section, where a list of settings is expected to say that there are more. */}
+        <div ref={moreRow} className="ca-more">
+          <Toggle label="More options" checked={moreOptions} onChange={toggleMoreOptions} />
+        </div>
       </div>
 
       <footer className="ca-sidebar__footer">
@@ -481,10 +496,34 @@ function LogoSection({
     if (file) onFile(file)
   }
 
-  // The engine moves a logo that would be lost on the chosen canvas to the other one.
-  const shownTheme = renderedTheme(settings, logo)
-  const moved = shownTheme !== settings.theme
-  const lowContrast = !!logo && !moved && lowContrastShare(logo, hexToRgb(canvasColor(shownTheme))) > LOW_CONTRAST
+  // At most one notice, the first that applies. A file that was refused comes before anything
+  // about the logo in use. An image without transparency stands on the canvas as a tile, whose
+  // backdrop is its own, so its contrast is not the canvas's concern. A logo on transparency that
+  // the chosen canvas would swallow gets one warning with the way out; the theme itself never
+  // changes without the user.
+  let notice: ReactNode = null
+  if (logoError) {
+    notice = <Notice tone="danger">{logoError}</Notice>
+  } else if (logo?.isTile) {
+    notice = (
+      <Notice tone="warning">
+        This image has no transparent background, so it is shown as a tile. A transparent PNG or an SVG will look
+        better.
+      </Notice>
+    )
+  } else if (logo && settings.theme === 'light' && isLightLogo(logo)) {
+    notice = (
+      <Notice tone="warning" action={{ label: 'Use dark canvas', onClick: () => update('theme', 'dark') }}>
+        This logo is light and may be hard to see. Upload a dark version, or use the dark canvas.
+      </Notice>
+    )
+  } else if (logo && settings.theme === 'dark' && isHardToSee(logo, 'dark')) {
+    notice = (
+      <Notice tone="warning" action={{ label: 'Use light canvas', onClick: () => update('theme', 'light') }}>
+        This logo is dark and may be hard to see. Upload a light version, or use the light canvas.
+      </Notice>
+    )
+  }
 
   return (
     <Section title="Logo">
@@ -510,7 +549,7 @@ function LogoSection({
         />
         {logo ? (
           <div className="ca-logo__file">
-            <span className="ca-logo__thumb" style={{ background: canvasColor(shownTheme) }}>
+            <span className="ca-logo__thumb" style={{ background: canvasColor(settings.theme) }}>
               <LogoThumb logo={logo} />
             </span>
             <span className="ca-logo__name" title={logoName ?? undefined}>
@@ -596,24 +635,7 @@ function LogoSection({
         </TldrawUiDropdownMenuRoot>
       )}
 
-      {logoError && <Notice tone="danger">{logoError}</Notice>}
-      {logo?.isTile && (
-        <Notice tone="warning">
-          This image has no transparent background, so it is shown as a tile. A transparent PNG or an SVG will look
-          better.
-        </Notice>
-      )}
-      {moved && (
-        <Notice
-          tone="warning"
-          action={{ label: `Set the theme to ${shownTheme}`, onClick: () => update('theme', shownTheme) }}
-        >
-          This logo would be lost on the {settings.theme} canvas, so the video uses the {shownTheme} one.
-        </Notice>
-      )}
-      {lowContrast && (
-        <Notice tone="warning">Low contrast: parts of this logo are hard to see on either canvas.</Notice>
-      )}
+      {notice}
     </Section>
   )
 }

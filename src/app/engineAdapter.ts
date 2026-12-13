@@ -20,7 +20,8 @@ import {
   type ImageType,
   type VideoType,
 } from '../lib/export'
-import type { PreparedLogo } from '../lib/logo'
+import { hexToRgb } from '../lib/color'
+import { lowContrastShare, type PreparedLogo } from '../lib/logo'
 import { SCENE_IDS, type PaletteColor, type SceneId, type Settings } from '../lib/settings'
 import { COVER_FORMAT, needsCover, type Format } from '../lib/types'
 import { toWebp } from '../lib/webp'
@@ -49,17 +50,29 @@ export function paletteColorValue(color: PaletteColor, theme: Settings['theme'])
   return getColorValue(DEFAULT_THEME.colors[theme], color, 'solid')
 }
 
-/**
- * The theme the video is rendered in: the chosen one, unless the logo would be lost on it
- * (a black wordmark on the dark canvas) and the other theme shows it.
- */
-export function renderedTheme(settings: Settings, logo: PreparedLogo | null): Settings['theme'] {
-  return engine.legibleTheme(settings.theme, logo)
-}
-
 /** The canvas colour of a theme. */
 export function canvasColor(theme: Settings['theme']): string {
   return DEFAULT_THEME.colors[theme].background
+}
+
+/** Above this share of hard-to-see pixels a logo counts as lost on a canvas. The engine's own figure. */
+const LOST = 0.2
+
+/** Whether more than a fifth of the logo is hard to tell from the canvas of this theme. */
+export function isHardToSee(logo: PreparedLogo, theme: Settings['theme']): boolean {
+  return lowContrastShare(logo, hexToRgb(canvasColor(theme))) > LOST
+}
+
+/**
+ * Whether a logo is light: a white wordmark that the light canvas would swallow. The video's theme
+ * is the user's choice and nothing changes it for them; the editor warns and offers the dark canvas.
+ *
+ * STUB. The engine is to stop moving such a logo to the dark canvas by itself and to export this
+ * flag from `src/engine/palette.ts`. Until that is merged this is the same measure the engine's
+ * `legibleTheme` uses, taken here; afterwards it should return the engine's flag.
+ */
+export function isLightLogo(logo: PreparedLogo): boolean {
+  return isHardToSee(logo, 'light')
 }
 
 // ── Preview ──

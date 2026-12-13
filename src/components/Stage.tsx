@@ -3,6 +3,12 @@ import {
   TldrawUiButton,
   TldrawUiButtonIcon,
   TldrawUiButtonLabel,
+  TldrawUiDropdownMenuContent,
+  TldrawUiDropdownMenuRoot,
+  TldrawUiDropdownMenuTrigger,
+  TldrawUiMenuContextProvider,
+  TldrawUiMenuGroup,
+  TldrawUiMenuItem,
   TldrawUiRow,
   TldrawUiToolbar,
   TldrawUiToolbarButton,
@@ -13,7 +19,7 @@ import { renderPoster, safeZone, ScenePreview } from '../app/engineAdapter'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
-import { FormatIcon, MenuPicker, QuietSlider, type MenuPickerItem } from './ui'
+import { FormatIcon, QuietSlider } from './ui'
 
 /** Room around the frames, in CSS pixels. */
 const PADDING = 32
@@ -24,16 +30,17 @@ const LABEL = 28
 /** The most one wheel event changes the logo's size by. */
 const MAX_SCROLL_STEP = 0.05
 
-/** How large the preview is shown: as large as fits, or at a share of the video's pixels. */
-type Zoom = 'fit' | '25' | '50' | '100'
+/** How large the preview is shown: as large as fits, or at a share of the video's pixels (1 is 100 %). */
+type Zoom = 'fit' | number
 
-/** Fit and 100 % have the shortcuts tldraw gives "Zoom to fit" and "Zoom to 100%". */
-const ZOOM_ITEMS: MenuPickerItem<Zoom>[] = [
-  { value: 'fit', label: 'Fit', kbd: 'shift+1' },
-  { value: '25', label: '25%' },
-  { value: '50', label: '50%' },
-  { value: '100', label: '100%', kbd: 'shift+0' },
-]
+/** Where "Zoom in" and "Zoom out" stop: the steps of tldraw's camera between 10 and 200 %. */
+const ZOOM_STEPS = [0.1, 0.25, 0.5, 1, 2]
+
+/** The next step above or below a scale, if there is one. A fitted preview is between two steps. */
+function zoomStep(scale: number, direction: 1 | -1): number | undefined {
+  if (direction > 0) return ZOOM_STEPS.find((step) => step > scale + 0.001)
+  return [...ZOOM_STEPS].reverse().find((step) => step < scale - 0.001)
+}
 
 /**
  * The main area: the video at the chosen format with the transport below, or stills of all chosen
@@ -48,6 +55,7 @@ export function Stage({
   showSafeZone,
   onScaleLogo,
   onDropFile,
+  readOnly = false,
 }: {
   settings: Settings
   logo: PreparedLogo | null
@@ -58,6 +66,8 @@ export function Stage({
   showSafeZone: boolean
   onScaleLogo: (delta: number) => void
   onDropFile: (file: File) => void
+  /** Only to look at: the logo is neither resized by scrolling nor replaced by a dropped file. */
+  readOnly?: boolean
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -84,7 +94,7 @@ export function Stage({
   const hasLogo = !!logo
   useEffect(() => {
     const el = viewportRef.current
-    if (!el || !hasLogo) return
+    if (!el || !hasLogo || readOnly) return
     const onWheel = (e: WheelEvent) => {
       const scroller = scrollRef.current
       const scrolls = !!scroller && (scroller.scrollWidth > scroller.clientWidth || scroller.scrollHeight > scroller.clientHeight)
@@ -102,31 +112,47 @@ export function Stage({
   const showOverview = overview && formats.length > 1
   const shown = showOverview ? formats : [activeFormat]
 
-  // tldraw's zoom shortcuts, for the preview: Shift + 1 fits it, Shift + 0 shows it at 100 %.
-  useEffect(() => {
-    if (showOverview) return
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || (e.code !== 'Digit1' && e.code !== 'Digit0')) return
-      if ((e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
-      e.preventDefault()
-      setZoom(e.code === 'Digit1' ? 'fit' : '100')
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [showOverview])
   const highlight = useTabHighlight(`${showOverview ? '' : activeFormat.id}|${formats.map((format) => format.id).join()}`)
   const room = { w: box.w - PADDING * 2, h: box.h - PADDING * 2 }
   const fit = useMemo(() => fitScale(shown, room.w, room.h, showOverview ? LABEL : 0), [shown, room.w, room.h, showOverview])
   // The overview always fits. One format is shown as large as fits, or at a share of its pixels.
   const zoomed = !showOverview && zoom !== 'fit'
-  const scale = zoomed && fit > 0 ? Number(zoom) / 100 : fit
+  const scale = zoomed && fit > 0 ? zoom : fit
   const scrolls = zoomed && (activeFormat.width * scale > room.w || activeFormat.height * scale > room.h)
+  const zoomIn = zoomStep(scale, 1)
+  const zoomOut = zoomStep(scale, -1)
+
+  // tldraw's zoom shortcuts, for the preview, wherever the focus is in the editor except in a
+  // text field: Cmd or Ctrl with = and −, or the bare keys, step in and out, Shift + 0 is 100 %
+  // and Shift + 1 fits. With Cmd or Ctrl the browser would zoom the page instead.
+  const zoomKeys = useRef({ zoomIn, zoomOut })
+  zoomKeys.current = { zoomIn, zoomOut }
+  useEffect(() => {
+    if (showOverview) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || (e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
+      const command = e.metaKey || e.ctrlKey
+      let next: Zoom | undefined
+      let handled = true
+      // By the key's place first: on some layouts Shift + 0 types "=".
+      if (e.shiftKey && !command && e.code === 'Digit0') next = 1
+      else if (e.shiftKey && !command && e.code === 'Digit1') next = 'fit'
+      else if (e.key === '=' || e.key === '+') next = zoomKeys.current.zoomIn
+      else if (e.key === '-') next = zoomKeys.current.zoomOut
+      else handled = false
+      if (!handled) return
+      e.preventDefault()
+      if (next !== undefined) setZoom(next)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showOverview])
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
     setDragOver(false)
     const file = e.dataTransfer.files[0]
-    if (file) onDropFile(file)
+    if (file && !readOnly) onDropFile(file)
   }
 
   const seconds = t * LOOP_SECONDS
@@ -194,7 +220,7 @@ export function Stage({
         className={dragOver ? 'ca-stage__viewport ca-stage__viewport--drop' : 'ca-stage__viewport'}
         onDragOver={(e) => {
           e.preventDefault()
-          setDragOver(true)
+          if (!readOnly) setDragOver(true)
         }}
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
@@ -228,8 +254,8 @@ export function Stage({
                     {showSafeZone && <SafeZone format={format} />}
                     {!logo && !showOverview && (
                       <div className="ca-frame__empty">
-                        <strong>Drop a logo here</strong>
-                        <span>SVG or PNG, best with a transparent background</span>
+                        <strong>{readOnly ? 'No logo yet' : 'Drop a logo here'}</strong>
+                        {!readOnly && <span>SVG or PNG, best with a transparent background</span>}
                       </div>
                     )}
                   </div>
@@ -258,7 +284,7 @@ export function Stage({
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {logo && (scrolls ? ' · Pinch over the preview to resize the logo' : ' · Scroll over the preview to resize the logo')}
+            {logo && !readOnly && (scrolls ? ' · Pinch over the preview to resize the logo' : ' · Scroll over the preview to resize the logo')}
           </div>
         )}
       </div>
@@ -293,12 +319,73 @@ export function Stage({
               </span>
             </div>
             <div className="ca-panel ca-zoom">
-              <MenuPicker id="preview-size" title="Preview size" value={zoom} items={ZOOM_ITEMS} onChange={setZoom} side="top" />
+              <ZoomMenu scale={scale} zoomIn={zoomIn} zoomOut={zoomOut} onZoom={setZoom} />
             </div>
           </>
         )}
       </div>
     </main>
+  )
+}
+
+/**
+ * tldraw's zoom menu, for the preview. The button states the size the preview has, in percent of
+ * the video's pixels, also while it is fitted; the menu has tldraw's four commands with tldraw's
+ * labels and shortcuts. tldraw's own `DefaultZoomMenu` reads the zoom from an editor's camera,
+ * which this page does not have, so this is the same button (`tlui-zoom-menu__button`) and the same
+ * menu items on the preview's size. "Zoom in" and "Zoom out" leave the menu open, as in tldraw.
+ */
+function ZoomMenu({
+  scale,
+  zoomIn,
+  zoomOut,
+  onZoom,
+}: {
+  scale: number
+  /** The sizes one step in and out, if there is one. */
+  zoomIn: number | undefined
+  zoomOut: number | undefined
+  onZoom: (zoom: Zoom) => void
+}) {
+  const value = `${Math.floor(scale * 100)}%`
+  return (
+    <TldrawUiDropdownMenuRoot id="zoom-menu">
+      <TldrawUiDropdownMenuTrigger>
+        <TldrawUiButton type="icon" className="tlui-zoom-menu__button" title={`Zoom — ${value}`} aria-label={`Zoom — ${value}`}>
+          <span style={{ flexGrow: 0, textAlign: 'center' }}>{value}</span>
+        </TldrawUiButton>
+      </TldrawUiDropdownMenuTrigger>
+      <TldrawUiDropdownMenuContent className="ca-menu" side="top" align="end" alignOffset={0} sideOffset={8}>
+        <TldrawUiMenuContextProvider type="menu" sourceId="zoom-menu">
+          <TldrawUiMenuGroup id="zoom">
+            <TldrawUiMenuItem
+              id="zoom-in"
+              label="action.zoom-in"
+              kbd="cmd+=,ctrl+=,="
+              readonlyOk
+              noClose
+              disabled={zoomIn === undefined}
+              onSelect={() => {
+                if (zoomIn !== undefined) onZoom(zoomIn)
+              }}
+            />
+            <TldrawUiMenuItem
+              id="zoom-out"
+              label="action.zoom-out"
+              kbd="cmd+-,ctrl+-,-"
+              readonlyOk
+              noClose
+              disabled={zoomOut === undefined}
+              onSelect={() => {
+                if (zoomOut !== undefined) onZoom(zoomOut)
+              }}
+            />
+            <TldrawUiMenuItem id="zoom-to-100" label="action.zoom-to-100" kbd="shift+0" readonlyOk onSelect={() => onZoom(1)} />
+            <TldrawUiMenuItem id="zoom-to-fit" label="action.zoom-to-fit" kbd="shift+1" readonlyOk onSelect={() => onZoom('fit')} />
+          </TldrawUiMenuGroup>
+        </TldrawUiMenuContextProvider>
+      </TldrawUiDropdownMenuContent>
+    </TldrawUiDropdownMenuRoot>
   )
 }
 
