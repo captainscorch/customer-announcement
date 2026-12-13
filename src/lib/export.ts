@@ -137,12 +137,17 @@ export async function encodeVideo(
   return new Blob([target.buffer!], { type: mime })
 }
 
-/** What every file of one format is called, before its ending. */
+/**
+ * What every file of one format is called, before its ending. Accents come off ("Café" gives
+ * "cafe"), every other letter stays, in any script: "Größe" gives "große", "東京" stays "東京".
+ */
 function baseNameFor(projectName: string, format: Format): string {
   const slug =
     projectName
+      .normalize('NFKD')
+      .replace(/\p{M}+/gu, '')
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
       .replace(/^-|-$/g, '') || 'logo-loop'
   return `${slug}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}`
 }

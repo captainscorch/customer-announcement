@@ -165,9 +165,28 @@ export function Editor() {
   }, [])
   useEffect(() => () => void flushSave(), [flushSave])
 
+  // The tab says which video is open.
+  useEffect(() => {
+    if (!project) return
+    const before = document.title
+    document.title = `${name.trim() || UNTITLED} · Customer announcements`
+    return () => {
+      document.title = before
+    }
+  }, [project, name])
+
   // ── Style posters ──
   // The same logo and settings in each scene, so the three cards compare like for like.
   const [stylePosters, setStylePosters] = useState<Partial<Record<SceneId, string>>>({})
+  // The posters are object URLs: the ones on show are given back when the editor goes.
+  const postersShown = useRef(stylePosters)
+  postersShown.current = stylePosters
+  useEffect(
+    () => () => {
+      for (const url of Object.values(postersShown.current)) if (url) URL.revokeObjectURL(url)
+    },
+    [],
+  )
   const posterKey = videoSettings ? JSON.stringify({ ...videoSettings, sceneId: null, formats: null }) : null
   const posterInput = useRef({ settings: videoSettings, logo })
   posterInput.current = { settings: videoSettings, logo }
@@ -363,16 +382,7 @@ export function Editor() {
     [handleFile],
   )
 
-  if (notFound) {
-    return (
-      <div className="ca-centered">
-        <p>This video does not exist.</p>
-        <Link to="/" className="tlui-button tlui-button__primary">
-          Back to all videos
-        </Link>
-      </div>
-    )
-  }
+  if (notFound) return <NotFound message="This video does not exist." />
   if (!project || !settings || !videoSettings) return null
 
   const formats = FORMATS.filter((f) => settings.formats.includes(f.id))
@@ -431,6 +441,8 @@ export function Editor() {
       <TldrawUiButton type="icon" title="All videos" tooltip="All videos" onClick={() => navigate('/')}>
         <TldrawUiButtonIcon icon="chevron-left" />
       </TldrawUiButton>
+      {/* The page's heading for screen readers; on screen the field is the title. */}
+      <h1 className="ca-visually-hidden">{current.name}</h1>
       <TextField className="ca-field--title" ariaLabel="Video name" value={name} maxLength={80} onChange={setName} />
       <span className={`ca-save ca-save--${saveState}`} aria-live="polite">
         {SAVE_LABELS[saveState]}
@@ -509,6 +521,18 @@ export function Editor() {
         onScaleLogo={scaleLogo}
         onDropFile={handleFile}
       />
+    </div>
+  )
+}
+
+/** A page for an address the app has nothing for: a deleted video, or a path that never was one. */
+export function NotFound({ message = 'There is no page here.' }: { message?: string }) {
+  return (
+    <div className="ca-centered">
+      <p>{message}</p>
+      <Link to="/" className="tlui-button tlui-button__primary">
+        Back to all videos
+      </Link>
     </div>
   )
 }

@@ -28,6 +28,8 @@ export interface ScenePreviewProps {
   restart?: unknown
   /** Force a capture path, for testing the fallback. */
   capture?: CaptureMode
+  /** What the preview shows, for screen readers: it is a picture to them. */
+  label?: string
 }
 
 /** A preview is painted for at most this many device pixels per CSS pixel, and never wider than this. */
@@ -47,7 +49,7 @@ function pixelWidthOf(host: HTMLElement): number {
  * and at 100 % alike, where a canvas at export size would be scaled by the
  * browser. It fills its parent, which should have the format's aspect ratio.
  */
-export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, capture }: ScenePreviewProps) {
+export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, capture, label }: ScenePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Stage | null>(null)
   const scene = getScene(sceneId)
@@ -130,5 +132,5 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing])
 
-  return <div ref={hostRef} className="engine-preview" />
+  return <div ref={hostRef} className="engine-preview" role="img" aria-label={label ?? `Preview, ${format.label} ${format.ratio}`} />
 }

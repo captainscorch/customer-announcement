@@ -47,6 +47,14 @@ function zoomStep(scale: number, direction: 1 | -1): number | undefined {
  * The main area: the video at the chosen format with the transport below, or stills of all chosen
  * formats side by side. Holds the playback state, so the sidebar does not re-render every frame.
  */
+/**
+ * Whether a dialog or a menu is open. The preview's shortcuts belong to the page behind it, and
+ * that page is not what the keys are meant for then.
+ */
+function overlayOpen(): boolean {
+  return !!document.querySelector('.tlui-dialog__content, [data-radix-menu-content], [data-radix-popper-content-wrapper]')
+}
+
 /** Whether the keyboard has Cmd, for the hints that name it. */
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
@@ -119,7 +127,8 @@ export function Stage({
   }, [onScaleLogo, hasLogo])
 
   const showOverview = overview && formats.length > 1
-  const shown = showOverview ? formats : [activeFormat]
+  // With no format ticked there is nothing to preview: the viewport says so instead of playing a 16:9 nobody chose.
+  const shown = formats.length === 0 ? [] : showOverview ? formats : [activeFormat]
 
   const highlight = useTabHighlight(`${showOverview ? '' : activeFormat.id}|${formats.map((format) => format.id).join()}`)
   const room = { w: box.w - PADDING * 2, h: box.h - PADDING * 2 }
@@ -131,15 +140,16 @@ export function Stage({
   const zoomOut = zoomStep(scale, -1)
 
   // tldraw's zoom shortcuts, for the preview, wherever the focus is in the editor except in a
-  // text field: Cmd or Ctrl with = and −, or the bare keys, step in and out, Shift + 0 is 100 %
-  // and Shift + 1 fits. With Cmd or Ctrl the browser would zoom the page instead.
+  // text field: = and − step in and out, Shift + 0 is 100 % and Shift + 1 fits. Cmd or Ctrl with
+  // = and − stay the browser's page zoom, which somebody who cannot read the sidebar needs.
   const zoomKeys = useRef({ zoomIn, zoomOut })
   zoomKeys.current = { zoomIn, zoomOut }
   useEffect(() => {
     if (showOverview) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey || (e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
+      if (e.altKey || overlayOpen() || (e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
       const command = e.metaKey || e.ctrlKey
+      if (command) return
       let next: Zoom | undefined
       let handled = true
       // By the key's place first: on some layouts Shift + 0 types "=".
@@ -168,9 +178,7 @@ export function Stage({
   return (
     <main className="ca-stage">
       <div className="ca-stage__top">
-        {formats.length === 0 ? (
-          <div className="ca-panel ca-panel--note">Choose a format to preview it</div>
-        ) : (
+        {formats.length === 0 ? null : (
           <TldrawUiToolbar label="Preview format" className="ca-panel ca-tabs">
             <TldrawUiToolbarToggleGroup type="single" value={showOverview ? '' : activeFormat.id} asChild>
               <TldrawUiRow>
@@ -238,6 +246,12 @@ export function Stage({
           className={zoomed ? 'ca-stage__scroll ca-stage__scroll--zoomed' : 'ca-stage__scroll'}
           style={{ padding: PADDING }}
         >
+          {formats.length === 0 && (
+            <div className="ca-stage__empty">
+              <strong>No format chosen</strong>
+              <span>Tick one under Formats to preview it</span>
+            </div>
+          )}
           {scale > 0 && (
             <div className={zoomed ? 'ca-frames ca-frames--zoomed' : 'ca-frames'} style={{ gap: GAP }}>
               {shown.map((format, index) => {
@@ -257,6 +271,7 @@ export function Stage({
                         playing={playing}
                         onTime={onTime}
                         restart={restart}
+                        label={`Preview of the video, ${format.label} ${format.ratio}`}
                       />
                     )}
                     {showSafeZone && <SafeZone format={format} />}
@@ -370,7 +385,7 @@ function ZoomMenu({
             <TldrawUiMenuItem
               id="zoom-in"
               label="action.zoom-in"
-              kbd="cmd+=,ctrl+=,="
+              kbd="="
               readonlyOk
               noClose
               disabled={zoomIn === undefined}
@@ -381,7 +396,7 @@ function ZoomMenu({
             <TldrawUiMenuItem
               id="zoom-out"
               label="action.zoom-out"
-              kbd="cmd+-,ctrl+-,-"
+              kbd="-"
               readonlyOk
               noClose
               disabled={zoomOut === undefined}
@@ -484,10 +499,17 @@ function useTabHighlight(layout: string) {
       setBox((current) => (current && current.x === next.x && current.width === next.width ? current : next))
     }
     measure()
-    // Labels change width with the fonts and with the formats that are ticked.
+    // Labels change width with the fonts and with the formats that are ticked. A tab can move
+    // while the row keeps its width (the narrow layout drops labels), so every tab is watched too.
     const observer = new ResizeObserver(measure)
     observer.observe(row)
-    return () => observer.disconnect()
+    for (const tab of row.children) observer.observe(tab)
+    let live = true
+    void document.fonts.ready.then(() => live && measure())
+    return () => {
+      live = false
+      observer.disconnect()
+    }
   }, [layout])
 
   useEffect(() => {
@@ -579,7 +601,7 @@ function usePlayback(restart: string) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
-      if (e.code !== 'Space' || /INPUT|TEXTAREA|BUTTON/.test(target.tagName) || target.isContentEditable) return
+      if (e.code !== 'Space' || /INPUT|TEXTAREA|BUTTON/.test(target.tagName) || target.isContentEditable || overlayOpen()) return
       e.preventDefault()
       setPlaying(!wanted.current)
     }

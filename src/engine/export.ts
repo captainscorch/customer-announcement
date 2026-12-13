@@ -130,10 +130,12 @@ export interface PosterOptions {
 // Posters are rendered one at a time, on stages that are kept for a moment: a
 // thumbnail after every edit, or stills of all formats side by side, should
 // not mount a new editor each time. One stage serves every size of one format.
-const POSTER_STAGES = 8
+// Each is a live tldraw editor, so few are kept: the formats of the logo in use.
+// A stage of a logo that was replaced is not needed again and goes at once.
+const POSTER_STAGES = 3
 const POSTER_STAGE_IDLE_MS = 10_000
 let posterQueue: Promise<unknown> = Promise.resolve()
-const posterStages = new Map<string, { stage: Stage; idle: ReturnType<typeof setTimeout> | null }>()
+const posterStages = new Map<string, { stage: Stage; logo: PreparedLogo | null; idle: ReturnType<typeof setTimeout> | null }>()
 
 function releasePosterStage(key: string) {
   const entry = posterStages.get(key)
@@ -157,10 +159,11 @@ export function renderPoster(
       if (entry.idle) clearTimeout(entry.idle)
       posterStages.delete(key)
     } else {
-      // The stage that was used longest ago makes room.
+      // Stages of another logo go; then the one that was used longest ago makes room.
+      for (const [other, { logo }] of posterStages) if (logo !== project.logo) releasePosterStage(other)
       if (posterStages.size >= POSTER_STAGES) releasePosterStage(posterStages.keys().next().value!)
       const stage = await mountStage(document.createElement('div'), { format, scene, logo: project.logo, settings: project.settings })
-      entry = { stage, idle: null }
+      entry = { stage, logo: project.logo, idle: null }
     }
     posterStages.set(key, entry)
     entry.stage.update({ scene, settings: project.settings })

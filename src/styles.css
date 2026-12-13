@@ -1745,6 +1745,22 @@ body {
   color: hsl(204, 4%, 45%);
 }
 
+.ca-stage__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tl-space-1);
+  height: 100%;
+  text-align: center;
+  color: var(--tl-color-text-3);
+}
+
+.ca-stage__empty strong {
+  font-weight: 600;
+  color: var(--tl-color-text-1);
+}
+
 .ca-frame__empty strong {
   font-weight: 600;
   color: hsl(0, 0%, 18%);

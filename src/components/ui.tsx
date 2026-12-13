@@ -4,7 +4,7 @@
  * an editor and so cannot be mounted here.
  */
 import { DropdownMenu } from 'radix-ui'
-import { useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -319,11 +319,18 @@ export function Toggle({
  * tldraw's slider without its tooltip. The tooltip repeats title and value ("Timeline — 5.5 s"), and
  * every slider here shows its value right beside it; it also hangs on the whole track, away from the
  * thumb. The thumb keeps the same text as its accessible name.
+ *
+ * tldraw's slider counts in steps, so a screen reader would read "40" for a size of 100 %. The
+ * label, which is the value as it is shown, becomes the thumb's `aria-valuetext`.
  */
 export function QuietSlider(props: TLUiSliderProps) {
+  const thumb = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (props.label) thumb.current?.setAttribute('aria-valuetext', props.label)
+  })
   return (
     <TldrawUiShowTooltipsProvider showTooltips={false}>
-      <TldrawUiSlider {...props} />
+      <TldrawUiSlider ref={thumb} {...props} />
     </TldrawUiShowTooltipsProvider>
   )
 }

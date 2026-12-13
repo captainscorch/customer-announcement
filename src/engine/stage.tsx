@@ -95,9 +95,22 @@ export interface Painter {
   dispose(): void
 }
 
+/**
+ * Every prepared logo by a number of its own. Two logos whose data URLs are as long and whose
+ * colors are the same are still two logos; read by length and colors, the second showed the first.
+ */
+const logoIds = new WeakMap<PreparedLogo, number>()
+let nextLogoId = 1
+function logoId(logo: PreparedLogo | null): number {
+  if (!logo) return 0
+  let id = logoIds.get(logo)
+  if (id === undefined) logoIds.set(logo, (id = nextLogoId++))
+  return id
+}
+
 /** Settings a running editor cannot change; a stage is built for one combination. */
 export function stageKey(format: Format, logo: PreparedLogo | null, settings: Settings): string {
-  return [format.id, logo?.src.length ?? 0, logo?.trace.colors.join() ?? '', settings.theme, settings.showToolbar].join('|')
+  return [format.id, logoId(logo), settings.theme, settings.showToolbar].join('|')
 }
 
 /**

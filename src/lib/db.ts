@@ -146,6 +146,19 @@ export function deleteProjectsOnExit(ids: string[]): void {
   tx.commit()
 }
 
+/**
+ * The name of a copy: "Acme copy", then "Acme copy 2", "Acme copy 3". A copy of a copy counts on
+ * from the original's name instead of growing into "Acme copy copy".
+ */
+export function copyName(name: string, taken: Iterable<string>): string {
+  const base = name.replace(/ copy(?: \d+)?$/, '')
+  const names = new Set(taken)
+  if (!names.has(`${base} copy`)) return `${base} copy`
+  let n = 2
+  while (names.has(`${base} copy ${n}`)) n++
+  return `${base} copy ${n}`
+}
+
 export async function duplicateProject(id: string): Promise<ProjectRecord | undefined> {
   const db = await dbPromise
   const source = await db.get('projects', id)
@@ -155,7 +168,7 @@ export async function duplicateProject(id: string): Promise<ProjectRecord | unde
   const copy: ProjectRecord = {
     ...fromStore(source),
     id: crypto.randomUUID(),
-    name: `${source.name} copy`,
+    name: copyName(source.name, (await db.getAll('projects')).map((project) => project.name)),
     createdAt: now,
     updatedAt: now,
   }

@@ -135,6 +135,26 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  // A file dropped where no drop zone takes it would be opened by the browser, in place of the
+  // app. The zones handle their drops and say so (preventDefault); everything else ends here.
+  useEffect(() => {
+    const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const onDragOver = (e: DragEvent) => {
+      if (e.defaultPrevented || !carriesFiles(e)) return
+      e.preventDefault()
+      e.dataTransfer!.dropEffect = 'none'
+    }
+    const onDrop = (e: DragEvent) => {
+      if (!e.defaultPrevented && carriesFiles(e)) e.preventDefault()
+    }
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [])
+
   const themeContext = useMemo(() => ({ theme, colorScheme, setColorScheme }), [theme, colorScheme, setColorScheme])
   const moreContext = useMemo(() => ({ moreOptions, setMoreOptions }), [moreOptions, setMoreOptions])
   const className = [

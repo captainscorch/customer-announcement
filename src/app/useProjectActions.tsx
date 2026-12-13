@@ -4,7 +4,7 @@ import { useAppDialogs } from '../components/dialogs'
 import { createProject, duplicateProject, putLogo, renameProject, updateProject } from '../lib/db'
 import { isAcceptedFile, prepareLogo } from '../lib/logo'
 import { loadSampleLogo, type SampleLogo } from '../lib/samples'
-import { withCustomerName, type SceneId } from '../lib/settings'
+import { nameFromLogoFile, UNTITLED, withCustomerName, type SceneId } from '../lib/settings'
 import { getFormat } from '../lib/types'
 import { useDeletions } from './deletions'
 import { renderPoster } from './engineAdapter'
@@ -65,7 +65,7 @@ export function useProjectActions() {
       async createFromFile(file: File) {
         if (!isAcceptedFile(file)) throw new Error('Please choose an SVG or PNG file.')
         const logo = await prepareLogo(file)
-        const project = await createProject(nameFromFile(file.name))
+        const project = await createProject(nameFromLogoFile(file.name) || UNTITLED)
         await putLogo(project.id, file)
         const thumbnail = await renderPoster({
           logo,
@@ -105,19 +105,4 @@ export function useProjectActions() {
     }),
     [askName, navigate, remove],
   )
-}
-
-/**
- * A video's name from its logo's file name: "acme-logo.svg" and "Acme_Logo_RGB.png" are "Acme".
- * What says nothing about the customer goes: the extension, the word "logo" and what usually
- * follows it. Lower-case words get a capital; a name that is written with capitals keeps them.
- */
-export function nameFromFile(fileName: string): string {
-  const words = fileName
-    .replace(/\.[a-z0-9]+$/i, '')
-    .split(/[\s_\-.]+/)
-    .filter(Boolean)
-  const cut = words.findIndex((word) => /^logos?$/i.test(word))
-  const kept = (cut > 0 ? words.slice(0, cut) : words.filter((word) => !/^logos?$/i.test(word))).filter((word) => !/^(rgb|cmyk|final|v?\d+)$/i.test(word))
-  return kept.map((word) => (word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word)).join(' ')
 }

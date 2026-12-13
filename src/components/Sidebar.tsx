@@ -261,7 +261,21 @@ export function Sidebar({
         />
 
         <Section title="Style" onReset={resetFor('sceneId')}>
-          <div className="ca-styles" role="radiogroup" aria-label="Style">
+          {/* A radio group as the browser's own: one tab stop, the arrow keys choose. */}
+          <div
+            className="ca-styles"
+            role="radiogroup"
+            aria-label="Style"
+            onKeyDown={(e) => {
+              const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+              if (!step) return
+              e.preventDefault()
+              const at = scenes.findIndex((scene) => scene.id === settings.sceneId)
+              const next = scenes[(at + step + scenes.length) % scenes.length]
+              update('sceneId', next.id)
+              e.currentTarget.querySelector<HTMLElement>(`[data-scene="${next.id}"]`)?.focus()
+            }}
+          >
             {scenes.map((scene) => {
               const active = scene.id === settings.sceneId
               return (
@@ -270,6 +284,8 @@ export function Sidebar({
                   className="ca-style"
                   role="radio"
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
+                  data-scene={scene.id}
                   onClick={() => update('sceneId', scene.id)}
                 >
                   <span className="ca-style__poster">
@@ -760,7 +776,7 @@ function NameTagHint({ name }: { name: string }) {
   const shown = trimmed ? fitNameTag(trimmed) : ''
   return (
     <p className="ca-section__hint" aria-live="polite">
-      {shown && shown !== trimmed ? `The name tag shows “${shown}”. A tag holds about 18 characters.` : 'On the guest’s name tag, which holds about 18 characters'}
+      {shown && shown !== trimmed ? `The name tag shows “${shown}”. A tag holds about 18 characters.` : 'On the guest’s name tag: about 18 characters'}
     </p>
   )
 }

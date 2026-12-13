@@ -98,6 +98,9 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
   return c
 }
 
+/** The largest file taken. A logo is a few hundred KB at most; the samples are under 10 KB. */
+export const MAX_FILE_BYTES = 20 * 1024 * 1024
+
 /** A file that is not a logo the app can use, with a sentence that says why. */
 export class LogoError extends Error {}
 
@@ -109,6 +112,8 @@ const UNREADABLE = 'This file could not be read. Try exporting it as a plain SVG
  * as it is: any other failure, a browser's exception in its own words, becomes `UNREADABLE`.
  */
 export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
+  // Read whole, a 50 MB PNG froze the page and went into the browser's storage, and again with every copy.
+  if (blob.size > MAX_FILE_BYTES) throw new LogoError('This file is larger than 20 MB. A logo needs far less: export it smaller, or as an SVG.')
   try {
     return await readLogo(blob)
   } catch (e) {
