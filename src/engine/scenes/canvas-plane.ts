@@ -1,4 +1,4 @@
-import { atom, type Atom, type Editor } from 'tldraw'
+import { atom, type Atom, type Editor, type TLShapeId } from 'tldraw'
 import { getFrame } from '../frame'
 import type { Pt } from '../trace'
 
@@ -195,6 +195,12 @@ function ensurePlane(editor: Editor): Plane {
     stage.prepend(style, tiles)
   }
   container.setAttribute('data-canvas-plane', '')
+  // tldraw resolves an image only once it is not culled, that is inside its own viewport. The tilted view shows the page
+  // far past that (the CSS above keeps those shapes displayed): nothing is culled while the plane is up, so an image on a
+  // neighbouring tile loads like the logo does.
+  const noneCulled = new Set<TLShapeId>()
+  const culled = Object.getOwnPropertyDescriptor(editor, 'getCulledShapes')
+  editor.getCulledShapes = () => noneCulled
 
   const plane: Plane = {
     container,
@@ -208,6 +214,8 @@ function ensurePlane(editor: Editor): Plane {
       style.remove()
       tiles.remove()
       container.removeAttribute('data-canvas-plane')
+      if (culled) Object.defineProperty(editor, 'getCulledShapes', culled)
+      else delete (editor as { getCulledShapes?: unknown }).getCulledShapes
       container.style.removeProperty('--canvas-plane')
       for (const name of UI_PROPERTIES) container.style.removeProperty(name)
       matrixOf(editor).set(null)

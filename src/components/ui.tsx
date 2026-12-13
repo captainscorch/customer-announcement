@@ -74,6 +74,11 @@ export function Row({ label, children }: { label: string; children: ReactNode })
 export interface PickerItem<T extends string> {
   value: T
   label: string
+  /** Shown after the label inside the option, e.g. the colours an option uses. */
+  extra?: ReactNode
+  /** The option's tooltip, where it says more than its label. */
+  hint?: string
+  disabled?: boolean
 }
 
 /** One of a few options, each a tldraw icon. */
@@ -144,12 +149,16 @@ export function TextPicker<T extends string>({
                 key={item.value}
                 type="icon"
                 value={item.value}
-                aria-label={`${title} — ${item.label}`}
+                aria-label={`${title} — ${item.label}${item.hint ? `, ${item.hint}` : ''}`}
+                tooltip={item.hint}
+                // Radix's toggle item takes `disabled`; tldraw's props type does not list it.
+                {...(item.disabled ? { disabled: true, 'data-disabled': '' } : {})}
                 data-state={active ? 'on' : 'off'}
                 data-isactive={active}
-                onClick={() => onChange(item.value)}
+                onClick={() => !item.disabled && onChange(item.value)}
               >
                 <TldrawUiButtonLabel>{item.label}</TldrawUiButtonLabel>
+                {item.extra}
               </TldrawUiToolbarToggleItem>
             )
           })}

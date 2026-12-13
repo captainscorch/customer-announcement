@@ -5,13 +5,13 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime, type Typing } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, type Frame } from '../frame'
-import { arc, clamp01, clearSpace, distance, glide, lerpPt, moveTime, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime } from '../motion'
+import { along, arc, clamp01, clearSpace, distance, glide, lerpPt, moveTime, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
 import { showLocalArrow } from '../cursor'
-import { drawProps, logoImageShape, LOGO_SHAPE_ID, orderKey, setCamera, setCollaborators, setNextStyles, setPointer, setScribbles, setShapes, setTool, writeFrame } from '../store'
+import { drawProps, logoImageShape, LOGO_SHAPE_ID, orderKey, setCamera, setCollaborators, setNextStyles, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
 import { planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
-import { centred, type Box, type Centred } from './placing'
+import { centred, logoAir, restingPlace, TEAM_COLORS, type Box, type Centred } from './placing'
 
 /**
  * Make Real: somebody sketches the logo, roughly, selects the sketch and
@@ -19,12 +19,13 @@ import { centred, type Box, type Centred } from './placing'
  * and the sketch is the real logo. It is tldraw's own demo of 2023, with the
  * customer's logo as the thing that is made real.
  *
- * It is one person's canvas, the viewer's, like Sketch: the pen is the draw
- * tool's cross, the selection is tldraw's own selection box with its handles,
- * and the toolbar shows the tool in hand. Select all and Delete, from the
- * keyboard, clear the canvas for the next round. Once the sketch is done the
- * hand takes the select tool from the toolbar, drags tldraw's brush over the
- * sketch, and goes on to the button: every step is the pointer's, in sight.
+ * The viewer's canvas, with the team on it: select all and Delete, from the
+ * keyboard, clear it for the next round; then Steve, Lu, Peter and the
+ * viewer sketch a part each at the same time (multiplayer, tldraw's presence
+ * cursors), so every pen keeps under the cursor's limit and the whole logo
+ * is sketched. The viewer's part is the smallest: once it is done the hand
+ * takes the select tool from the toolbar, drags tldraw's brush over the
+ * sketch, and goes on to the button. Every step is a pointer's, in sight.
  *
  * The sketch is rough on purpose, where Sketch traces: tldraw's hand-drawn
  * line instead of the solid one, no fill, and every contour a little off its
@@ -78,10 +79,6 @@ const SEAM = 0.1
 const BUTTON = { w: 100, h: 34, edge: 8, label: 'Make Real' }
 
 const CAPTION_ID = createShapeId('caption')
-/** The export's pixels per pixel of the stage, its frames per second, and the fastest a lifted pen may go: under the limit of 60 px per frame, over the 56.7 `planStrokes` gives a way that has its time. */
-const EXPORT_SCALE = 1.5
-const FPS = 30
-const WAY_LIMIT = 58
 const strokeId = (index: number) => createShapeId(`makereal-stroke-${index}`)
 
 export const makeReal: Scene = {
@@ -97,7 +94,8 @@ export const makeReal: Scene = {
     const count = fitted.contours.length
     const caption = layout.caption ? settings.caption.trim() : ''
     const button = buttonBox(frame)
-    const plan = planOf(frame, layout, fitted, settings, button, caption)
+    const names = TEAM.map((_, i) => settings.collaborators[i]?.trim() || UNNAMED)
+    const plan = planOf(frame, layout, fitted, settings, button, caption, names)
     const { strokes, typing } = plan
     const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
 
@@ -120,7 +118,7 @@ export const makeReal: Scene = {
     if (held) shapes.push(logoImageShape(editor, logo, layout.logo, 1, orderKey(count * 4)))
     else if (s >= plan.drawFrom) {
       const fade = resolveFade(span(s, plan.result, plan.holdFrom))
-      for (const item of strokes) {
+      for (const item of plan.everyStroke) {
         // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
         if (s < item.drawFrom || fade.sketch < 0.01) continue
         const done = s >= item.drawTo
@@ -136,11 +134,11 @@ export const makeReal: Scene = {
     let selected: TLShapeId[] = []
     const brush = plan.brushAt(s)
     if (s >= plan.reset && s < plan.clear) selected = caption ? [LOGO_SHAPE_ID, CAPTION_ID] : [LOGO_SHAPE_ID]
-    else if (brush) selected = strokes.filter((item) => s >= item.drawFrom && touches(brush, item, layout.logo)).map((item) => strokeId(item.index))
+    else if (brush) selected = plan.everyStroke.filter((item) => s >= item.drawFrom && touches(brush, item, layout.logo)).map((item) => strokeId(item.index))
     else if (s >= plan.select && s < plan.leaveSketch) selected = sketch
 
     // ── The hand: which tool it holds, where the pointer is and what it looks like ──
-    const drawing = s >= plan.clear && s < plan.toolClick
+    const drawing = strokes.length > 0 && s >= plan.clear && s < plan.toolClick
     const writing = !!typing && s >= plan.textFrom && s < typedBy(typing)
     const onButton = s >= plan.arrive && s < plan.leaveButton
     let pen: Pt | null = null
@@ -174,8 +172,13 @@ export const makeReal: Scene = {
       setScribbles(editor, [])
       setPointer(editor, pointer)
     })
-    // Make Real is one person's canvas.
-    setCollaborators(editor, [])
+    // The team draws with the viewer: tldraw's presence cursors, each with its name.
+    const inPicture = (p: Pt) => p.x >= 2 && p.y >= 2 && p.x <= frame.width - 14 && p.y <= frame.height - 18
+    const people: Collaborator[] = TEAM.map((id, who) => {
+      const at = plan.teamAt(who, s)
+      return { id, name: names[who], color: TEAM_COLORS[who], cursor: settings.showCursors && inPicture(at) ? at : null, selectedShapeIds: [], brush: null, scribbles: [] }
+    })
+    setCollaborators(editor, people)
     showLocalArrow(editor, true)
   },
 
@@ -249,25 +252,116 @@ interface Plan {
   /** The hand takes the text tool. */
   textFrom: number
   typing: Typing | null
+  /** The viewer's strokes. */
   strokes: Stroke[]
+  /** The viewer's and the team's strokes. */
+  everyStroke: Stroke[]
   first: Pt
   /** Where the pointer is when the pen is not on a stroke. */
   pointer(s: number): Pt
+  /** Where a team member's cursor is: 0 Steve, 1 Lu, 2 Peter. */
+  teamAt(who: number, s: number): Pt
 }
 
 const plans = new WeakMap<FittedLogo, Map<string, Plan>>()
 
+/** The team's presence ids and how many of them draw: Steve, Lu and Peter, as in the other scenes. */
+const TEAM = ['makereal-0', 'makereal-1', 'makereal-2']
+/** A collaborator's last stroke is done this long before the viewer's brush sets off. */
+const TEAM_DONE = 0.15
+/** Every hand after the first sets on this much later than the one before: four pens never start in the same frame. */
+const STAGGER = 0.06
+
+/**
+ * The logo's contours in up to `hands` groups, one per hand, each of whole
+ * shapes (an outline with its counters; an island in a counter is a shape of
+ * its own), left to right. Work is the line to draw and the way between two
+ * contours, over what the hand's window holds: `room[k]` for the k-th hand.
+ * The cuts and which group the last hand (the viewer, with the shortest
+ * window) gets are chosen so the fullest hand is least full. Returns the
+ * groups in the order of `room`; a hand without a group gets an empty one.
+ */
+function handGroups(fitted: FittedLogo, indices: number[], room: number[]): number[][] {
+  const { contours } = fitted
+  const shapesBy = new Map<number, number[]>()
+  for (const index of indices) {
+    const contour = contours[index]
+    const outline = contour.depth % 2 === 1 && contour.parent >= 0 ? contour.parent : index
+    const list = shapesBy.get(outline) ?? []
+    list.push(index)
+    shapesBy.set(outline, list)
+  }
+  const left = (list: number[]) => Math.min(...list.flatMap((index) => contours[index].points.map((p) => p.x)))
+  const shapes = [...shapesBy.values()].sort((a, b) => left(a) - left(b))
+  const n = shapes.length
+  const k = Math.min(room.length, n)
+  const out: number[][] = room.map(() => [])
+  if (!n) return out
+  const workOf = (list: number[]) =>
+    list.reduce((sum, index, i) => sum + contours[index].length + (i ? distance(contours[list[i - 1]].points[0], contours[index].points[0]) : 0), 0)
+  const run = (from: number, to: number) => workOf(shapes.slice(from, to).flat().sort((x, y) => x - y))
+  const team = room[0]
+  const viewer = room[room.length - 1]
+  // With fewer shapes than hands the team draws, the viewer watches.
+  const withViewer = k === room.length
+  // best[g][i][v]: the least fullest share for the first i shapes in g groups, v whether one of them is the viewer's.
+  const best = Array.from({ length: k + 1 }, () => Array.from({ length: n + 1 }, () => [Infinity, Infinity]))
+  const back = Array.from({ length: k + 1 }, () => Array.from({ length: n + 1 }, () => [[0, 0, 0], [0, 0, 0]]))
+  best[0][0][0] = 0
+  for (let g = 1; g <= k; g++) {
+    for (let i = g; i <= n; i++) {
+      for (let j = g - 1; j < i; j++) {
+        const w = run(j, i)
+        for (const v of [0, 1]) {
+          if (best[g - 1][j][v] === Infinity) continue
+          const asTeam = Math.max(best[g - 1][j][v], w / team)
+          if (asTeam < best[g][i][v]) {
+            best[g][i][v] = asTeam
+            back[g][i][v] = [j, v, 0]
+          }
+          if (withViewer && v === 0) {
+            const asViewer = Math.max(best[g - 1][j][0], w / viewer)
+            if (asViewer < best[g][i][1]) {
+              best[g][i][1] = asViewer
+              back[g][i][1] = [j, 0, 1]
+            }
+          }
+        }
+      }
+    }
+  }
+  const groups: { list: number[]; viewer: boolean }[] = []
+  let i = n
+  let v = withViewer ? 1 : 0
+  for (let g = k; g >= 1; g--) {
+    const [j, before, mine] = back[g][i][v]
+    groups.unshift({ list: shapes.slice(j, i).flat().sort((x, y) => x - y), viewer: mine === 1 })
+    i = j
+    v = before
+  }
+  let t = 0
+  for (const group of groups) {
+    if (group.viewer) out[room.length - 1] = group.list
+    else out[t++] = group.list
+  }
+  return out
+}
+
 /**
  * The beats of a round, counted back from the second the logo stands: the
- * fade, the busy button, the click, the way to the button, select all. What
- * is left between Delete and that is the pen's.
+ * fade, the busy button, the click, the way to the button, the brush, the
+ * select tool. The sketch is four hands at once: the team's three draw the
+ * larger parts until the viewer's brush sets off, the viewer the smallest,
+ * until its hand has to go for the select tool. Every pen keeps under the
+ * cursor's limit; a part that does not fit its window loses its smallest
+ * shapes, counters first (`planStrokes`).
  *
  * A caption is written after the click, while the button is busy and the
  * logo comes: the hand is free then, and the pen keeps its time. It may
  * still be written while the logo stands, and is done before the loop's seam.
  */
-function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Settings, button: Box, caption: string): Plan {
-  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, button, caption, settings.speed, settings.strokeSize, settings.colorSource, settings.paletteColor])
+function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Settings, button: Box, caption: string, names: string[]): Plan {
+  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, button, caption, names, settings.speed, settings.strokeSize, settings.colorSource, settings.paletteColor])
   let cached = plans.get(fitted)
   if (!cached) plans.set(fitted, (cached = new Map()))
   const hit = cached.get(key)
@@ -307,41 +401,69 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
 
   // Specks are left out: a dot of a few pixels is nothing a hand sketches.
   const speck = fitted.height * fitted.height * 0.003
-  let all = fitted.contours.flatMap((contour, index) => (contour.area >= speck ? [index] : []))
+  // A thin line is no speck: its length counts.
+  let all = fitted.contours.flatMap((contour, index) => (contour.area >= speck || contour.length >= fitted.height * 0.6 ? [index] : []))
   if (!all.length) all = fitted.contours.map((_, index) => index)
-  const byArea = [...all].sort((x, y) => fitted.contours[y].area - fitted.contours[x].area)
-  /** The sketch of the `count` largest contours: the pen's window ends where the way to the button begins. */
-  const sketchOf = (count: number) => {
-    const kept = new Set(byArea.slice(0, count))
-    const indices = all.filter((index) => kept.has(index))
-    const first = indices.length ? toPage(fitted.contours[indices[0]].points[0]) : { x: layout.logo.x, y: layout.logo.y }
-    const last = indices.length ? toPage(fitted.contours[indices[indices.length - 1]].points[0]) : first
-    const penTo = Math.max(drawFrom + 0.3, toolClick - TOOL_CLICK - (tool ? reach(last, tool) : reach(last, brushA)) - LIFT)
-    // tldraw's hand-drawn line, no fill, whatever the settings say about Sketch's strokes.
-    const strokes = planStrokes(fitted, { ...settings, fill: 'none', dash: 'draw' }, { from: drawFrom, to: penTo, indices })
-    // Lifted off, the pen is a cursor: how fast its fastest way from one contour to the next is, in px per frame of the export.
-    // `planStrokes` lifts the pen for a moment first and then moves it at the steady pace.
-    const lift = strokes.length > 1 ? Math.min(TEMPO[settings.speed].lift, ((penTo - drawFrom) * 0.15) / (strokes.length - 1)) : 0
-    const fastest = Math.max(0, ...strokes.map((stroke) => (stroke.from ? (distance(stroke.from, stroke.contour.points[0]) * PEAK.steady * EXPORT_SCALE) / Math.max(1e-3, stroke.drawFrom - stroke.travelFrom - lift) / FPS : 0)))
-    return { first, last, penTo, strokes, fastest }
-  }
-  // A rough sketch needs no detail. Where the pen's window is too short for every contour's way at a cursor's speed,
-  // the smallest contours are left out until it is not; they come with the logo.
-  let sketch = sketchOf(all.length)
-  if (sketch.fastest > WAY_LIMIT) {
-    let enough = 1
-    let tooMany = all.length
-    while (tooMany - enough > 1) {
-      const count = (enough + tooMany) >> 1
-      if (sketchOf(count).fastest > WAY_LIMIT) tooMany = count
-      else enough = count
+  // tldraw's hand-drawn line, no fill, whatever the settings say about Sketch's strokes.
+  const sketchSettings: Settings = { ...settings, fill: 'none', dash: 'draw' }
+  const penToFor = (last: Pt) => Math.max(drawFrom + 0.3, toolClick - TOOL_CLICK - (tool ? reach(last, tool) : reach(last, brushA)) - LIFT)
+  // What each hand's window holds, in px of line: the team's from the pen's start to the brush, the viewer's to the way to the select tool.
+  const teamTo = brushFrom - TEAM_DONE
+  const viewerTo = penToFor({ x: layout.logo.x + layout.logo.w / 2, y: layout.logo.y + layout.logo.h / 2 })
+  const groups = handGroups(fitted, all, [...TEAM.map(() => teamTo - drawFrom), Math.max(0.3, viewerTo - drawFrom)])
+  // A team member without a part watches; the viewer without one only selects.
+  const teamGroups = groups.slice(0, TEAM.length).filter((group) => group.length)
+  const viewerGroup = groups[TEAM.length]
+
+  // ── The viewer's part: the window ends where the hand has to set out for the select tool ──
+  let strokes: Stroke[] = []
+  let penTo = drawFrom
+  if (viewerGroup.length) {
+    let last = toPage(fitted.contours[viewerGroup[viewerGroup.length - 1]].points[0])
+    for (let tries = 0; tries < 3; tries++) {
+      penTo = penToFor(last)
+      strokes = planStrokes(fitted, sketchSettings, { from: drawFrom, to: penTo, indices: viewerGroup })
+      const actual = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : last
+      if (distance(actual, last) < 1) break
+      last = actual
     }
-    sketch = sketchOf(enough)
   }
-  const { penTo, strokes } = sketch
-  // Where the pen leaves out contours, the first and last drawn are what the hand goes to and comes from.
-  const first = strokes.length ? toPage(strokes[0].contour.points[0]) : sketch.first
-  const last = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : sketch.last
+
+  // ── The team's parts: each from its resting place, drawn until the brush sets off, and back ──
+  const keep = [logoAir(layout.logo), { box: button, air: 12 }]
+  if (layout.caption) keep.push({ box: { x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 }, air: 6 })
+  const taken: { at: Pt; name: string }[] = [{ at: rest, name: UNNAMED }]
+  const L = layout.logo
+  const clearAround = clearSpace(L) + 8
+  const wishes: Pt[][] = [
+    [{ x: L.x - clearAround - 70, y: L.y + L.h * 0.3 }, { x: L.x + L.w * 0.1, y: L.y - clearAround - 40 }, { x: L.x - 40, y: L.y + L.h + clearAround }],
+    [{ x: L.x + L.w * 0.45, y: L.y - clearAround - 40 }, { x: L.x + L.w + clearAround, y: L.y - 20 }, { x: L.x + L.w * 0.6, y: L.y + L.h + clearAround }],
+    [{ x: L.x + L.w + clearAround, y: L.y + L.h * 0.3 }, { x: L.x + L.w * 0.8, y: L.y - clearAround - 40 }, { x: L.x + L.w + clearAround, y: L.y + L.h }],
+  ]
+  const rests = TEAM.map((_, who) => {
+    const at = restingPlace(frame, names[who], wishes[who], keep, taken)
+    taken.push({ at, name: names[who] })
+    return at
+  })
+  const team = teamGroups.map((indices, k) => {
+    // Nobody reaches into the logo before select all: the way to the part starts with it, and the pen when the way is done.
+    const start = toPage(fitted.contours[indices[0]].points[0])
+    const from = Math.max(drawFrom + STAGGER * (k + 1), beats.reset + go(rests[k], start))
+    const teamStrokes = planStrokes(fitted, sketchSettings, { from, to: teamTo, indices })
+    const first = teamStrokes.length ? toPage(teamStrokes[0].contour.points[0]) : rests[k]
+    const lastPt = teamStrokes.length ? toPage(teamStrokes[teamStrokes.length - 1].contour.points[0]) : rests[k]
+    const done = teamStrokes.length ? teamStrokes[teamStrokes.length - 1].drawTo : from
+    // To the part while the canvas is cleared; back to the resting place by the time the logo stands, a slow walk rather than a wait.
+    const legs: Leg[] = [
+      { from: Math.max(SEAM, from - go(rests[k], first)), to: from, a: rests[k], b: first },
+      { from: done + LIFT, to: Math.max(done + LIFT + go(lastPt, rests[k]), Math.min(beats.holdFrom, done + LIFT + 1.6)), a: lastPt, b: rests[k] },
+    ]
+    return { strokes: teamStrokes, from, done, legs }
+  })
+
+  // Where the viewer's pen leaves out contours, the first and last drawn are what the hand goes to and comes from.
+  const first = strokes.length ? toPage(strokes[0].contour.points[0]) : brushA
+  const last = strokes.length ? toPage(strokes[strokes.length - 1].contour.points[0]) : brushA
   const brushTo = (s: number) => lerpPt(brushA, brushB, steady(span(s, brushFrom, select)))
 
   // After the click: over to the caption's line with the text tool, or off the button once the logo stands.
@@ -354,16 +476,24 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
   // Without a caption the hand stays on the button until the logo stands, or leaves earlier where the way to its resting place takes longer than is left.
   const leaveButton = line ? textFrom : Math.max(click + PRESS + 0.12, Math.min(beats.holdFrom + 0.15, LOOP_SECONDS - SEAM - 0.05 - go(target, rest)))
   const homeAt = Math.min(LOOP_SECONDS - SEAM, leaveButton + go(target, rest))
-  // In the lead-in the pointer goes over to where the first stroke begins; nobody sees the select tool's arrow.
+  // In the lead-in the pointer goes over to where the first stroke begins.
   // It is there when the pen goes down, not sooner: a wide logo's first stroke is a long way from where the hand rests.
   const landAt = drawFrom - 0.04
   const approach = Math.max(SEAM, landAt - go(home, first))
+  const penStrokes = (list: Stroke[], s: number): Pt | null => {
+    for (const item of list) {
+      if (s < item.travelFrom || s >= item.drawTo) continue
+      if (s >= item.drawFrom) return toPage(pointOnLoop(item.contour.points, item.progress(s)))
+      return item.from ? lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s)) : toPage(item.contour.points[0])
+    }
+    return null
+  }
 
   const plan: Plan = {
     reset: beats.reset,
     clear,
     drawFrom,
-    penTo,
+    penTo: strokes.length ? penTo : drawFrom,
     toolClick,
     select,
     brushAt: (s) => (s >= brushFrom && s < select ? boxOf(brushA, brushTo(s)) : null),
@@ -376,6 +506,7 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
     textFrom,
     typing,
     strokes,
+    everyStroke: [...strokes, ...team.flatMap((member) => member.strokes)],
     first,
     pointer(s) {
       if (s < approach) return home
@@ -389,6 +520,13 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
       if (s < leaveButton) return sweep(brushB, target, span(s, select + SET_OUT, arrive))
       if (line && off) return s < lineAt + 0.1 ? glide(target, line, span(s, textFrom, lineAt)) : glide(line, off, span(s, lineAt + 0.1, lineAt + 0.35), 0)
       return glide(target, rest, span(s, leaveButton, homeAt))
+    },
+    teamAt(who, s) {
+      const member = team[who]
+      if (!member) return rests[who]
+      if (s >= member.from && s < member.done) return penStrokes(member.strokes, s) ?? along(member.legs, s)
+      if (s >= member.done && s < member.done + LIFT) return member.legs[1].a
+      return along(member.legs, s)
     },
   }
   if (cached.size >= 8) cached.delete(cached.keys().next().value!)
@@ -460,6 +598,9 @@ function roughOf(fitted: FittedLogo): FittedLogo {
 
 // ─────────────────────────── The button ───────────────────────────
 
+/** tldraw.com's `--tla-color-primary-hover` (its `useUITheme` stylesheet, light and dark theme). */
+const PRIMARY_HOVER = { light: '#3a88ee', dark: '#1471eb' }
+
 type ButtonState = 'off' | 'on' | 'hover' | 'pressed' | 'busy'
 
 const buttons = new WeakMap<Editor, { el: HTMLElement; label: HTMLElement; spinner: SVGElement; shown: string }>()
@@ -515,7 +656,8 @@ function showButton(editor: Editor, box: Box, state: ButtonState, busyFor: numbe
   }
   // tldraw's spinner turns once a second.
   const turn = state === 'busy' ? Math.round((busyFor * 360) % 360) : 0
-  const shown = [box.x, box.y, state, turn].join()
+  const dark = button.el.closest('.tl-theme__dark') !== null
+  const shown = [box.x, box.y, state, turn, dark].join()
   if (button.shown === shown) return
   button.shown = shown
   const { el, label, spinner } = button
@@ -524,9 +666,9 @@ function showButton(editor: Editor, box: Box, state: ButtonState, busyFor: numbe
   el.style.width = `${box.w}px`
   el.style.height = `${box.h}px`
   const off = state === 'off'
-  // Hovered and pressed as the app's own main buttons: tldraw's hover and press tints over its blue (`.ca-solid`).
-  const tint = state === 'hover' ? 'var(--tl-color-muted-2)' : state === 'pressed' ? 'var(--tl-color-muted-1)' : 'transparent'
-  el.style.background = off ? 'var(--tl-color-muted-2)' : `linear-gradient(${tint}, ${tint}), var(--tl-color-selected)`
+  // As tldraw.com's main buttons (and the app's `.ca-solid`): its blue, and its own hover blue while hovered; tldraw.com
+  // has no pressed colour, so the press keeps the hover blue. Literal here, as the engine also runs without the app's CSS.
+  el.style.background = off ? 'var(--tl-color-muted-2)' : state === 'hover' || state === 'pressed' ? PRIMARY_HOVER[dark ? 'dark' : 'light'] : 'var(--tl-color-primary)'
   el.style.color = off ? 'var(--tl-color-text-3)' : 'var(--tl-color-selected-contrast)'
   label.style.opacity = state === 'busy' ? '0' : '1'
   spinner.style.display = state === 'busy' ? '' : 'none'

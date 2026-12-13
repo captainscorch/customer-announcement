@@ -230,6 +230,8 @@ export interface Build {
   whole: number
   /** Who does what, from whoever stands furthest left to whoever stands furthest right. One entry for one pair of hands. */
   jobs: (Job | null)[]
+  /** Shapes on the neighbouring tiles, the same in every frame: what lies there ready, see `SceneOptions.scenery`. */
+  neighbours?: TLShapePartial[]
 }
 
 /** Where a build takes place. */
@@ -248,6 +250,8 @@ export interface Site {
   hands: 1 | 2 | 3
   /** The page as the picture shows it at second `q`. */
   view(q: number): Affine
+  /** The grid of tiles, for what lies on the neighbours. */
+  grid: Grid
 }
 
 /** The grid of tiles in the editor's coordinates, for a scene that puts something on the neighbours. */
@@ -313,10 +317,11 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         fitted: fitLogo(logo, here.w, STROKE_WIDTH[settings.strokeSize] + 1),
         hands: workers.length >= 3 ? 3 : workers.length === 1 ? 1 : 2,
         view,
+        grid: { home: layout.home, period: layout.period, tile: layout.tile },
       })
       const jobOf = (i: number) => build.jobs[workers.indexOf(i)] ?? null
 
-      const shapes: TLShapePartial[] = [...(options.scenery?.({ home: layout.home, period: layout.period, tile: layout.tile }, settings) ?? []), ...build.shapes(s)]
+      const shapes: TLShapePartial[] = [...(options.scenery?.({ home: layout.home, period: layout.period, tile: layout.tile }, settings) ?? []), ...(build.neighbours ?? []), ...build.shapes(s)]
 
       // ── The eraser on the tile behind ──
       // A sweep of the hand: soft at both ends.

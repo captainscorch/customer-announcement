@@ -186,6 +186,26 @@ export function Sidebar({
   // In ink the pen draws in tldraw's black, whatever color is set here: the row would change nothing.
   const inked = isInked(logo, settings)
 
+  // "From logo" shows the colours it takes from the logo. A logo of black and white alone has none to give: the option is off then.
+  const brandColors = logo?.brandColors ?? []
+  const colorSourceItems = COLOR_SOURCE_ITEMS.map((item) =>
+    item.value !== 'logo' || !logo
+      ? item
+      : brandColors.length
+        ? {
+            ...item,
+            hint: `Uses ${brandColors.map((color) => color.toUpperCase()).join(', ')}`,
+            extra: (
+              <span className="ca-swatches ca-swatches--inline" aria-hidden>
+                {brandColors.map((color) => (
+                  <span key={color} className="ca-swatch" style={{ background: color }} />
+                ))}
+              </span>
+            ),
+          }
+        : { ...item, hint: 'Black and white only', disabled: settings.colorSource !== 'logo' },
+  )
+
   const lookKeys: (keyof Settings)[] = ['colorSource', 'paletteColor', 'theme', 'strokeSize', 'showTldrawMark']
   if (uses('fill')) lookKeys.push('fill')
   if (uses('dash')) lookKeys.push('dash')
@@ -320,7 +340,7 @@ export function Sidebar({
               <TextPicker
                 title="Color"
                 value={settings.colorSource}
-                items={COLOR_SOURCE_ITEMS}
+                items={colorSourceItems}
                 onChange={(v) => update('colorSource', v)}
               />
             </Row>
@@ -605,20 +625,6 @@ function LogoSection({
       {/* Said before the upload and beside what was detected, not only once a file went wrong. */}
       <p className="ca-section__hint">A transparent SVG or PNG works best</p>
 
-
-      {logo && (
-        <Row label="Brand colors">
-          {logo.brandColors.length ? (
-            <span className="ca-swatches">
-              {logo.brandColors.map((color) => (
-                <span key={color} className="ca-swatch" style={{ background: color }} title={color.toUpperCase()} />
-              ))}
-            </span>
-          ) : (
-            <span className="ca-muted ca-row__text">Black and white only</span>
-          )}
-        </Row>
-      )}
 
       {/* Whenever the logo is of one color, not only while it is hard to see: a white mark can be switched at any time. */}
       {inkable && (

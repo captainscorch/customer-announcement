@@ -71,31 +71,38 @@ body {
 /* ── Buttons ── */
 
 /*
- * The main action: tldraw's selected-tool look. Hovered and pressed, it takes the tints tldraw lays
- * over any hovered (`--tl-color-muted-2`) and pressed (`--tl-color-muted-1`) button, over its blue:
- * neither the SDK's filled tool nor tldraw.com's `tla-button__primary` has a blue of its own for them.
+ * The main action, as tldraw.com's `._ctaButton`: its blue (`--tl-color-primary`) in a layer behind
+ * the label, and on hover tldraw.com's `--tla-color-primary-hover` in its place. The values are
+ * tldraw.com's own (`useUITheme` stylesheet, `.tla-theme__light` and `.tla-theme__dark`). tldraw.com
+ * defines no pressed colour for it, so a pressed button keeps the hover colour.
  */
+.tl-theme__light {
+  --tla-color-primary-hover: #3a88ee;
+}
+
+.tl-theme__dark {
+  --tla-color-primary-hover: #1471eb;
+}
+
 .ca-solid {
-  --ca-solid-tint: transparent;
   color: var(--tl-color-selected-contrast);
   padding: 0 16px;
 }
 
 .ca-solid::after {
-  background:
-    linear-gradient(var(--ca-solid-tint), var(--ca-solid-tint)),
-    var(--tl-color-selected);
+  background: var(--tl-color-primary);
   opacity: 1;
 }
 
 @media (hover: hover) {
-  .ca-solid:not(:disabled, [data-disabled]):hover {
-    --ca-solid-tint: var(--tl-color-muted-2);
+  .ca-solid:not(:disabled, [data-disabled]):hover::after {
+    background: var(--tla-color-primary-hover);
   }
 }
 
-.ca-solid:not(:disabled, [data-disabled]):active {
-  --ca-solid-tint: var(--tl-color-muted-1);
+/* Pressed, the hover colour stays: tldraw.com has no pressed colour, and tldraw's grey press tint would cover the blue. */
+.ca-solid:not(:disabled, [data-disabled]):active::after {
+  background: var(--tla-color-primary-hover);
 }
 
 .ca-solid:disabled::after {
@@ -1503,6 +1510,17 @@ body {
   display: flex;
   gap: var(--tl-space-2);
   padding-right: var(--tl-space-4);
+}
+
+/* Inside the "From logo" option: small dots after the label. */
+.ca-swatches--inline {
+  gap: 3px;
+  padding: 0 0 0 var(--tl-space-2);
+}
+
+.ca-swatches--inline .ca-swatch {
+  width: 10px;
+  height: 10px;
 }
 
 .ca-swatch {

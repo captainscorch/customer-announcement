@@ -4,12 +4,14 @@ import type { Settings } from '../../../lib/settings'
 import { LOOP_SECONDS } from '../../../lib/types'
 import { captionShapes } from '../../caption'
 import { getFrame, type Frame } from '../../frame'
-import { along, hand, lerpPt, moveTime, PEAK, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
-import { logoImageShape, orderKey, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../../store'
+import { along, distance, hand, lerpPt, moveTime, partialLoop, PEAK, pointOnLoop, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
+import { drawProps, eraserScribble, logoImageShape, orderKey, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../../store'
+import { fitLogo, type FittedLogo } from '../../fit'
+import { PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../../strokes'
 import type { Pt } from '../../trace'
 import type { Scene } from '../../types'
 import { centred, TEAM_COLORS, type Box } from '../placing'
-import { arrowProps, buildWorld, NOTE, noteProps, ring, strokeProps, tick, type World } from './world'
+import { arrowProps, buildWorld, NOTE, noteProps, type World } from './world'
 
 /**
  * Zoom Out: the logo stands on a canvas that is far larger than the picture.
@@ -24,15 +26,17 @@ import { arrowProps, buildWorld, NOTE, noteProps, ring, strokeProps, tick, type 
  * keep their size on the screen at every zoom, as they do in tldraw, and that
  * is what makes the wide view read as people at work around the logo.
  *
- * The loop is the zoom: out and in by the same curve. Nothing is taken away
- * and nothing is built, so the logo is on screen for all eight seconds, at
- * full size for as long as it stands in the other scenes. What the three do
- * while the camera is out is undone while it is in: at 100 % none of their
- * cells is in the picture (`world.ts`), and the board is back as it was when
- * the camera leaves again.
+ * The loop is the zoom: out and in by the same curve. At the far view the
+ * third of the team comes over and erases the logo; while the camera zooms
+ * back in they draw its outlines with the draw tool, and the real logo takes
+ * the drawing's place as the camera arrives. The pen is timed on the screen,
+ * not on the page (`drawingOf`): far out it covers a lot of page in a frame,
+ * close in it slows down, so no frame of the export sees it go faster than a
+ * cursor may. What the other two do while the camera is out is undone while
+ * it is in: at 100 % none of their cells is in the picture (`world.ts`), and
+ * the board is back as it was when the camera leaves again.
  *
- * The caption stands with the logo. Nobody writes it: in this scene nothing
- * is written twice.
+ * The caption stands with the logo and is not erased: nobody writes it again.
  */
 
 /** The widest view. 25 % is a step of tldraw's zoom. */
@@ -68,8 +72,6 @@ const TEAM = ['zoom-1', 'zoom-2', 'zoom-3']
 const CAPTION_ID = createShapeId('caption')
 const LINK_IDS = [createShapeId('world-link-1'), createShapeId('world-link-2')]
 const NEW_NOTE_ID = createShapeId('world-new-note')
-const TICK_ID = createShapeId('world-pen-tick')
-const RING_ID = createShapeId('world-pen-ring')
 const NEW_NOTE_WORD = 'nice!'
 
 export const zoomOut: Scene = {
@@ -87,11 +89,35 @@ export const zoomOut: Scene = {
     const page = editor.getCurrentPageId()
     const { world, work } = boardOf(editor, page, frame, anchor, settings.speed)
     const out = s >= beats.reset && s < beats.holdFrom
+    const fitted = fitLogo(logo, layout.logo.w, STROKE_WIDTH[settings.strokeSize] + 1)
+    const drawing = drawingOf(world, frame, layout.logo, anchor, fitted, settings)
 
     // ── The board, with what the three have done to it since the camera left ──
     const shapes: TLShapePartial[] = out ? world.shapes.map((shape) => (shape.id === world.jobs.notes.note ? { ...shape, ...work.noteAt(s) } : shape)) : [...world.shapes]
     if (out) shapes.push(...work.shapes(s, page, world.layers))
-    shapes.push(logoImageShape(editor, logo, layout.logo, 1, orderKey(world.layers + 20)))
+    // The logo until the eraser lifts, the drawing after, the real logo again as the camera arrives.
+    const fade = resolveFade(span(s, drawing.resolveFrom, beats.holdFrom))
+    const logoOpacity = s < drawing.cleared || s >= beats.holdFrom ? 1 : s >= drawing.resolveFrom ? fade.logo : 0
+    if (s >= drawing.cleared && s < beats.holdFrom && fade.sketch >= 0.01) {
+      const count = fitted.contours.length
+      const u = drawing.tau(s)
+      for (const item of drawing.strokes) {
+        if (u < item.drawFrom) continue
+        const done = u >= item.drawTo
+        shapes.push({
+          id: createShapeId(`zoom-stroke-${item.index}`),
+          type: 'draw',
+          x: layout.logo.x,
+          y: layout.logo.y,
+          parentId: page,
+          index: orderKey(world.layers + 30 + item.contour.depth * count + item.index),
+          opacity: s >= drawing.resolveFrom ? fade.sketch : 1,
+          props: drawProps(done ? item.contour.points : partialLoop(item.contour.points, item.progress(u)), item.style, done),
+        } as TLShapePartial)
+      }
+    }
+    // Below 1 % it is left out: Chrome composites a near-zero layer differently afterwards.
+    if (logoOpacity >= 0.01) shapes.push(logoImageShape(editor, logo, layout.logo, logoOpacity, orderKey(world.layers + 20)))
     if (layout.caption) shapes.push(...captionShapes(CAPTION_ID, settings.caption.trim(), layout.caption, 'black', null, s, orderKey(world.layers + 21)))
 
     // ── People: the three at their work. The logo says whose it is: no cursor carries the customer's name. ──
@@ -99,8 +125,9 @@ export const zoomOut: Scene = {
       id,
       name: settings.collaborators[who]?.trim() || UNNAMED,
       color: TEAM_COLORS[who],
-      cursor: settings.showCursors ? work.cursor(who, s) : null,
-      selectedShapeIds: out ? work.selected(who, s) : [],
+      cursor: settings.showCursors ? (who === ERASER ? drawing.cursor(s) : work.cursor(who, s)) : null,
+      selectedShapeIds: out && who !== ERASER ? work.selected(who, s) : [],
+      scribbles: who === ERASER ? drawing.scribbles(s) : [],
     }))
 
     writeFrame(editor, () => {
@@ -168,28 +195,18 @@ function boardOf(editor: Editor, page: TLParentId, frame: Frame, anchor: Pt, spe
   return made
 }
 
-/** The first share `p` of an open line, by its points; the last point is where the pen is. */
-function partial(points: Pt[], p: number): Pt[] {
-  const f = Math.min(1, Math.max(0, p)) * (points.length - 1)
-  const whole = Math.floor(f)
-  const drawn = points.slice(0, whole + 1)
-  if (whole < points.length - 1) drawn.push(lerpPt(points[whole], points[whole + 1], f - whole))
-  return drawn
-}
-
-const last = (points: Pt[]) => points[points.length - 1]
-
 /** A place inside a cell, as near to `p` as the cell allows: where somebody waits. */
 const within = (cell: Box, p: Pt): Pt => ({ x: Math.min(Math.max(p.x, cell.x + 20), cell.x + cell.w - 150), y: Math.min(Math.max(p.y, cell.y + 20), cell.y + cell.h - 50) })
 
 /**
- * What the three do while the camera is out, each two things, one after the
+ * What two of the three do while the camera is out, each two things, one after the
  * other and spread over the time there is:
  *
  * 1. draws the two arrows the flow chart lacks, with the arrow tool;
  * 2. picks a sticky note up and sets it down at a free place on the wall,
  *    then puts a new one where it was and writes on it;
- * 3. ticks a box of the list with the pen, then draws a ring around its title.
+ *
+ * The third erases the logo and draws it (`drawingOf`).
  *
  * Each of them waits in their own cell before and after, so nobody is in the
  * picture when the camera is at 100 %.
@@ -202,7 +219,7 @@ function workOf(world: World, speed: Settings['speed']): Work {
   const from = beats.reset + beats.zoom * WORK
   const to = beats.holdFrom - beats.zoom * WORK
   const length = to - from
-  const { flow, notes, list } = world.jobs
+  const { flow, notes } = world.jobs
 
   // ── 1: two arrows ──
   const [first, second] = flow.links
@@ -235,35 +252,10 @@ function workOf(world: World, speed: Settings['speed']): Work {
     { from: typed + 0.3, to: typed + 0.3 + go(spot, wall), a: spot, b: wall },
   ]
 
-  // ── 3: a tick, a ring ──
-  const tickLine = tick({ x: 0, y: 0, w: list.box.w, h: list.box.h })
-  const ringLine = ring({ x: 0, y: 0, w: list.title.w, h: list.title.h })
-  const onTick = (p: Pt) => ({ x: list.box.x + p.x, y: list.box.y + p.y })
-  const onRing = (p: Pt) => ({ x: list.title.x + p.x, y: list.title.y + p.y })
-  const chair = within(list.cell, { x: list.box.x + 230, y: list.box.y + 130 })
-  const p1 = from + 0.6
-  const p1End = p1 + 0.4
-  const p2 = Math.max(from + length * 0.5 + 0.2, p1End + 0.2 + go(onTick(tickLine[tickLine.length - 1]), onRing(ringLine[0])))
-  const p2End = p2 + Math.max(0.8, (Math.PI * (list.title.w + list.title.h)) / 2 / (limit * 0.8))
-  const penner: Leg[] = [
-    { from: p1 - go(chair, onTick(tickLine[0])), to: p1, a: chair, b: onTick(tickLine[0]) },
-    { from: p2 - go(onTick(tickLine[tickLine.length - 1]), onRing(ringLine[0])), to: p2, a: onTick(tickLine[tickLine.length - 1]), b: onRing(ringLine[0]) },
-    { from: p2End + 0.25, to: p2End + 0.25 + go(onRing(ringLine[ringLine.length - 1]), chair), a: onRing(ringLine[ringLine.length - 1]), b: chair },
-  ]
-  /** The pen's lines as far as they are drawn at `s`. */
-  const tickAt = (s: number) => partial(tickLine, steady(span(s, p1, p1End)))
-  const ringAt = (s: number) => partial(ringLine, steady(span(s, p2, p2End)))
-
   return {
     cursor(who, s) {
       if (who === 0) return along(linker, s)
-      if (who === 1) return along(mover, s)
-      if (s >= p1 && s < p1End) return onTick(last(tickAt(s)))
-      if (s >= p2 && s < p2End) return onRing(last(ringAt(s)))
-      // Between two lines the pen is where the first one ended.
-      if (s >= p1End && s < penner[1].from) return onTick(tickLine[tickLine.length - 1])
-      if (s >= p2End && s < penner[2].from) return onRing(ringLine[ringLine.length - 1])
-      return along(penner, s)
+      return along(mover, s)
     },
     selected(who, s) {
       if (who === 0) return s >= a1 && s < a1End + 0.15 ? [LINK_IDS[0]] : s >= a2 && s < a2End + 0.15 ? [LINK_IDS[1]] : []
@@ -292,9 +284,176 @@ function workOf(world: World, speed: Settings['speed']): Work {
         const word = s < n2 + 0.15 ? '' : NEW_NOTE_WORD.slice(0, count)
         added.push({ id: NEW_NOTE_ID, type: 'note', x: Math.round(notes.from.x), y: Math.round(notes.from.y), parentId: page, index: orderKey(layers + 3), props: { ...noteProps('light-violet', ''), richText: toRichText(word) } } as TLShapePartial)
       }
-      if (s >= p1) added.push({ id: TICK_ID, type: 'draw', x: list.box.x, y: list.box.y, parentId: page, index: orderKey(layers + 4), props: strokeProps(s >= p1End ? tickLine : tickAt(s), 'green', 'xl', false, s >= p1End) } as TLShapePartial)
-      if (s >= p2) added.push({ id: RING_ID, type: 'draw', x: list.title.x, y: list.title.y, parentId: page, index: orderKey(layers + 5), props: strokeProps(s >= p2End ? ringLine : ringAt(s), 'red', 'l', false, s >= p2End) } as TLShapePartial)
       return added
     },
   }
 }
+
+// ─────────────────────────── The logo, erased and drawn ───────────────────────────
+
+/** The third of the team erases the logo and draws it. */
+const ERASER = 2
+/** The fastest the pen and the eraser go on the screen, in CSS px a second: 52.5 px per frame of a 1080p export. */
+const SCREEN_LIMIT = 1050
+/** The eraser's way over the logo, in CSS px of the page a second at its peak; at the far view a quarter of that on the screen. */
+const ERASE_SPEED = 2600
+/** tldraw's scribble manager ticks 60 times a second; the eraser's trail keeps 8 ticks of positions. */
+const TICK = 1 / 60
+const TRAIL = 8
+
+interface Drawing {
+  /** The eraser lifts: the logo is gone. */
+  cleared: number
+  /** The drawing becomes the real logo, until the camera is in. */
+  resolveFrom: number
+  strokes: Stroke[]
+  /** The pen's clock: strokes are planned in it, see `drawingOf`. */
+  tau(s: number): number
+  cursor(s: number): Pt
+  scribbles(s: number): ReturnType<typeof eraserScribble>[]
+}
+
+const drawings = new WeakMap<FittedLogo, Map<string, Drawing>>()
+
+/**
+ * The logo erased at the far view and drawn while the camera comes back in.
+ *
+ * The camera moves the drawing on the screen as much as the pen does: a point
+ * at distance r from the anchor moves r·dz/dt on the screen while the zoom
+ * changes, and a pen that covers v px of page moves z·v on it. So the pen's
+ * page speed may be (SCREEN_LIMIT − R·|dz/dt|)/z at most, R the logo's reach
+ * from the anchor. The strokes are planned in a clock of their own, τ, that
+ * runs at that limit over `PEN_LIMIT`: planned at `PEN_LIMIT` in τ, the pen
+ * never passes the screen's limit in the video's time. Far out τ runs four
+ * times as fast, close in slower than the video.
+ */
+function drawingOf(world: World, frame: Frame, logo: Box, anchor: Pt, fitted: FittedLogo, settings: Settings): Drawing {
+  const key = JSON.stringify([frame.width, frame.height, logo, anchor, settings.speed, settings.strokeSize, settings.colorSource, settings.paletteColor, settings.dash, world.jobs.list.cell])
+  let cached = drawings.get(fitted)
+  if (!cached) drawings.set(fitted, (cached = new Map()))
+  const hit = cached.get(key)
+  if (hit) return hit
+
+  const beats = BEATS[settings.speed]
+  const toPage = (p: Pt) => ({ x: logo.x + p.x, y: logo.y + p.y })
+  const zoomOf = (s: number) => zoomAt(s, beats)
+  const reach = Math.hypot(Math.max(anchor.x - logo.x, logo.x + logo.w - anchor.x), Math.max(anchor.y - logo.y, logo.y + logo.h - anchor.y))
+  /** The fastest a hand may move over the page at second s, by the rule above. */
+  const pageLimit = (s: number) => {
+    const z = zoomOf(s)
+    const dz = Math.abs(zoomOf(s + 1 / 240) - zoomOf(s - 1 / 240)) * 120
+    return Math.max(80, (SCREEN_LIMIT - reach * dz) / z)
+  }
+  /** A way over the page at the screen's limit, from `from` on: the second it ends. */
+  const wayFrom = (from: number, length: number, peak = PEAK.hand) => {
+    let s = from
+    let done = 0
+    const step = 1 / 240
+    while (done < length * peak && s < LOOP_SECONDS) {
+      done += pageLimit(s) * step
+      s += step
+    }
+    return Math.max(s, from + 0.3)
+  }
+
+  // ── Out to the logo while the camera zooms out, the eraser over it at the far view ──
+  const chair = within(world.jobs.list.cell, { x: world.jobs.list.box.x + 230, y: world.jobs.list.box.y + 130 })
+  const far = beats.reset + beats.zoom
+  // A zig-zag over the logo, left to right, above the caption.
+  const zig: Pt[] = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ x: logo.x - 10 + ((logo.w + 20) * i) / 6, y: i % 2 ? logo.y + logo.h + 6 : logo.y - 6 }))
+  const zigLength = zig.slice(1).reduce((sum, p, i) => sum + distance(zig[i], p), 0)
+  const eraseFrom = far + 0.1
+  const eraseTo = eraseFrom + Math.max(0.45, (zigLength * PEAK.steady) / ERASE_SPEED)
+  // The way out from the chair: along the zoom out, timed backwards so it arrives as the camera stands.
+  const outFrom = Math.max(beats.reset + beats.zoom * WORK, eraseFrom - 0.1 - travelTime(chair, zig[0], 0.4, SPEED.cursor * PAGE_SPEED * 2))
+
+  // ── The drawing: from the eraser's end until the real logo takes its place ──
+  const resolveFrom = beats.holdFrom - RESOLVE
+  const firstGuess = toPage(fitted.contours[0]?.points[0] ?? { x: 0, y: 0 })
+  const drawFrom = wayFrom(eraseTo + 0.1, distance(zig[zig.length - 1], firstGuess))
+  // τ by second, sampled at 240 a second.
+  const STEP = 1 / 240
+  const samples: number[] = [0]
+  for (let s = drawFrom; s < resolveFrom; s += STEP) samples.push(samples[samples.length - 1] + (pageLimit(s) / PEN_LIMIT) * STEP)
+  const tau = (s: number) => {
+    if (s <= drawFrom) return (s - drawFrom) * (pageLimit(drawFrom) / PEN_LIMIT)
+    const f = (s - drawFrom) / STEP
+    const i = Math.min(samples.length - 2, Math.floor(f))
+    return samples[i] + (samples[i + 1] - samples[i]) * Math.min(1, f - i)
+  }
+  const drawTau = samples[samples.length - 1] - 0.15
+  // The outlines in tldraw's hand-drawn line, as in the other scenes; no fill, it is a drawing to be made real.
+  const strokes = planStrokes(fitted, { ...settings, fill: 'none' }, { from: 0, to: drawTau, limit: PEN_LIMIT })
+  const first = strokes.length ? toPage(strokes[0].contour.points[0]) : firstGuess
+  const lastStroke = strokes[strokes.length - 1]
+  const penEnd = lastStroke ? toPage(lastStroke.contour.points[0]) : first
+  // The second the pen lifts, back in the video's time.
+  let lifted = drawFrom
+  while (lifted < resolveFrom && tau(lifted) < (lastStroke?.drawTo ?? 0)) lifted += STEP
+
+  // ── Off once the logo stands: out of the picture the shortest way at a cursor's limit (at 100 % the page is the
+  // screen). Out there the cursor is in no frame; the loop finds it in its chair again, off the picture as well ──
+  const tagged = { left: -24, top: -44, right: frame.width + 150, bottom: frame.height + 24 }
+  const exits: Pt[] = [
+    { x: tagged.left, y: penEnd.y },
+    { x: tagged.right, y: penEnd.y },
+    { x: penEnd.x, y: tagged.top },
+    { x: penEnd.x, y: tagged.bottom },
+  ]
+  // The nearest edge, on the chair's side where that is not much further.
+  const toward = (p: Pt) => distance(penEnd, p) + 0.25 * distance(p, chair)
+  const exit = exits.reduce((best, p) => (toward(p) < toward(best) ? p : best), exits[0])
+  // A moment after the logo stands, or sooner where the way out would run into the seam.
+  const outTime = travelTime(penEnd, exit, 0.4, SPEED.cursor)
+  const homeFrom = Math.max(lifted + 0.05, Math.min(beats.holdFrom + 0.15, LOOP_SECONDS - 0.4 - outTime))
+  const exitAt = homeFrom + outTime
+  const legs: Leg[] = [
+    { from: outFrom, to: eraseFrom, a: chair, b: zig[0] },
+    { from: eraseTo + 0.1, to: drawFrom, a: zig[zig.length - 1], b: first },
+    { from: homeFrom, to: exitAt, a: penEnd, b: exit, pace: (k) => 2 * hand(k / 2) },
+  ]
+  const eraserAt = (s: number) => {
+    const k = steady(span(s, eraseFrom, eraseTo)) * (zig.length - 1)
+    const i = Math.min(zig.length - 2, Math.floor(k))
+    return lerpPt(zig[i], zig[i + 1], k - i)
+  }
+
+  const drawing: Drawing = {
+    cleared: eraseTo,
+    resolveFrom,
+    strokes,
+    tau,
+    cursor(s) {
+      if (s >= eraseFrom && s < eraseTo) return eraserAt(s)
+      if (s >= eraseTo && s < eraseTo + 0.1) return zig[zig.length - 1]
+      if (s >= drawFrom && s < lifted) {
+        const u = tau(s)
+        let at = first
+        for (const item of strokes) {
+          if (u < item.travelFrom) break
+          const start = toPage(item.contour.points[0])
+          if (u < item.drawFrom) at = item.from ? lerpPt(toPage(item.from), start, item.way(u)) : start
+          else if (u < item.drawTo) at = toPage(pointOnLoop(item.contour.points, item.progress(u)))
+          else at = start
+        }
+        return at
+      }
+      if (s >= lifted && s < homeFrom) return penEnd
+      return along(legs, s)
+    },
+    scribbles(s) {
+      if (s < eraseFrom || s >= eraseTo + TRAIL * TICK) return []
+      const gone = s >= eraseTo ? Math.floor((s - eraseTo) / TICK) + 1 : 0
+      const end = Math.min(s, eraseTo)
+      const trail: Pt[] = []
+      for (let j = TRAIL - gone; j >= 0; j--) if (end - j * TICK >= eraseFrom) trail.push(eraserAt(end - j * TICK))
+      return trail.length > 1 ? [eraserScribble('zoom-eraser', trail)] : []
+    },
+  }
+  if (cached.size >= 8) cached.delete(cached.keys().next().value!)
+  cached.set(key, drawing)
+  return drawing
+}
+
+/** The drawing becomes the real logo, as in every scene. */
+const RESOLVE = 0.4
