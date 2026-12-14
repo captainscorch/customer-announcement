@@ -89,7 +89,7 @@ export const LOGO_SCALE_MARKS = [
   { value: 1, label: 'M', name: 'Medium' },
   { value: 1.2, label: 'L', name: 'Large' },
 ] as const
-/** How close to a mark a dragged thumb or a pinched size is pulled onto it. */
+/** How close to a mark a dragged thumb is pulled onto it. */
 export const LOGO_SCALE_SNAP = 0.03
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -116,16 +116,6 @@ export const DEFAULT_SETTINGS: Settings = {
 export function clampLogoScale(value: number): number {
   const stepped = Math.round(value / LOGO_SCALE_STEP) * LOGO_SCALE_STEP
   return Number(Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, stepped)).toFixed(2))
-}
-
-/**
- * The size for a position that was pinched to: a mark while the position is within
- * `LOGO_SCALE_SNAP` of it, the nearest step otherwise. The position itself moves on freely, so
- * pinching further leaves the mark again.
- */
-export function magneticLogoScale(position: number): number {
-  const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - position) <= LOGO_SCALE_SNAP)
-  return mark ? mark.value : clampLogoScale(position)
 }
 
 /** Keeps a caption on one line and inside the limit. */

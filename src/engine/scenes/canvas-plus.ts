@@ -1,7 +1,7 @@
 import { createShapeId, type TLShapeId, type TLShapePartial } from 'tldraw'
 import { along, bowAround, clearSpace, entering, hand, leaving, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
 import { logoImageShape, orderKey } from '../store'
-import { planStrokes } from '../strokes'
+import { PEN_LIMIT, planStrokes } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
 import { byShapes, canvasScene, halves, LOGO_ID, penJob, STAGGER, RESOLVE, sketchBuild, strokeId, strokeShapes, type Act, type Build, type Half, type Job, type Site } from './canvas'
@@ -179,10 +179,16 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
   const penTo = brushStart - 0.05
   // With three pairs of hands, two pens share the drawn part, shape by shape; the second sets on a moment later.
   const pens = site.hands === 3 ? byShapes(site.logo.trace, right.contours) : [right.contours]
-  const penPlans = pens.map((indices, k) => {
+  const windows = pens.map((indices, k) => {
     const from = plan.drawFrom + k * STAGGER
-    return { from, strokes: planStrokes(fitted, settings, { from, to: penTo - k * 0.12, indices }) }
+    const to = penTo - k * 0.12
+    return { indices, from, to, limit: penLimit(site, from, to) }
   })
+  // A mark too long to be drawn by then, the pen at its limit all the way, is drawn in its place, as in Canvas: the
+  // select and move would leave the pen too little time.
+  const length = (indices: number[]) => indices.reduce((sum, index) => sum + fitted.contours[index].length, 0)
+  if (windows.some((pen) => length(pen.indices) / pen.limit > pen.to - pen.from)) return null
+  const penPlans = windows.map(({ indices, from, to, limit }) => ({ from, strokes: planStrokes(fitted, settings, { from, to, indices, limit }) }))
   const strokes = penPlans.flatMap((pen) => pen.strokes)
   // The fetched part is finished: the real logo's piece, a crop of its image, as Together's fetched parts are.
   const ids = (list: typeof strokes): TLShapeId[] => list.map((stroke) => strokeId(stroke.index))
@@ -238,6 +244,27 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
   }
 }
 
+/**
+ * The pen's limit on the page while it draws on the tile ahead. The picture shows the page through the view: zoomed in
+ * (a 9:16 picture zooms in on a tall or compact logo), the pen's speed in the picture is its speed on the page times
+ * the zoom, and while the camera still glides the page's own motion adds to it. Both are taken from the limit, so the
+ * pen stays under the cap in the picture.
+ */
+function penLimit(site: Site, from: number, to: number): number {
+  let zoom = 1
+  let glide = 0
+  const step = 1 / 30
+  let before = project(site.view(from), site.next)
+  for (let q = from; q <= to; q += step) {
+    const m = site.view(q)
+    zoom = Math.max(zoom, Math.hypot(m.a, m.b), Math.hypot(m.c, m.d))
+    const at = project(m, site.next)
+    glide = Math.max(glide, Math.hypot(at.x - before.x, at.y - before.y) / step)
+    before = at
+  }
+  return Math.max(PEN_LIMIT * 0.5, Math.min(PEN_LIMIT, SPEED.cap * 0.97 - glide)) / zoom
+}
+
 /** A single mark: one draws it a little off its place, the other selects the drawing and moves it home. */
 function singleMark(site: Site): Build {
   const { settings, plan, next, fitted } = site
@@ -253,10 +280,16 @@ function singleMark(site: Site): Build {
   const penTo = click - 0.35
   // With three pairs of hands, two pens share the mark, shape by shape, where it has more than one.
   const pens = site.hands === 3 ? byShapes(site.logo.trace, fitted.contours.map((_, index) => index)) : [fitted.contours.map((_, index) => index)]
-  const penPlans = pens.map((indices, k) => {
+  const windows = pens.map((indices, k) => {
     const from = plan.drawFrom + k * STAGGER
-    return { from, strokes: planStrokes(fitted, settings, { from, to: penTo - k * 0.12, indices }) }
+    const to = penTo - k * 0.12
+    return { indices, from, to, limit: penLimit(site, from, to) }
   })
+  // A mark too long to be drawn by then, the pen at its limit all the way, is drawn in its place, as in Canvas: the
+  // select and move would leave the pen too little time.
+  const length = (indices: number[]) => indices.reduce((sum, index) => sum + fitted.contours[index].length, 0)
+  if (windows.some((pen) => length(pen.indices) / pen.limit > pen.to - pen.from)) return sketchBuild(site)
+  const penPlans = windows.map(({ indices, from, to, limit }) => ({ from, strokes: planStrokes(fitted, settings, { from, to, indices, limit }) }))
   const strokes = penPlans.flatMap((pen) => pen.strokes)
 
   const origin = (s: number): Pt => {

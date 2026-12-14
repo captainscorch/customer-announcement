@@ -285,10 +285,11 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
     apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
       const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS
       const beats = PLANS[settings.speed]
-      const layout = composition(editor, logo, settings, beats, options.tallTilt)
       const frame = getFrame(editor)
-      // Nobody on the tile ahead picks up a tool before its toolbar is there, whole and in the picture.
-      const bar = toolbarTimes(layout, beats, frame)
+      // Nobody on the tile ahead picks up a tool before its toolbar is there, whole and in the picture. A 9:16 view
+      // zoomed in for a tall or compact logo can keep that toolbar out of the picture until the camera has landed, past
+      // the time for drawing: the zoom is then taken back until the toolbar is there when the drawing is due.
+      const { layout, bar } = tallComposition(editor, logo, settings, beats, frame, options.tallTilt)
       const plan = { ...beats, drawFrom: Math.max(beats.drawFrom, bar.appears + BAR_APPEAR.time + BAR_BEFORE) }
       const { erase, travel, limit } = plan
       const look = tileLook(editor, settings, layout)
@@ -502,6 +503,32 @@ function barCorners(bar: Rect, matrix: Affine, pivot: Pt, at: Pt, rise = 0): Pt[
     const y = p.y - pivot.y
     return { x: matrix.a * x + matrix.c * y + at.x, y: matrix.b * x + matrix.d * y + at.y + rise }
   })
+}
+
+/** The tilted share of the picture a 9:16 layout takes back to, step by step, until its toolbar is there in time. */
+const TALL_TILT_STEP = 0.85
+const tallTilts = new WeakMap<PreparedLogo, Map<string, number | undefined>>()
+
+/**
+ * The layout and the toolbar's times, with the largest `tallTilt` up to the scene's own at which the toolbar on the
+ * tile ahead is whole in the picture by the plan's first stroke. Found once per logo, picture and settings, so every
+ * frame of the loop has the same layout.
+ */
+function tallComposition(editor: Editor, logo: PreparedLogo, settings: Settings, beats: Plan, frame: Frame, tallTilt?: number) {
+  const key = `${frame.width}x${frame.height}|${JSON.stringify(settings)}`
+  let known = tallTilts.get(logo)
+  if (!known) tallTilts.set(logo, (known = new Map()))
+  const ready = (bar: { appears: number }) => bar.appears + BAR_APPEAR.time + BAR_BEFORE <= beats.drawFrom
+  if (!known.has(key)) {
+    let tilt = tallTilt
+    for (let i = 0; tilt !== undefined && i < 12; i++) {
+      if (ready(toolbarTimes(composition(editor, logo, settings, beats, tilt), beats, frame))) break
+      tilt *= TALL_TILT_STEP
+    }
+    known.set(key, tilt)
+  }
+  const layout = composition(editor, logo, settings, beats, known.get(key))
+  return { layout, bar: toolbarTimes(layout, beats, frame) }
 }
 
 /**

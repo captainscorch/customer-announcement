@@ -8,9 +8,10 @@ import puppeteer from 'puppeteer-core'
 export const BASE = process.env.ENGINE_URL ?? 'http://localhost:5173'
 /**
  * A folder of logos that are not in the repository, for a check with a real mark: `LOGO_DIR=/path`. A file in it is
- * served to the harness as if it lay in test/fixtures/logos, so `--logos=<file name without ending>` finds it.
+ * served to the harness as if it lay in test/fixtures/logos, so `--logos=<file name without ending>` finds it. Read
+ * when a page opens, so a script can set it from its own arguments.
  */
-const LOGO_DIR = process.env.LOGO_DIR ?? ''
+const logoDir = () => process.env.LOGO_DIR ?? ''
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 export async function launch({ width = 1920, height = 1080 } = {}) {
@@ -32,6 +33,7 @@ export async function openHarness(browser, query) {
     if (!text.includes('[vite]') && !text.includes('React DevTools')) console.log('  [page]', text.slice(0, 300))
   })
   page.on('pageerror', (error) => console.log('  [pageerror]', error.message))
+  const LOGO_DIR = logoDir()
   if (LOGO_DIR) {
     await page.setRequestInterception(true)
     page.on('request', (request) => {

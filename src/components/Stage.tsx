@@ -28,14 +28,16 @@ const GAP = 24
 /** Height of the caption under each frame in the overview. */
 const LABEL = 28
 
-/** The most one pinch event changes the logo's size by. */
-const MAX_PINCH_STEP = 0.05
-
 /** How large the preview is shown: as large as fits, or at a share of the video's pixels (1 is 100 %). */
 type Zoom = 'fit' | number
 
 /** Where "Zoom in" and "Zoom out" stop: the steps of tldraw's camera between 10 and 200 %. */
 const ZOOM_STEPS = [0.1, 0.25, 0.5, 1, 2]
+const ZOOM_MIN = ZOOM_STEPS[0]
+const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1]
+/** A pinch or a Cmd/Ctrl wheel: tldraw's share of a zoom per pixel, and its most per event (10 px). */
+const WHEEL_ZOOM_PER_PIXEL = 0.01
+const WHEEL_ZOOM_MAX_PIXELS = 10
 
 /** The next step above or below a scale, if there is one. A fitted preview is between two steps. */
 function zoomStep(scale: number, direction: 1 | -1): number | undefined {
@@ -66,7 +68,6 @@ export function Stage({
   activeFormat,
   onSelectFormat,
   showSafeZone,
-  onScaleLogo,
   onDropFile,
   onChange,
   readOnly = false,
@@ -80,11 +81,10 @@ export function Stage({
   activeFormat: Format
   onSelectFormat: (id: string) => void
   showSafeZone: boolean
-  onScaleLogo: (delta: number) => void
   onDropFile: (file: File) => void
   /** Changes a setting: the contrast notice's ways out. */
   onChange?: <K extends keyof Settings>(key: K, value: Settings[K]) => void
-  /** Only to look at: the logo is neither resized by pinching nor replaced by a dropped file. */
+  /** Only to look at: no dropped file replaces the logo. */
   readOnly?: boolean
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -109,28 +109,6 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  // Pinch over the viewport to resize the logo, as tldraw zooms its canvas: a trackpad's pinch
-  // comes as a wheel with Ctrl, and a wheel with Cmd or Ctrl held counts the same, as in tldraw.
-  // Plain scrolling is left alone, so fingers can rest and move on the trackpad over the preview
-  // without the size jumping; a zoomed preview scrolls as any page does. Two percent for every
-  // pixel of pinch, and no more than 5 % at once. A change by accident is one Cmd or Ctrl + Z
-  // away: the editor records one pinch as one step of undo.
-  const hasLogo = !!logo
-  useEffect(() => {
-    const el = viewportRef.current
-    if (!el || !hasLogo || readOnly) return
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return
-      e.preventDefault()
-      // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
-      const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
-      const delta = -pixels * 0.02
-      onScaleLogo(Math.max(-MAX_PINCH_STEP, Math.min(MAX_PINCH_STEP, delta)))
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [onScaleLogo, hasLogo, readOnly])
-
   const showOverview = overview && formats.length > 1
   // With no format ticked there is nothing to preview: the viewport says so instead of playing a 16:9 nobody chose.
   const shown = formats.length === 0 ? [] : showOverview ? formats : [activeFormat]
@@ -144,9 +122,74 @@ export function Stage({
   const zoomIn = zoomStep(scale, 1)
   const zoomOut = zoomStep(scale, -1)
 
+  // A new size keeps one point of the frame where it was on screen: the pointer's for a pinch, the
+  // middle of the viewport for a key or the menu, as tldraw zooms its camera. The point is taken
+  // before the size changes and the scroll moved to it once the frame has its new size.
+  const anchor = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null)
+  const zoomTo = useCallback((next: Zoom, at?: { x: number; y: number }) => {
+    const scroller = scrollRef.current
+    const frame = scroller?.querySelector<HTMLElement>('.ca-frame')
+    if (scroller && frame) {
+      const view = scroller.getBoundingClientRect()
+      const point = at ?? { x: view.left + view.width / 2, y: view.top + view.height / 2 }
+      const box = frame.getBoundingClientRect()
+      anchor.current = { fx: (point.x - box.left) / box.width, fy: (point.y - box.top) / box.height, x: point.x, y: point.y }
+    }
+    setZoom(next)
+  }, [])
+  useLayoutEffect(() => {
+    const at = anchor.current
+    anchor.current = null
+    const scroller = scrollRef.current
+    const frame = scroller?.querySelector<HTMLElement>('.ca-frame')
+    if (!at || !scroller || !frame) return
+    const box = frame.getBoundingClientRect()
+    scroller.scrollLeft += box.left + at.fx * box.width - at.x
+    scroller.scrollTop += box.top + at.fy * box.height - at.y
+  })
+
+  // Gestures over the preview, as over tldraw's canvas. A pinch, which a trackpad sends as a wheel
+  // with Ctrl, and a wheel with Cmd or Ctrl held zoom the preview at the pointer, between the zoom
+  // menu's 10 and 200 %. A plain wheel or two fingers pan a preview that is larger than its area
+  // (the browser scrolls it) and do nothing otherwise. Safari's own gesture events are taken from
+  // the page, as tldraw takes them, so a pinch never zooms the page.
+  const gesture = useRef({ scale, showOverview: false })
+  gesture.current = { scale, showOverview }
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) {
+        if (!el.querySelector('.ca-stage__scroll--zoomed')) e.preventDefault()
+        return
+      }
+      e.preventDefault()
+      if (gesture.current.showOverview) return
+      // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
+      const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
+      const step = Math.max(-WHEEL_ZOOM_MAX_PIXELS, Math.min(WHEEL_ZOOM_MAX_PIXELS, pixels)) * WHEEL_ZOOM_PER_PIXEL
+      const current = gesture.current.scale
+      const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, current * (1 - step)))
+      if (Math.abs(next - current) < 0.0001) return
+      // Several events can come before the next render: each goes on from the last.
+      gesture.current.scale = next
+      zoomTo(next, { x: e.clientX, y: e.clientY })
+    }
+    const onGesture = (e: Event) => {
+      if (el.contains(e.target as Node)) e.preventDefault()
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, onGesture)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.removeEventListener(type, onGesture)
+    }
+  }, [zoomTo])
+
   // tldraw's zoom shortcuts, for the preview, wherever the focus is in the editor except in a
-  // text field: = and − step in and out, Shift + 0 is 100 % and Shift + 1 fits. Cmd or Ctrl with
-  // = and − stay the browser's page zoom, which somebody who cannot read the sidebar needs.
+  // text field: Cmd or Ctrl with = and −, or the bare keys, step in and out, Shift + 0 is 100 %
+  // and Shift + 1 fits. With Cmd or Ctrl the browser would zoom the page instead, so the keys are
+  // taken from it, as tldraw's canvas takes them.
   const zoomKeys = useRef({ zoomIn, zoomOut })
   zoomKeys.current = { zoomIn, zoomOut }
   useEffect(() => {
@@ -154,7 +197,6 @@ export function Stage({
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey || overlayOpen() || (e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
       const command = e.metaKey || e.ctrlKey
-      if (command) return
       let next: Zoom | undefined
       let handled = true
       // By the key's place first: on some layouts Shift + 0 types "=".
@@ -165,11 +207,11 @@ export function Stage({
       else handled = false
       if (!handled) return
       e.preventDefault()
-      if (next !== undefined) setZoom(next)
+      if (next !== undefined) zoomTo(next)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [showOverview])
+  }, [showOverview, zoomTo])
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -314,7 +356,7 @@ export function Stage({
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {logo && !readOnly && ` · Pinch to resize the logo, ${IS_MAC ? '⌘' : 'Ctrl'} + Z to undo`}
+            {!readOnly && ` · Pinch or ${IS_MAC ? '⌘' : 'Ctrl'} + scroll to zoom`}
           </div>
         )}
       </div>
@@ -349,7 +391,7 @@ export function Stage({
               </span>
             </div>
             <div className="ca-panel ca-zoom">
-              <ZoomMenu scale={scale} zoomIn={zoomIn} zoomOut={zoomOut} onZoom={setZoom} />
+              <ZoomMenu scale={scale} zoomIn={zoomIn} zoomOut={zoomOut} onZoom={zoomTo} />
             </div>
           </>
         )}
@@ -391,7 +433,7 @@ function ZoomMenu({
             <TldrawUiMenuItem
               id="zoom-in"
               label="action.zoom-in"
-              kbd="="
+              kbd="cmd+=,ctrl+=,="
               readonlyOk
               noClose
               disabled={zoomIn === undefined}
@@ -402,7 +444,7 @@ function ZoomMenu({
             <TldrawUiMenuItem
               id="zoom-out"
               label="action.zoom-out"
-              kbd="-"
+              kbd="cmd+-,ctrl+-,-"
               readonlyOk
               noClose
               disabled={zoomOut === undefined}

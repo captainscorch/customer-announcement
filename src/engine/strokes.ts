@@ -119,6 +119,13 @@ export const PEN_LIMIT = 1100
  * the steady pace of a stroke. At 1.4 times the time the two peaks meet.
  */
 const PEN_UP = 1.4
+/**
+ * The longest, in seconds, a filled shape may cover one of its counters before the pen starts to cut it out. Above
+ * it the counters are drawn before the outline (see `planStrokes`).
+ */
+const COVER_MOST = 1
+/** A plan drawn in that order keeps the pen at least this much under its limit (the share of time its strokes get). */
+const REORDER_STRETCH = 1.05
 /** No way between two contours is shorter than a frame of the video. */
 const SHORTEST_WAY = 1 / 30
 /**
@@ -272,38 +279,67 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   if (option.outlines) for (let i = 0; i < fills.length; i++) fills[i] = 'none'
   // A thin shape drawn as a line has no fill; a thin ring drawn without its counter neither.
   for (const item of drawnList) if (item.open || (option.lines && thin(item.index) && holesOf(item.index).length)) fills[item.index] = 'none'
-  const contours = drawnList.map((item) => item.contour)
-  indices = drawnList.map((item) => item.index)
-  const gaps = Math.max(0, contours.length - 1)
-  const lift = liftOf(contours.length, option.lift)
   // Mostly even, with a soft start and stop; how soft is the hand's character, and how much of it the window leaves.
   const pace = (k: number) => k * (1 - option.swing) + hand(k) * option.swing
 
   // ── Times: a stroke takes time by its length, a way at least what a cursor needs for it ──
-  const draws = contours.map((contour) => drawTime(contour.length, option.swing))
-  const across = drawnList.map((item, i) => (i ? distance(endOf(drawnList[i - 1]), item.contour.points[0]) : 0))
-  const least = drawnList.map((item, i) => (i ? wayTime(endOf(drawnList[i - 1]), item.contour.points[0]) : 0))
-  const drawn = draws.reduce((sum, d) => sum + d, 0)
-  // First as if a way were a stroke of its length; then no way shorter than a cursor needs, and the strokes keep their share.
-  const meanSpeed = contours.reduce((sum, contour) => sum + contour.length, 0) / (drawn || 1)
-  const spare = Math.max(0, length - lift * gaps - drawn - least.reduce((sum, w) => sum + w, 0))
-  const even = across.map((way, i) => (i ? Math.max(least[i], (PEN_UP * way) / meanSpeed) : 0))
-  const extra = even.reduce((sum, w, i) => sum + w - least[i], 0)
-  // The ways get what is spare, up to their even share; the strokes the rest.
-  const k = extra > 0 ? Math.min(1, (spare * MOST_UP.ways) / extra) : 0
-  const ways = even.map((w, i) => least[i] + (w - least[i]) * k)
-  // At least 1 wherever the window holds the largest outline at the limit; the strokes always end with the window.
-  const stretch = Math.max(0.05, (length - lift * gaps - ways.reduce((sum, w) => sum + w, 0)) / (drawn || 1))
+  const timing = (list: Drawn) => {
+    const contours = list.map((item) => item.contour)
+    const gaps = Math.max(0, contours.length - 1)
+    const lift = liftOf(contours.length, option.lift)
+    const draws = contours.map((contour) => drawTime(contour.length, option.swing))
+    const across = list.map((item, i) => (i ? distance(endOf(list[i - 1]), item.contour.points[0]) : 0))
+    const least = list.map((item, i) => (i ? wayTime(endOf(list[i - 1]), item.contour.points[0]) : 0))
+    const drawn = draws.reduce((sum, d) => sum + d, 0)
+    // First as if a way were a stroke of its length; then no way shorter than a cursor needs, and the strokes keep their share.
+    const meanSpeed = contours.reduce((sum, contour) => sum + contour.length, 0) / (drawn || 1)
+    const spare = Math.max(0, length - lift * gaps - drawn - least.reduce((sum, w) => sum + w, 0))
+    const even = across.map((way, i) => (i ? Math.max(least[i], (PEN_UP * way) / meanSpeed) : 0))
+    const extra = even.reduce((sum, w, i) => sum + w - least[i], 0)
+    // The ways get what is spare, up to their even share; the strokes the rest.
+    const k = extra > 0 ? Math.min(1, (spare * MOST_UP.ways) / extra) : 0
+    const ways = even.map((w, i) => least[i] + (w - least[i]) * k)
+    // At least 1 wherever the window holds the largest outline at the limit; the strokes always end with the window.
+    const stretch = Math.max(0.05, (length - lift * gaps - ways.reduce((sum, w) => sum + w, 0)) / (drawn || 1))
+    let cursor = from
+    const slots = list.map((_, i) => {
+      const travelFrom = i === 0 ? (approach ?? cursor) : cursor
+      const setOut = cursor + (i ? lift : 0)
+      const drawFrom = setOut + ways[i]
+      const drawTo = drawFrom + draws[i] * stretch
+      cursor = drawTo
+      return { travelFrom, setOut, drawFrom, drawTo }
+    })
+    return { slots, stretch }
+  }
+  const planned = timing(drawnList)
+  let slots = planned.slots
+  const stretch = planned.stretch
 
-  let cursor = from
-  const slots = indices.map((_, i) => {
-    const travelFrom = i === 0 ? (approach ?? cursor) : cursor
-    const setOut = cursor + (i ? lift : 0)
-    const drawFrom = setOut + ways[i]
-    const drawTo = drawFrom + draws[i] * stretch
-    cursor = drawTo
-    return { travelFrom, setOut, drawFrom, drawTo }
+  // A filled shape takes its fill as it closes and covers its counters until the pen cuts them out, one after the
+  // other. Where the last of them would wait longer than a hand plausibly needs to get there (a disc with three long
+  // bars, drawn slowly), the counters are drawn first and the outline closes around them: each stroke is its own
+  // layer and a counter's lies above its outline's, so the fill goes in under the holes and never over them.
+  const late = new Set<number>()
+  drawnList.forEach((item, i) => {
+    if (shapeOf(item.index) !== item.index || fills[item.index] === 'none') return
+    const waits = drawnList.flatMap((other, j) => (shapeOf(other.index) === item.index && j > i ? [slots[j].drawFrom - slots[i].drawTo] : []))
+    if (waits.length && Math.max(...waits) > COVER_MOST) late.add(item.index)
   })
+  if (late.size) {
+    const order = indices.filter((index) => !(shapeOf(index) !== index && late.has(shapeOf(index))))
+    for (const outline of late) order.splice(order.indexOf(outline), 0, ...indices.filter((index) => index !== outline && shapeOf(index) === outline))
+    // Only where the pen stays at least 5 % under its limit, or no faster than it was: the ways from one contour to the
+    // next differ in the new order, and a scene may move the drawing under the pen, which adds to its speed.
+    const reordered = shape(order, option)
+    const timed = timing(reordered)
+    if (timed.stretch >= Math.min(REORDER_STRETCH, stretch)) {
+      drawnList = reordered
+      slots = timed.slots
+    }
+  }
+  indices = drawnList.map((item) => item.index)
+
   const strokes = drawnList.map((item, i): Stroke => {
     const { index, contour, open } = item
     const { travelFrom, setOut, drawFrom, drawTo } = slots[i]

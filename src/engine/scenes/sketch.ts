@@ -112,12 +112,17 @@ export const sketch: Scene = {
     const limit = SPEED.cursor * TEMPO[settings.speed].haste
 
     // ── The pen's way: rest → first point → strokes → rest. While the logo stands, the pen stands beside it. ──
-    // The way in is timed for the first contour; where that one is left out, the first drawn one is near it in the logo.
+    // The way in is timed for the first contour, then for the one the plan starts with, where that is further: a plan
+    // may leave the first contour out or start with a counter.
     const first = count ? toPage(fitted.contours[0].points[0]) : layout.rest
     const waiting = layout.rest
+    const setsOut = (to: Pt) => Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, to, undefined, limit)))
     const plan = (pen = PEN_LIMIT) => {
-      const approach = Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, first, undefined, limit)))
-      return { approach, strokes: planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.penTo, approach, limit: pen }) }
+      const draw = (approach: number) => ({ approach, strokes: planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.penTo, approach, limit: pen }) })
+      const guess = draw(setsOut(first))
+      const start = guess.strokes[0] ? toPage(guess.strokes[0].contour.points[0]) : first
+      const approach = setsOut(start)
+      return approach < guess.approach ? draw(approach) : guess
     }
     // Every shape is drawn whole, counters included. Where the pen has no time for that, the time is taken first from
     // the pauses (the key repeats faster, the pen sets on sooner), then from the hold, down to its shortest, and only
@@ -235,11 +240,15 @@ export const sketch: Scene = {
 }
 
 const pens = new WeakMap<object, Map<string, number>>()
+/** The fastest a pen may draw: under the 60 px per frame of a 1080p export that nothing may pass, with air for the hand's peak. */
+const PEN_MOST = SPEED.cap * 0.97
 
 /**
  * The slowest pen, at or above `PEN_LIMIT`, at which `whole` holds: found once
  * per logo and window, in steps of 5 CSS px a second, so the plan is the same
- * from one frame to the next.
+ * from one frame to the next. Never faster than `PEN_MOST`: a logo of very many
+ * parts that is not whole even then is drawn as the planner reduces it, with
+ * its smallest shapes left to the real logo, and the pen stays under the cap.
  */
 function fastestPen(fitted: object, key: unknown[], whole: (limit: number) => boolean): number {
   let known = pens.get(fitted)
@@ -248,14 +257,17 @@ function fastestPen(fitted: object, key: unknown[], whole: (limit: number) => bo
   const hit = known.get(id)
   if (hit) return hit
   let lo = PEN_LIMIT
-  let hi = PEN_LIMIT * 1.25
-  while (!whole(hi) && hi < PEN_LIMIT * 3) hi *= 1.25
+  let hi = PEN_MOST
+  if (!whole(hi)) {
+    known.set(id, PEN_MOST)
+    return PEN_MOST
+  }
   for (let i = 0; i < 10; i++) {
     const mid = (lo + hi) / 2
     if (whole(mid)) hi = mid
     else lo = mid
   }
-  const limit = Math.ceil(hi / 5) * 5
+  const limit = Math.min(PEN_MOST, Math.ceil(hi / 5) * 5)
   known.set(id, limit)
   return limit
 }

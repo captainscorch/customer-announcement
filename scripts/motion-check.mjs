@@ -3,7 +3,7 @@
 //
 //   node scripts/motion-check.mjs [--scenes=sketch,together,canvas] [--formats=landscape,portrait,square,vertical]
 //                                 [--logos=google] [--speeds=calm,normal,lively] [--settings='{"fill":"none"}']
-//                                 [--json=out.json] [--trace=together-2]
+//                                 [--json=out.json] [--trace=together-2] [--logo-dir=/path/to/logos]
 //
 // A video has 240 frames; frame 0 is the scene's poster frame. For each frame the scene is applied
 // and the store is read.
@@ -32,14 +32,24 @@
 // around it.
 //
 // --trace prints one cursor's speed for every frame it moves more than 20 px.
+//
+// --logo-dir runs every SVG and PNG in a folder outside the repository as well, after the logos of --logos (none
+// unless given): a stress test with real-world marks that are never committed. The files are served to the harness
+// as fixtures (see LOGO_DIR in browser.mjs).
 import fs from 'node:fs'
+import path from 'node:path'
 import { launch, openHarness } from './browser.mjs'
 
 const args = process.argv.slice(2)
 const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const scenes = option('scenes', 'sketch,together,canvas').split(',')
 const formats = option('formats', 'landscape,portrait,square,vertical').split(',')
-const logos = option('logos', 'google').split(',')
+const logoDir = option('logo-dir', '')
+if (logoDir) process.env.LOGO_DIR = path.resolve(logoDir)
+const extraLogos = logoDir
+  ? fs.readdirSync(logoDir).filter((file) => /^[\w.-]+\.(svg|png)$/.test(file)).map((file) => file.replace(/\.(svg|png)$/, '')).sort()
+  : []
+const logos = [...option('logos', logoDir ? '' : 'google').split(',').filter(Boolean), ...extraLogos]
 const speeds = option('speeds', '').split(',').filter(Boolean)
 const settings = JSON.parse(option('settings', '{}'))
 const jsonOut = option('json', '')

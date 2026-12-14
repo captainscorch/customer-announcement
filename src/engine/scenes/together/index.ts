@@ -351,8 +351,6 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const layers = fitted.contours.length * 4
   const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
   const contours = parts[drawn].contours
-  const firstPoint = toPage(fitted.contours[contours[0]].points[0])
-  const lastPoint = toPage(fitted.contours[contours[contours.length - 1]].points[0])
 
   // ── The part that is pulled to size by a bottom corner; the corner across from it stays ──
   const pull = parts[resized].page
@@ -473,6 +471,9 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const drawFrom = Math.max(clear + 0.85, dragFrom + ALONE)
   const drawTo = Math.max(drawFrom + 0.6, lerp(drawFrom, merge - RESOLVE - 0.05, beats.draw))
   const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo, indices: contours })
+  // Where the pen starts and lifts off, as the plan has it: its first stroke may be a counter, its last an open line.
+  const firstPoint = toPage(strokes[0]?.contour.points[0] ?? fitted.contours[contours[0]].points[0])
+  const lastPoint = strokes.length ? toPage(strokes[strokes.length - 1].end) : firstPoint
   const toFirst = Math.min(clear + 0.1, drawFrom - go(park[DRAWS], firstPoint))
   parked[DRAWS] = drawTo + 0.1 + go(lastPoint, park[DRAWS])
   const drawer: Leg[] = [
@@ -596,10 +597,8 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
   const fullCorner = cornerOf(1 / DRAFT_SCALE)
 
   // A logo of nothing but specks has no contours: then there is nothing to draw and the image simply resolves.
-  const first = fitted.contours[0]?.points[0] ?? { x: 0, y: 0 }
-  const last = fitted.contours[count - 1]?.points[0] ?? first
-  const firstPoint = { x: draft.x + first.x, y: draft.y + first.y }
-  const lastPoint = { x: draft.x + last.x, y: draft.y + last.y }
+  const onDraft = (p: Pt) => ({ x: draft.x + p.x, y: draft.y + p.y })
+  const firstGuess = onDraft(fitted.contours[0]?.points[0] ?? { x: 0, y: 0 })
   const grab = { x: box.w * DRAFT_SCALE * 0.45, y: box.h * DRAFT_SCALE * 0.5 }
   const gripPoint = { x: draft.x + grab.x, y: draft.y + grab.y }
   const dropPoint = { x: placed.x + grab.x, y: placed.y + grab.y }
@@ -620,9 +619,21 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
   const moveTime = Math.max(go(gripPoint, shortPoint, 0.35), beats.pull * 0.7)
   const pushFrom = beats.nudge ? moveTo - NUDGE.time : moveTo
   const latestMove = (beats.nudge ? pushFrom - 0.5 : moveTo) - moveTime
-  const drawFrom = clear + 0.1 + go(park[DRAWS], firstPoint)
   // The pen has the time until the others must start; a lively hand is done early, and the drawing is moved at once.
-  const drawTo = Math.max(drawFrom + 0.6, lerp(drawFrom, latestMove - 0.18, beats.draw))
+  const windowFrom = (start: Pt) => {
+    const from = clear + 0.1 + go(park[DRAWS], start)
+    return { from, to: Math.max(from + 0.6, lerp(from, latestMove - 0.18, beats.draw)) }
+  }
+  // The plan may start with a counter rather than the first outline (see `planStrokes`): the way there is timed for
+  // the farther of the two, and the pen goes to where the plan starts.
+  const guessed = planStrokes(fitted, settings, windowFrom(firstGuess))
+  const planStart = guessed[0] ? onDraft(guessed[0].contour.points[0]) : firstGuess
+  const window = windowFrom(go(park[DRAWS], planStart) > go(park[DRAWS], firstGuess) ? planStart : firstGuess)
+  const strokes = planStrokes(fitted, settings, window)
+  const firstPoint = strokes[0] ? onDraft(strokes[0].contour.points[0]) : firstGuess
+  const lastPoint = strokes.length ? onDraft(strokes[strokes.length - 1].end) : firstPoint
+  const drawFrom = window.from
+  const drawTo = window.to
   const grip = beats.nudge ? drawTo + 0.18 - 0.08 : latestMove - 0.08
   const moveFrom = grip + 0.08
   const moved = moveFrom + moveTime
@@ -633,7 +644,6 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
   const written = writing(layout, settings, drawTo + 0.05, merge, lastPoint, park[DRAWS], go)
   const parked = [written.parked, handover + 0.05 + go(dropPoint, park[MOVES]), stepOut + go(fullCorner, park[RESIZES])]
 
-  const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo })
   const drawer: Leg[] = [
     { from: clear + 0.1, to: drawFrom, a: park[DRAWS], b: firstPoint },
     // The pen itself does the drawing (`penOn`); this only says where it stands afterwards.

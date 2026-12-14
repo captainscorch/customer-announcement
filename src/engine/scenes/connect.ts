@@ -3,10 +3,10 @@ import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import { LOOP_SECONDS } from '../../lib/types'
 import tldrawLogoSvg from '../assets/tldraw-logo.svg?raw'
-import { captionShapes, type CaptionBox } from '../caption'
+import { captionClick, captionShapes, planTyping, typedBy, typingTime, type CaptionBox, type Typing } from '../caption'
 import { getFrame, logoSize, type Frame } from '../frame'
 import { along, distance, hand, moveTime, PEAK, SPEED, span, steady, TEMPO, travelTime, type Leg } from '../motion'
-import { eraserScribble, LOGO_SHAPE_ID, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
+import { eraserScribble, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
 import { captionRoom, logoAir, restingPlace, TEAM_COLORS, type Box } from './placing'
@@ -16,26 +16,31 @@ import { captionRoom, logoAir, restingPlace, TEAM_COLORS, type Box } from './pla
  * with" written on it. The announcement as a diagram, made the way a diagram
  * is made in tldraw, by three people at once.
  *
- * tldraw's logo stands still through the whole loop. What is rebuilt is the
- * connection, and the customer's logo is put in line for it:
+ * The customer's logo stands still through the whole loop: it is what the
+ * rest is put in line with. Everything else is taken apart and made again:
  *
  * 1. Steve takes the eraser to the arrow. tldraw dims it while the trail is
  *    on it and removes it on pointer up; its label goes with it.
- * 2. Peter drags the customer's logo a little out of line.
- * 3. Steve drags it back. Close to the line it snaps into it, centre to
- *    centre with tldraw's logo, and tldraw's red snap line shows it until
- *    he lets go (the snap of a drag with Ctrl held, a key, no pointer).
- * 4. Lu draws the arrow with the arrow tool, from just off the customer's
+ * 2. Lu clicks the caption and deletes it (Delete, a key).
+ * 3. Peter drags tldraw's logo a little out of line.
+ * 4. Steve drags it back. Close to the line it snaps into it, centre to
+ *    centre with the customer's logo, and tldraw's red snap line shows it
+ *    until he lets go.
+ * 5. Lu draws the arrow with the arrow tool, from just off the customer's
  *    logo to tldraw's, straight, as the logos are in line. Its end binds to
  *    tldraw's logo.
- * 5. Peter double-clicks the arrow and types its label.
+ * 6. Peter double-clicks the arrow and types its label. Steve takes the text
+ *    tool (T, a key), clicks where the caption stood and types it again; he
+ *    starts once the arrow is drawn, or sooner where a long caption needs the
+ *    time to be done before the hold.
  *
  * The arrow's start is not bound: it is drawn from the canvas just off the
  * logo, as the arrow tool does when the drag starts outside a shape. So the
  * gap between the arrow and the logo is measured to the logo's outline, not
  * to its bounding box, and is the same for every logo. The end is bound, and
  * the pointer binds it at the very point at which tldraw then draws it, so the
- * arrow's end never jumps.
+ * arrow's end never jumps. tldraw's logo moves only while the arrow is gone,
+ * so no bound arrow ever bends.
  */
 
 /**
@@ -63,10 +68,12 @@ const LANE = { across: 250, down: 132 }
  * 3.5 times 2 px). The arrow keeps the same gap to the customer's logo's outline at its start.
  */
 const GAP = 10 + 3.5
-/** How far Peter pulls the customer's logo out of line, side by side (down) and one above the other (sideways). */
-const NUDGE = { beside: { x: 10, y: 34 }, upright: { x: 46, y: 8 } }
+/** How far Peter pulls tldraw's logo out of line, side by side (down) and one above the other (sideways). */
+const NUDGE = { beside: { x: 14, y: 30 }, upright: { x: 48, y: 10 } }
 /** tldraw snaps a dragged shape within this many screen px of a line (`SnapManager.getSnapThreshold`, 8 / zoom). */
-const SNAP = 8
+export const SNAP = 8
+/** A selection stands this long before Delete, so it is seen. */
+const SELECT_HOLD = 0.3
 /** The arrow tool makes an arrow once the pointer has moved this far from where it went down. */
 export const MIN_DRAG = 12
 
@@ -99,14 +106,15 @@ export const connect: Scene = {
     const caption = settings.caption.trim()
     const layout = layoutOf(frame, logo, settings)
     const names = TEAM.map((_, i) => settings.collaborators[i]?.trim() || UNNAMED)
-    const plan = planOf(frame, layout, logo, names, settings.speed)
+    const plan = planOf(frame, layout, logo, names, settings.speed, caption)
     const theme = settings.theme === 'dark' ? 'dark' : 'light'
 
     // ── Shapes ──
-    const shapes: TLShapePartial[] = [markShape(editor, layout.mark, theme), logoImageShape(editor, logo, plan.logoAt(s), 1, orderKey(2))]
+    const shapes: TLShapePartial[] = [markShape(editor, plan.markAt(s), theme), logoImageShape(editor, logo, layout.logo, 1, orderKey(2))]
     const arrow = plan.arrow(s)
     if (arrow) shapes.push(arrowShape(plan.start, arrow.tip, arrow.label))
-    if (layout.caption && caption) shapes.push(...captionShapes(CAPTION_ID, caption, layout.caption, 'black', null, s, orderKey(4)))
+    // The caption stands until Lu deletes it, and is typed anew by Steve.
+    if (layout.caption && caption) shapes.push(...captionShapes(CAPTION_ID, caption, layout.caption, 'black', plan.captionGone !== null && s >= plan.captionGone ? plan.typing : null, s, orderKey(4)))
 
     // ── People ──
     const people: Collaborator[] = TEAM.map((id, who) => ({
@@ -320,9 +328,12 @@ export function setBindings(editor: Editor, bound: boolean, create: boolean) {
 interface Plan {
   /** Where the arrow starts, on the canvas off the customer's logo. */
   start: Pt
-  /** Where the customer's logo is. */
-  logoAt(s: number): Box
-  /** tldraw's snap line while the logo is held in line. */
+  /** Where tldraw's logo is. */
+  markAt(s: number): Box
+  /** The second Lu deletes the caption, and how Steve types it again; null without a caption. */
+  captionGone: number | null
+  typing: Typing | null
+  /** tldraw's snap line while tldraw's logo is held in line. */
   snapLine(s: number): SnapIndicator[]
   arrow(s: number): { tip: Pt; label: string; bound: boolean } | null
   /** The arrow is under the eraser. */
@@ -336,35 +347,36 @@ interface Plan {
 
 const plans = new Map<string, Plan>()
 
-function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, names: string[], speed: Settings['speed']): Plan {
-  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, logo.src.length, logo.trace.width, logo.trace.contours.length, names, speed])
+function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, names: string[], speed: Settings['speed'], caption: string): Plan {
+  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, logo.src.length, logo.trace.width, logo.trace.contours.length, names, speed, caption])
   const known = plans.get(key)
   if (known) return known
   if (plans.size > 40) plans.clear()
   // With the pauses at their shortest first; what is left before the hold is then spread over them.
-  const tight = schedule(frame, layout, logo, names, speed, 0)
+  const tight = schedule(frame, layout, logo, names, speed, caption, 0)
   const slack = BEATS[speed].holdFrom - 0.1 - tight.done
   // Pauses come before the pull and the alignment and the label at half weight, before the arrow at full: 2.5 in all.
-  const plan = slack > 0.04 ? schedule(frame, layout, logo, names, speed, Math.min(1, slack / 2.5)) : tight
+  const plan = slack > 0.04 ? schedule(frame, layout, logo, names, speed, caption, Math.min(1, slack / 2.5)) : tight
   plans.set(key, plan)
   return plan
 }
 
-function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: string[], speed: Settings['speed'], pause: number): Plan & { done: number } {
+function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: string[], speed: Settings['speed'], text: string, pause: number): Plan & { done: number } {
   const beats = BEATS[speed]
   const limit = SPEED.cursor * TEMPO[speed].haste
   const go = (a: Pt, b: Pt) => travelTime(a, b, 0.3, limit)
   const { mark, upright } = layout
   const home = middleOf(mark)
-  const start = startOf(logo, layout.logo, home)
+  const L = layout.logo
+  const start = startOf(logo, L, home)
   const end = boundEnd(start, mark)
   const mid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
-  const L = layout.logo
   const nudge = upright ? NUDGE.upright : NUDGE.beside
-  const away = shifted(L, nudge)
+  const away = shifted(mark, nudge)
+  const line = layout.caption && text ? captionClick(layout.caption) : null
 
   // ── Where everybody waits: around the diagram, off the logo's clear space, tldraw's logo, the arrow and the caption ──
-  const keep = [logoAir(L), logoAir(away), { box: mark, air: 14 }, { box: between(start, end), air: 22 }]
+  const keep = [logoAir(L), { box: mark, air: 14 }, { box: away, air: 14 }, { box: between(start, end), air: 22 }]
   if (layout.caption) keep.push({ box: { x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 }, air: 6 })
   const taken: { at: Pt; name: string }[] = []
   const rest = (name: string, wishes: Pt[]) => {
@@ -375,7 +387,8 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
   const under = layout.bottom + 14
   const rests = upright
     ? [
-        // Steve, who erases and aligns: beside tldraw's logo. Lu, who draws: left of the arrow. Peter, who nudges and labels: right of it.
+        // Steve, who erases and aligns: beside tldraw's logo. Lu, who deletes the caption and draws: left of the arrow.
+        // Peter, who nudges and labels: right of it.
         rest(names[0], [{ x: mark.x + mark.w + 26, y: mark.y + 20 }, { x: mark.x + mark.w * 0.7, y: under }, { x: mark.x + mark.w + 20, y: mark.y - 50 }]),
         rest(names[1], [{ x: mid.x - 150, y: mid.y - 10 }, { x: mark.x - 120, y: mark.y - 30 }, { x: mark.x - 120, y: mark.y + mark.h + 10 }, { x: mark.x + mark.w * 0.2, y: under + 40 }]),
         rest(names[2], [{ x: mark.x + mark.w * 0.2, y: mark.y + mark.h + 18 }, { x: mid.x + 80, y: mid.y + 20 }, { x: mark.x + mark.w + 40, y: mark.y - 60 }, { x: mark.x + mark.w * 0.4, y: under }, { x: mark.x + mark.w + 30, y: mark.y + mark.h + 10 }]),
@@ -398,32 +411,36 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
   const eraseTo = eraseFrom + moveTime(distance(start, end) * 1.15, 0.6, limit * 0.8, PEAK.steady)
   const scrubAt = (s: number) => scrub(steady(span(s, eraseFrom, eraseTo)))
 
-  // ── 2. Peter pulls the customer's logo out of line ──
-  // He holds it on its inside, towards tldraw's logo: an image is hit anywhere in its bounds.
-  const grip = upright ? { x: L.w * 0.5, y: L.h * 0.62 } : { x: L.w * 0.62, y: L.h * 0.5 }
-  const held = (box: Box): Pt => ({ x: box.x + grip.x, y: box.y + grip.y })
-  const pullFrom = Math.max(eraseTo + 0.1 + pause * 0.5, beats.reset + go(rests[2], held(L)) + 0.15)
-  const pullTo = pullFrom + moveTime(distance(held(L), held(away)), 0.45, limit, PEAK.hand)
+  // ── 2. Lu clicks the caption, as the eraser lifts, and deletes it ──
+  const captionPick = line ? Math.max(beats.reset + 0.1 + go(rests[1], line), eraseTo - 0.15) : null
+  const captionGone = captionPick !== null ? captionPick + SELECT_HOLD : null
 
-  // ── 3. Steve drags it back; near the line it snaps into it ──
-  // Steve waits for the logo beside where Peter leaves it, off his hand, and takes it once Peter has let go.
-  const besideAway = upright ? { x: held(away).x - 60, y: held(away).y + 40 } : { x: held(away).x - 56, y: held(away).y + 44 }
+  // ── 3. Peter pulls tldraw's logo out of line ──
+  // He holds it a little below its middle: an image is hit anywhere in its bounds.
+  const grip = { x: mark.w * 0.5, y: mark.h * 0.58 }
+  const held = (box: Box): Pt => ({ x: box.x + grip.x, y: box.y + grip.y })
+  const pullFrom = Math.max(eraseTo + 0.1 + pause * 0.5, (captionGone ?? 0) + 0.1, beats.reset + go(rests[2], held(mark)) + 0.15)
+  const pullTo = pullFrom + moveTime(distance(held(mark), held(away)), 0.45, limit, PEAK.hand)
+
+  // ── 4. Steve drags it back; near the line it snaps into it ──
+  // Steve waits beside where Peter leaves it, off his hand, and takes it once Peter has let go.
+  const besideAway = upright ? { x: held(away).x + 70, y: held(away).y + 30 } : { x: held(away).x + 40, y: held(away).y + 40 }
   const steveBeside = Math.max(eraseTo + 0.2 + go(scrub(1), besideAway), pullTo + 0.3)
   const alignFrom = Math.max(pullTo + 0.2 + pause * 0.5, steveBeside + 0.1 + go(besideAway, held(away)) + 0.08)
-  const alignTo = alignFrom + moveTime(distance(held(away), held(L)), 0.5, limit, PEAK.hand)
-  const pull: Leg = { from: pullFrom, to: pullTo, a: held(L), b: held(away), bow: 0 }
-  const align: Leg = { from: alignFrom, to: alignTo, a: held(away), b: held(L), bow: 0 }
+  const alignTo = alignFrom + moveTime(distance(held(away), held(mark)), 0.5, limit, PEAK.hand)
+  const pull: Leg = { from: pullFrom, to: pullTo, a: held(mark), b: held(away), bow: 0 }
+  const align: Leg = { from: alignFrom, to: alignTo, a: held(away), b: held(mark), bow: 0 }
   // Off the line by this much across it: down side by side, sideways one above the other.
-  const offLine = (box: Box) => (upright ? box.x - L.x : box.y - L.y)
+  const offLine = (box: Box) => (upright ? box.x - mark.x : box.y - mark.y)
   const dragged = (leg: Leg, s: number, snaps: boolean): Box => {
     const at = along([leg], s)
-    const box = { ...L, x: Math.round(at.x - grip.x), y: Math.round(at.y - grip.y) }
+    const box = { ...mark, x: Math.round(at.x - grip.x), y: Math.round(at.y - grip.y) }
     if (!snaps || Math.abs(offLine(box)) > SNAP) return box
-    return upright ? { ...box, x: L.x } : { ...box, y: L.y }
+    return upright ? { ...box, x: mark.x } : { ...box, y: mark.y }
   }
   const snappedAt = (s: number) => s >= alignFrom && s < alignTo + 0.05 && Math.abs(offLine(dragged(align, Math.min(s, alignTo), false))) <= SNAP
 
-  // ── 4. Lu draws the arrow, straight, from off the logo to tldraw's ──
+  // ── 5. Lu draws the arrow, straight, from off the logo to tldraw's ──
   // The hand slows to rest where tldraw will draw the bound end, binds it there, and goes on a little into tldraw's logo:
   // the end stays where it is.
   const into = toward(end, home, 18)
@@ -432,12 +449,20 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
   const drawTo = bindAt + 0.12
   const pointerAt = (s: number): Pt => (s < bindAt ? toward(start, end, distance(start, end) * hand(span(s, drawFrom, bindAt))) : toward(end, into, 18 * span(s, bindAt, drawTo)))
 
-  // ── 5. Peter double-clicks the arrow and types its label ──
+  // ── 6. Peter double-clicks the arrow and types its label ──
   const onLabel = { x: mid.x + (upright ? 6 : 0), y: mid.y + (upright ? 0 : 5) }
   const labelClick = Math.max(drawTo + 0.2 + pause * 0.5, pullTo + go(held(away), onLabel) + 0.1)
   const labelFrom = labelClick + 0.15
   const labelTo = labelFrom + [...LABEL].length / RATE
   const labelDone = labelTo + 0.25
+
+  // ── 7. Steve types the caption: once the arrow is drawn, or as much sooner as a long one needs ──
+  const latest = beats.holdFrom - 0.1
+  const free = alignTo + 0.25
+  const typeClick = line ? Math.max(free + go(held(mark), line), Math.min(drawTo + 0.1, latest - typingTime(text))) : 0
+  const typing = line ? planTyping(text, typeClick, latest) : null
+  // Off the line, so the arrow and its name tag do not stand on what is being written.
+  const off = line && { x: line.x + 16, y: line.y + 26 }
 
   // ── Ways. Between two jobs a hand drifts over to the next one rather than stand. ──
   const towards = (a: Pt, b: Pt, free: number, due: number): Leg => {
@@ -452,15 +477,22 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
     towards(scrub(1), besideAway, eraseTo + 0.2, steveBeside),
     towards(besideAway, held(away), steveBeside + 0.1, alignFrom - 0.08),
     align,
-    { from: alignTo + 0.25, to: alignTo + 0.25 + go(held(L), rests[0]), a: held(L), b: rests[0] },
   ]
-  const lu: Leg[] = [
-    towards(rests[1], start, beats.reset + 0.3, drawFrom - 0.08),
-    { from: drawFrom, to: drawTo, a: start, b: into, bow: 0 },
-    { from: drawTo + 0.25, to: drawTo + 0.25 + go(into, rests[1]), a: into, b: rests[1] },
-  ]
+  if (line && off && typing) {
+    const leave = typedBy(typing) + 0.2
+    steve.push(
+      towards(held(mark), line, free, typing.click),
+      { from: typing.click + 0.1, to: typing.click + 0.1 + go(line, off), a: line, b: off, bow: 0 },
+      { from: leave, to: leave + go(off, rests[0]), a: off, b: rests[0] },
+    )
+  } else steve.push({ from: free, to: free + go(held(mark), rests[0]), a: held(mark), b: rests[0] })
+  const lu: Leg[] = []
+  if (line && captionPick !== null && captionGone !== null) {
+    lu.push(towards(rests[1], line, beats.reset + 0.1, captionPick), towards(line, start, captionGone + 0.15, drawFrom - 0.08))
+  } else lu.push(towards(rests[1], start, beats.reset + 0.3, drawFrom - 0.08))
+  lu.push({ from: drawFrom, to: drawTo, a: start, b: into, bow: 0 }, { from: drawTo + 0.25, to: drawTo + 0.25 + go(into, rests[1]), a: into, b: rests[1] })
   const peter: Leg[] = [
-    towards(rests[2], held(L), beats.reset + 0.1, pullFrom - 0.08),
+    towards(rests[2], held(mark), beats.reset + 0.1, pullFrom - 0.08),
     pull,
     towards(held(away), besideLabel, pullTo + 0.2, pullTo + 0.2 + go(held(away), besideLabel)),
     towards(besideLabel, onLabel, pullTo + 0.3 + go(held(away), besideLabel), labelClick - 0.05),
@@ -469,18 +501,20 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
   const ways = [steve, lu, peter]
 
   return {
-    done: labelTo,
+    done: Math.max(labelTo, typing ? typedBy(typing) - 0.1 : 0),
     start,
-    logoAt(s) {
+    markAt(s) {
       if (s >= pullFrom && s < alignFrom) return s < pullTo ? dragged(pull, s, false) : away
       if (s >= alignFrom && s < alignTo) return dragged(align, s, true)
-      return L
+      return mark
     },
+    captionGone,
+    typing,
     snapLine(s) {
       if (!snappedAt(s)) return []
       // tldraw draws the line through the two centres that line up, with a cross at each.
       const at = dragged(align, Math.min(s, alignTo - 1e-6), true)
-      return [{ id: 'connect-snap', type: 'points', points: [middleOf(at), home] }]
+      return [{ id: 'connect-snap', type: 'points', points: [middleOf(L), middleOf(at)] }]
     },
     arrow(s) {
       if (s < eraseTo) return { tip: end, label: LABEL, bound: true }
@@ -500,10 +534,10 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
     // Lu's pointer follows the drag exactly, not an eased leg.
     cursor: (who, s) => (who === 1 && s >= drawFrom && s < drawTo ? pointerAt(s) : along(ways[who], s)),
     selected(who, s) {
-      if (who === 0) return s >= alignFrom - 0.05 && s < alignTo + 0.2 ? [LOGO_SHAPE_ID] : []
-      // A new arrow is selected once the pointer is up.
-      if (who === 1) return s >= drawTo && s < drawTo + 0.25 ? [ARROW_ID] : []
-      if (s >= pullFrom - 0.05 && s < pullTo + 0.2) return [LOGO_SHAPE_ID]
+      if (who === 0) return s >= alignFrom - 0.05 && s < alignTo + 0.2 ? [MARK_ID] : []
+      // The caption from Lu's click to Delete; a new arrow once the pointer is up.
+      if (who === 1) return captionPick !== null && captionGone !== null && s >= captionPick && s < captionGone ? [CAPTION_ID] : s >= drawTo && s < drawTo + 0.25 ? [ARROW_ID] : []
+      if (s >= pullFrom - 0.05 && s < pullTo + 0.2) return [MARK_ID]
       return s >= labelClick && s < labelDone ? [ARROW_ID] : []
     },
     scribbles(s) {
