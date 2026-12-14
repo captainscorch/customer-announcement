@@ -11,8 +11,8 @@ import { zoomOut } from './zoom-out'
 /** Every video style. Add a scene here and it shows up in the app. */
 const registry: Scene[] = [sketch, together, canvas, canvasPlus, makeReal, zoomOut, connect, connectPlus]
 
-/** For pickers: id, name and poster position of every scene. */
-export const scenes: SceneInfo[] = registry.map(({ id, name, posterT }) => ({ id, name, posterT }))
+/** For pickers: id, name, poster position and color rule of every scene. */
+export const scenes: SceneInfo[] = registry.map(({ id, name, posterT, drawsInLogoColors }) => ({ id, name, posterT, drawsInLogoColors }))
 
 /** The scene for an id, or the first one if the id is unknown (for example from an older project). */
 export function getScene(id: string): Scene {

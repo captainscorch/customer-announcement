@@ -2,6 +2,7 @@ import type { PreparedLogo } from '../../../lib/logo'
 import type { Settings } from '../../../lib/settings'
 import { logoSize, type Frame } from '../../frame'
 import { clearSpace } from '../../motion'
+import { restAir } from '../placing'
 import { cursorReach, NAME_TAG } from '../../nametag'
 import type { Pt } from '../../trace'
 import { cutLogo, type Box } from './parts'
@@ -53,9 +54,10 @@ export function compose(frame: Frame, logo: PreparedLogo, settings: Settings, na
   const fetched = parts.length === 3 ? parts[0] : parts.length === 2 ? parts[1] : null
   const fetchSide: -1 | 1 = fetched && fetched.box.x + fetched.box.w / 2 > 0.5 ? 1 : -1
 
-  // No resting cursor in the logo's clear space: a quarter of its height around logo and caption.
+  // No resting cursor in the logo's clear space: a quarter of its height around logo and caption. At rest the team
+  // stands further back, with the air every scene gives the logo (`restAir`), where everybody finds room with it.
   const clear = clearSpace(box)
-  const park = parkingSpots(frame, box, bottom, reach, clear, fetchSide)
+  const park = parkingSpots(frame, box, bottom, reach, restAir(box), fetchSide) ?? parkingSpots(frame, box, bottom, reach, clear, fetchSide, true)!
   const allowed = (p: Pt, who: number) => {
     const right = p.x + reach[who]
     const below = p.y + TAG.bottom
@@ -88,10 +90,11 @@ type Slot = 'above' | 'belowLeft' | 'belowRight' | 'rightUpper' | 'rightLower' |
  * that has room for arrow and name tag. In a flat frame with a small logo, a
  * second cursor stands further out on a side.
  *
- * @param clear The logo's clear space in CSS pixels.
+ * @param clear The air to keep round the logo in CSS pixels.
  * @param fetchSide The side whoever fetches a part waits on; whoever pulls a part to size takes the other.
+ * @param anyway Where a cursor finds no place with room, take its first free place anyway; else null.
  */
-function parkingSpots(frame: Frame, logo: Box, bottom: number, reach: number[], clear: number, fetchSide: -1 | 1): [Pt, Pt, Pt] {
+function parkingSpots(frame: Frame, logo: Box, bottom: number, reach: number[], clear: number, fetchSide: -1 | 1, anyway = false): [Pt, Pt, Pt] | null {
   const { safe } = frame
   const right = logo.x + logo.w
   const room = {
@@ -141,7 +144,9 @@ function parkingSpots(frame: Frame, logo: Box, bottom: number, reach: number[], 
   const spots: Pt[] = []
   for (const who of [1, 2, 0]) {
     const free = (slot: Slot) => !taken.has(slot) && (stacks || !pair[slot] || !taken.has(pair[slot]))
-    const slot = wishes[who].find((wish) => free(wish) && fits[wish](who)) ?? wishes[who].find(free) ?? wishes[who][0]
+    const fitting = wishes[who].find((wish) => free(wish) && fits[wish](who))
+    if (!fitting && !anyway) return null
+    const slot = fitting ?? wishes[who].find(free) ?? wishes[who][0]
     taken.add(slot)
     const p = point[slot](who)
     spots[who] = {

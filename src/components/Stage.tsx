@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -18,7 +18,7 @@ import {
 import { canInk, logoNotice, renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
 import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
-import type { Settings } from '../lib/settings'
+import { LOGO_SCALE_MAX, LOGO_SCALE_MIN, logoScaleLabel, magneticLogoScale, type Settings } from '../lib/settings'
 import { isRead } from '../lib/wordBreaks'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
 import { FormatIcon, Notice, QuietSlider } from './ui'
@@ -34,10 +34,11 @@ type Zoom = 'fit' | number
 
 /** Where "Zoom in" and "Zoom out" stop: the steps of tldraw's camera between 10 and 200 %. */
 const ZOOM_STEPS = [0.1, 0.25, 0.5, 1, 2]
-
-/** A pinch or a Cmd/Ctrl wheel over the preview: how much the logo's size changes per pixel, and at most per event. */
-const PINCH_SCALE_PER_PIXEL = 0.02
-const MAX_PINCH_STEP = 0.05
+const ZOOM_MIN = ZOOM_STEPS[0]
+const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1]
+/** A pinch or a Cmd/Ctrl wheel: tldraw's share of a zoom per pixel, and its most per event (10 px). */
+const WHEEL_ZOOM_PER_PIXEL = 0.01
+const WHEEL_ZOOM_MAX_PIXELS = 10
 
 /** The next step above or below a scale, if there is one. A fitted preview is between two steps. */
 function zoomStep(scale: number, direction: 1 | -1): number | undefined {
@@ -60,8 +61,6 @@ function overlayOpen(): boolean {
 /** How long the preview holds its first frame for a reading of the logo's words before it plays without. */
 const READING_WAIT_MS = 3000
 
-/** Whether the keyboard has Cmd, for the hints that name it. */
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 export function Stage({
   settings,
@@ -72,9 +71,9 @@ export function Stage({
   activeFormat,
   onSelectFormat,
   showSafeZone,
-  onScaleLogo,
   onDropFile,
   onChange,
+  onResizeLogo,
   readOnly = false,
 }: {
   settings: Settings
@@ -88,12 +87,12 @@ export function Stage({
   activeFormat: Format
   onSelectFormat: (id: string) => void
   showSafeZone: boolean
-  /** Changes the logo's size by this much, from a pinch over the preview. */
-  onScaleLogo?: (delta: number) => void
   onDropFile: (file: File) => void
   /** Changes a setting: the contrast notice's ways out. */
   onChange?: <K extends keyof Settings>(key: K, value: Settings[K]) => void
-  /** Only to look at: the logo is neither resized by a pinch nor replaced by a dropped file. */
+  /** Sets the logo's size from its handles over the preview: `start` and `end` bracket one drag, one step of undo. */
+  onResizeLogo?: (value: number, phase: 'start' | 'move' | 'end') => void
+  /** Only to look at: no dropped file replaces the logo, and the logo cannot be selected. */
   readOnly?: boolean
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -161,18 +160,131 @@ export function Stage({
   const zoomIn = zoomStep(scale, 1)
   const zoomOut = zoomStep(scale, -1)
 
-  // A new zoom keeps the middle of the viewport where it was on screen, as tldraw's keys and menu
-  // zoom its camera. The point is taken before the size changes and the scroll moved to it once the
-  // frame has its new size.
+  // ── The logo, selected ──
+  // A click on the logo in the preview selects it, as a click on a shape in tldraw: tldraw's
+  // selection outline and corner handles go round it. A click hits the logo where it is in the frame
+  // on show; the preview then goes to the finished logo, frame 0, and stops while it is selected,
+  // and plays on after, if it played before. Dragging a corner scales the logo about its middle: the size the Size
+  // slider sets, held on S, M and L for a moment, one drag one step of undo. Escape or a click
+  // anywhere else lets go. Editor chrome only: it is over the preview, never in a frame.
+  const measureLogo = useRef<LogoMeasure | null>(null)
+  const onLogoBox = useCallback((measure: LogoMeasure | null) => {
+    measureLogo.current = measure
+  }, [])
+  const canSelect = !readOnly && !!logo && !held && !showOverview && !!onResizeLogo
+  const [selected, setSelected] = useState(false)
+  const [logoBox, setLogoBox] = useState<Box | null>(null)
+  const playedBefore = useRef(false)
+  const deselect = useCallback(() => {
+    setSelected((was) => {
+      if (was && playedBefore.current) setPlaying(true)
+      return false
+    })
+  }, [setPlaying])
+  if (selected && !canSelect) setSelected(false)
+  const select = () => {
+    if (selected) return
+    playedBefore.current = playing
+    setPlaying(false)
+    seek(0)
+    setSelected(true)
+  }
+  // Measured anew whenever the picture may have changed under it, once the preview has drawn it.
+  useEffect(() => {
+    if (!selected) return
+    let frames = 0
+    let raf = requestAnimationFrame(function measure() {
+      setLogoBox(measureLogo.current?.() ?? null)
+      if (++frames < 6) raf = requestAnimationFrame(measure)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [selected, settings, activeFormat, logo, scale])
+  // A new style, format or logo lets go of it.
+  const selectedFor = useRef(restart)
+  useEffect(() => {
+    if (selectedFor.current !== restart) deselect()
+    selectedFor.current = restart
+  }, [restart, deselect])
+  useEffect(() => {
+    if (!selected) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !overlayOpen()) deselect()
+    }
+    // A press anywhere else lets go: not on the preview, which decides for itself, and not in the zoom menu,
+    // whose "Zoom to selection" needs the selection.
+    const onDown = (e: PointerEvent) => {
+      if ((e.target as Element | null)?.closest?.('.ca-frame, .ca-zoom, [data-radix-menu-content]')) return
+      deselect()
+    }
+    // Before a menu sees the key: Escape that closes a menu keeps the selection.
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onDown)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onDown)
+    }
+  }, [selected, deselect])
+  const onFramePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!canSelect || e.button !== 0) return
+    const frame = e.currentTarget.getBoundingClientRect()
+    // Where the logo is in the frame on show: as in tldraw, what is clicked is what is seen.
+    const box = measureLogo.current?.()
+    const x = (e.clientX - frame.left) / frame.width
+    const y = (e.clientY - frame.top) / frame.height
+    if (box && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) select()
+    else deselect()
+  }
+
+  // Dragging a corner. The size follows the pointer's distance from the logo's middle, from the
+  // size it had when the drag began; a readout beside the pointer says where it is.
+  const [readout, setReadout] = useState<{ x: number; y: number; text: string } | null>(null)
+  const dragHandle = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!logoBox || !onResizeLogo) return
+    e.preventDefault()
+    e.stopPropagation()
+    const handle = e.currentTarget
+    const frame = handle.closest('.ca-frame')!.getBoundingClientRect()
+    const centre = { x: frame.left + (logoBox.x + logoBox.w / 2) * frame.width, y: frame.top + (logoBox.y + logoBox.h / 2) * frame.height }
+    const from = Math.max(4, Math.hypot(e.clientX - centre.x, e.clientY - centre.y))
+    const start = settings.logoScale
+    let size = start
+    handle.setPointerCapture(e.pointerId)
+    onResizeLogo(start, 'start')
+    setReadout({ x: e.clientX, y: e.clientY, text: logoScaleLabel(start, 'short') })
+    const move = (event: PointerEvent) => {
+      const position = Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, (start * Math.hypot(event.clientX - centre.x, event.clientY - centre.y)) / from))
+      const next = magneticLogoScale(position)
+      if (next !== size) {
+        size = next
+        onResizeLogo(next, 'move')
+      }
+      setReadout({ x: event.clientX, y: event.clientY, text: logoScaleLabel(size, 'short') })
+    }
+    const end = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', end)
+      handle.removeEventListener('pointercancel', end)
+      onResizeLogo(size, 'end')
+      setReadout(null)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', end)
+    handle.addEventListener('pointercancel', end)
+  }
+
+  // A new size keeps one point of the frame where it was on screen: the pointer's for a pinch, the
+  // middle of the viewport for a key or the menu, as tldraw zooms its camera. The point is taken
+  // before the size changes and the scroll moved to it once the frame has its new size.
   const anchor = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null)
-  const zoomTo = useCallback((next: Zoom) => {
+  const zoomTo = useCallback((next: Zoom, at?: { x: number; y: number }, centre?: { fx: number; fy: number }) => {
     const scroller = scrollRef.current
     const frame = scroller?.querySelector<HTMLElement>('.ca-frame')
     if (scroller && frame) {
       const view = scroller.getBoundingClientRect()
-      const point = { x: view.left + view.width / 2, y: view.top + view.height / 2 }
+      const point = at ?? { x: view.left + view.width / 2, y: view.top + view.height / 2 }
       const box = frame.getBoundingClientRect()
-      anchor.current = { fx: (point.x - box.left) / box.width, fy: (point.y - box.top) / box.height, x: point.x, y: point.y }
+      // With `centre`, that point of the frame comes to the middle of the viewport instead.
+      anchor.current = centre ? { ...centre, x: point.x, y: point.y } : { fx: (point.x - box.left) / box.width, fy: (point.y - box.top) / box.height, x: point.x, y: point.y }
     }
     setZoom(next)
   }, [])
@@ -187,42 +299,59 @@ export function Stage({
     scroller.scrollTop += box.top + at.fy * box.height - at.y
   })
 
-  // Gestures over the preview. The preview's camera belongs to the video, so the direct gesture
-  // resizes what the user dials, the logo: a pinch, which a trackpad sends as a wheel with Ctrl, a
-  // wheel with Cmd or Ctrl held, and Safari's own gesture events, which are taken from the page so
-  // a pinch never zooms it. The editor holds the size on S, M and L for a moment and records one
-  // gesture as one step of undo. Zooming the view is a tool to check details and stays on the keys
-  // and the zoom menu. A plain wheel or two fingers pan a preview that is larger than its area (the
-  // browser scrolls it) and do nothing otherwise.
-  const pinch = useRef(onScaleLogo)
-  pinch.current = readOnly || !logo ? undefined : onScaleLogo
+  // tldraw's "Zoom to selection" (Shift + 2): the selected logo fills the viewport but for tldraw's
+  // inset (28 % of the viewport's width, 256 px at most), no closer than 100 % or the zoom already
+  // set, and comes to its middle.
+  const zoomToSelection = useCallback(() => {
+    if (!selected || !logoBox) return
+    const inset = Math.min(256, room.w * 0.28)
+    const fits = Math.min((room.w - inset) / (logoBox.w * activeFormat.width), (room.h - inset) / (logoBox.h * activeFormat.height))
+    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.max(1, scale), fits))
+    zoomTo(next, undefined, { fx: logoBox.x + logoBox.w / 2, fy: logoBox.y + logoBox.h / 2 })
+  }, [selected, logoBox, room.w, room.h, activeFormat, scale, zoomTo])
+
+  // Gestures over the preview, as over tldraw's canvas. A pinch, which a trackpad sends as a wheel
+  // with Ctrl, and a wheel with Cmd or Ctrl held zoom the preview at the pointer, between the zoom
+  // menu's 10 and 200 %. A plain wheel or two fingers pan a preview that is larger than its area
+  // (the browser scrolls it) and do nothing otherwise. Safari's own gesture events are taken from
+  // the page, as tldraw takes them, and zoom the preview the same way. The logo's size is never
+  // changed by a gesture: a stray pinch must not change the video. It has its handles (`LogoHandles`).
+  const gesture = useRef({ scale, showOverview: false })
+  gesture.current = { scale, showOverview }
   useEffect(() => {
     const el = viewportRef.current
     if (!el) return
-    const scaleBy = (delta: number) => pinch.current?.(Math.max(-MAX_PINCH_STEP, Math.min(MAX_PINCH_STEP, delta)))
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) {
         if (!el.querySelector('.ca-stage__scroll--zoomed')) e.preventDefault()
         return
       }
-      // Without a logo to resize, a pinch is the browser's: the page zooms.
-      if (!pinch.current) return
       e.preventDefault()
+      if (gesture.current.showOverview) return
       // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
       const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
-      scaleBy(-pixels * PINCH_SCALE_PER_PIXEL)
+      const step = Math.max(-WHEEL_ZOOM_MAX_PIXELS, Math.min(WHEEL_ZOOM_MAX_PIXELS, pixels)) * WHEEL_ZOOM_PER_PIXEL
+      const current = gesture.current.scale
+      const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, current * (1 - step)))
+      if (Math.abs(next - current) < 0.0001) return
+      // Several events can come before the next render: each goes on from the last.
+      gesture.current.scale = next
+      zoomTo(next, { x: e.clientX, y: e.clientY })
     }
-    // Safari reports a pinch as a scale since the gesture began: each change is taken as the wheel
-    // pixels it matches (Chrome sends about 100 px for each factor of e).
+    // Safari reports a pinch as a scale since the gesture began: each change zooms by its ratio to the last.
     let lastScale = 1
     const onGesture = (e: Event) => {
       if (!el.contains(e.target as Node)) return
       e.preventDefault()
-      const scale = (e as Event & { scale?: number }).scale ?? 1
+      const { scale = 1, clientX, clientY } = e as Event & { scale?: number; clientX: number; clientY: number }
       if (e.type === 'gesturestart') lastScale = scale
-      if (e.type !== 'gesturechange' || scale <= 0 || lastScale <= 0) return
-      scaleBy(100 * Math.log(scale / lastScale) * PINCH_SCALE_PER_PIXEL)
+      if (e.type !== 'gesturechange' || scale <= 0 || lastScale <= 0 || gesture.current.showOverview) return
+      const current = gesture.current.scale
+      const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, current * (scale / lastScale)))
       lastScale = scale
+      if (Math.abs(next - current) < 0.0001) return
+      gesture.current.scale = next
+      zoomTo(next, { x: clientX, y: clientY })
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, onGesture)
@@ -230,14 +359,14 @@ export function Stage({
       el.removeEventListener('wheel', onWheel)
       for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.removeEventListener(type, onGesture)
     }
-  }, [])
+  }, [zoomTo])
 
   // tldraw's zoom shortcuts, for the preview, wherever the focus is in the editor except in a
   // text field: Cmd or Ctrl with = and −, or the bare keys, step in and out, Shift + 0 is 100 %
-  // and Shift + 1 fits. With Cmd or Ctrl the browser would zoom the page instead, so the keys are
+  // and Shift + 1 fits, Shift + 2 zooms to the selected logo. With Cmd or Ctrl the browser would zoom the page instead, so the keys are
   // taken from it, as tldraw's canvas takes them.
-  const zoomKeys = useRef({ zoomIn, zoomOut })
-  zoomKeys.current = { zoomIn, zoomOut }
+  const zoomKeys = useRef({ zoomIn, zoomOut, zoomToSelection })
+  zoomKeys.current = { zoomIn, zoomOut, zoomToSelection }
   useEffect(() => {
     if (showOverview) return
     const onKey = (e: KeyboardEvent) => {
@@ -248,6 +377,11 @@ export function Stage({
       // By the key's place first: on some layouts Shift + 0 types "=".
       if (e.shiftKey && !command && e.code === 'Digit0') next = 1
       else if (e.shiftKey && !command && e.code === 'Digit1') next = 'fit'
+      else if (e.shiftKey && !command && e.code === 'Digit2') {
+        e.preventDefault()
+        zoomKeys.current.zoomToSelection()
+        return
+      }
       else if (e.key === '=' || e.key === '+') next = zoomKeys.current.zoomIn
       else if (e.key === '-') next = zoomKeys.current.zoomOut
       else handled = false
@@ -351,7 +485,7 @@ export function Stage({
                 const width = Math.floor(format.width * scale)
                 const height = Math.floor(format.height * scale)
                 const frame = (
-                  <div className="ca-frame" style={{ width, height }}>
+                  <div className="ca-frame" style={{ width, height }} onPointerDown={showOverview ? undefined : onFramePointerDown}>
                     {showOverview ? (
                       <Poster logo={logo} settings={settings} format={format} width={width} />
                     ) : (
@@ -365,8 +499,10 @@ export function Stage({
                         onTime={onLoopTime}
                         restart={restart}
                         label={`Preview of the video, ${format.label} ${format.ratio}`}
+                        onLogoBox={onLogoBox}
                       />
                     )}
+                    {selected && logoBox && !showOverview && <LogoHandles box={logoBox} onDrag={dragHandle} />}
                     {showSafeZone && <SafeZone format={format} />}
                     {index === 0 && <LicenseNotice />}
                     {!logo && !showOverview && (
@@ -402,7 +538,7 @@ export function Stage({
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {held ? ' · Reading the logo…' : logo && !readOnly && ` · Pinch or ${IS_MAC ? '⌘' : 'Ctrl'} + scroll to resize the logo`}
+            {held && ' · Reading the logo…'}
           </div>
         )}
       </div>
@@ -438,19 +574,60 @@ export function Stage({
               </span>
             </div>
             <div className="ca-panel ca-zoom">
-              <ZoomMenu scale={scale} zoomIn={zoomIn} zoomOut={zoomOut} onZoom={zoomTo} />
+              <ZoomMenu scale={scale} zoomIn={zoomIn} zoomOut={zoomOut} onZoom={zoomTo} onZoomToSelection={selected && logoBox ? zoomToSelection : undefined} />
             </div>
           </>
         )}
       </div>
+      {readout && (
+        <div className="ca-logo-readout" style={{ left: readout.x + 14, top: readout.y + 18 }} aria-hidden>
+          {readout.text}
+        </div>
+      )}
     </main>
+  )
+}
+
+type Box = { x: number; y: number; w: number; h: number }
+type LogoMeasure = () => Box | null
+
+/** The corners of tldraw's selection, with the resize cursor each has in tldraw. */
+const CORNERS = [
+  { id: 'top-left', x: 0, y: 0, cursor: 'nwse-resize' },
+  { id: 'top-right', x: 1, y: 0, cursor: 'nesw-resize' },
+  { id: 'bottom-right', x: 1, y: 1, cursor: 'nwse-resize' },
+  { id: 'bottom-left', x: 0, y: 1, cursor: 'nesw-resize' },
+] as const
+
+/**
+ * tldraw's selection round the logo: its outline in the selection color and its square corner
+ * handles, 8 px, filled with the canvas color, as `SelectionForegroundOverlayUtil` draws them.
+ * Over the preview, so in no frame of the video.
+ */
+function LogoHandles({ box, onDrag }: { box: Box; onDrag: (e: ReactPointerEvent<HTMLDivElement>) => void }) {
+  return (
+    <div
+      className="ca-logo-selection"
+      style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}
+      data-testid="ca-logo-selection"
+    >
+      {CORNERS.map((corner) => (
+        <div
+          key={corner.id}
+          className="ca-logo-selection__handle"
+          data-corner={corner.id}
+          style={{ left: `${corner.x * 100}%`, top: `${corner.y * 100}%`, cursor: corner.cursor }}
+          onPointerDown={onDrag}
+        />
+      ))}
+    </div>
   )
 }
 
 /**
  * tldraw's zoom menu, for the preview. The button states the size the preview has, in percent of
- * the video's pixels, also while it is fitted; the menu has tldraw's four commands with tldraw's
- * labels and shortcuts. tldraw's own `DefaultZoomMenu` reads the zoom from an editor's camera,
+ * the video's pixels, also while it is fitted; the menu has tldraw's five commands with tldraw's
+ * labels and shortcuts, "Zoom to selection" on while the logo is selected. tldraw's own `DefaultZoomMenu` reads the zoom from an editor's camera,
  * which this page does not have, so this is the same button (`tlui-zoom-menu__button`) and the same
  * menu items on the preview's size. "Zoom in" and "Zoom out" leave the menu open, as in tldraw.
  */
@@ -459,12 +636,15 @@ function ZoomMenu({
   zoomIn,
   zoomOut,
   onZoom,
+  onZoomToSelection,
 }: {
   scale: number
   /** The sizes one step in and out, if there is one. */
   zoomIn: number | undefined
   zoomOut: number | undefined
   onZoom: (zoom: Zoom) => void
+  /** Zooms to the selected logo; off while nothing is selected. */
+  onZoomToSelection: (() => void) | undefined
 }) {
   const value = `${Math.floor(scale * 100)}%`
   return (
@@ -501,6 +681,14 @@ function ZoomMenu({
             />
             <TldrawUiMenuItem id="zoom-to-100" label="action.zoom-to-100" kbd="shift+0" readonlyOk onSelect={() => onZoom(1)} />
             <TldrawUiMenuItem id="zoom-to-fit" label="action.zoom-to-fit" kbd="shift+1" readonlyOk onSelect={() => onZoom('fit')} />
+            <TldrawUiMenuItem
+              id="zoom-to-selection"
+              label="action.zoom-to-selection"
+              kbd="shift+2"
+              readonlyOk
+              disabled={!onZoomToSelection}
+              onSelect={() => onZoomToSelection?.()}
+            />
           </TldrawUiMenuGroup>
         </TldrawUiMenuContextProvider>
       </TldrawUiDropdownMenuContent>

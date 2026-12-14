@@ -89,7 +89,7 @@ export const LOGO_SCALE_MARKS = [
   { value: 1, label: 'M', name: 'Medium' },
   { value: 1.2, label: 'L', name: 'Large' },
 ] as const
-/** How close to a mark a dragged thumb or a pinched size is pulled onto it. */
+/** How close to a mark a dragged thumb or a dragged handle is pulled onto it. */
 export const LOGO_SCALE_SNAP = 0.03
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -119,13 +119,24 @@ export function clampLogoScale(value: number): number {
 }
 
 /**
- * The size for a position that was pinched to: a mark while the position is within
+ * The size for a position a handle was dragged to: a mark while the position is within
  * `LOGO_SCALE_SNAP` of it, the nearest step otherwise. The position itself moves on freely, so
- * pinching further leaves the mark again.
+ * dragging further leaves the mark again.
  */
 export function magneticLogoScale(position: number): number {
   const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - position) <= LOGO_SCALE_SNAP)
   return mark ? mark.value : clampLogoScale(position)
+}
+
+/**
+ * A size in words: its percent, after its mark where it is on one. `short` for a readout beside
+ * the pointer ("M · 100%"), `long` for a screen reader ("Medium, 100%").
+ */
+export function logoScaleLabel(value: number, style: 'short' | 'long'): string {
+  const percent = `${Math.round(value * 100)}%`
+  const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - value) < 0.005)
+  if (!mark) return percent
+  return style === 'short' ? `${mark.label} · ${percent}` : `${mark.name}, ${percent}`
 }
 
 /** Keeps a caption on one line and inside the limit. */

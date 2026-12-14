@@ -5,15 +5,15 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime, type Typing } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, type Frame } from '../frame'
-import { along, clearSpace, distance, entering, hand, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
+import { along, distance, entering, hand, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
 import { NAME_TAG } from '../nametag'
 import { drawProps, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
 import { drawsEveryShape, drawsInTime, PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
 import { breakIn, type LogoTrace, type Pt } from '../trace'
 import type { Scene } from '../types'
 import { halves, type Half } from './canvas'
-import { ARROW_ID, arrowShape, BEATS, between, boundEnd, CAPTION_ID, LABEL, layoutOf, MARK_ID, markShape, middleOf, MIN_DRAG, RATE, setBindings, SNAP, startOf, TEAM, toward, type Layout } from './connect'
-import { logoAir, restingPlace, TEAM_COLORS, type Box } from './placing'
+import { ARROW_ID, arrowShape, BEATS, between, labelBox, boundEnd, CAPTION_ID, LABEL, layoutOf, MARK_ID, markShape, middleOf, MIN_DRAG, RATE, setBindings, SNAP, startOf, TEAM, toward, type Layout } from './connect'
+import { cornerShares, lockupRests, rushOf, TEAM_COLORS, type Box, type Corner, type RestWish } from './placing'
 import { cropShape } from './together'
 
 /**
@@ -80,6 +80,8 @@ export const connectPlus: Scene = {
   name: 'Connect Plus',
   posterT: 0,
   showsTldraw: true,
+  // Peter's part is a crop of the real logo: Lu's drawn part takes the logo's colors to match it.
+  drawsInLogoColors: true,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
     const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS
@@ -215,23 +217,50 @@ function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitted
     { pen: FAST_PEN, extra: 0.6 },
   ]
   const tries = [halved, ...smaller].flatMap((candidate) => ways.map((way) => ({ candidate, ...way })))
-  const found = tries.find(({ candidate, pen, extra }) => schedule(frame, layout, logo, fitted, names, settings, 0, false, candidate, pen, extra).complete) ?? { candidate: halved, ...ways[ways.length - 1] }
+  // A cut and a pen that draw everything in time with the rests in the corners, or else close to the work, where the
+  // ways are shortest.
+  const found =
+    tries.find(({ candidate, pen, extra }) => [REST_CORNERS[0], CLOSE].some((corners) => schedule(frame, layout, logo, fitted, names, settings, 0, false, candidate, pen, extra, corners).complete)) ??
+    { candidate: halved, ...ways[ways.length - 1] }
   const parts = found.candidate
   const { pen, extra } = found
   // With no pauses first; where the pen has more than enough time, some of it goes to pauses between the actions.
   // The part fetched in two pieces where there is time for it, else in one.
-  let tight = schedule(frame, layout, logo, fitted, names, settings, 0, true, parts, pen, extra)
-  const staggered = tight.staggered && tight.complete
-  if (!staggered) tight = schedule(frame, layout, logo, fitted, names, settings, 0, false, parts, pen, extra)
-  const pause = Math.min(0.3, Math.max(0, (tight.penWindow - 1.6) / 4))
-  let plan: Plan & { staggered: boolean } = tight
-  if (pause > 0.02) {
-    const relaxed = schedule(frame, layout, logo, fitted, names, settings, pause, staggered, parts, pen, extra)
-    if (relaxed.staggered === staggered && relaxed.complete >= tight.complete) plan = relaxed
+  const planFor = (corners: RestWish[]) => {
+    let tight = schedule(frame, layout, logo, fitted, names, settings, 0, true, parts, pen, extra, corners)
+    const staggered = tight.staggered && tight.complete
+    if (!staggered) tight = schedule(frame, layout, logo, fitted, names, settings, 0, false, parts, pen, extra, corners)
+    const pause = Math.min(0.3, Math.max(0, (tight.penWindow - 1.6) / 4))
+    let plan = tight
+    if (pause > 0.02) {
+      const relaxed = schedule(frame, layout, logo, fitted, names, settings, pause, staggered, parts, pen, extra, corners)
+      if (relaxed.staggered === staggered && relaxed.complete >= tight.complete && relaxed.rush <= Math.max(1, tight.rush)) plan = relaxed
+    }
+    return plan
+  }
+  // Where everybody rests: in their corners first, else the first way of sharing the corners out in which the pen
+  // draws everything in time and every way between the actions keeps under the cursor's limit, else on the edge of the
+  // lockup's air nearest their work (`NEAR_WORK`), else as close to it as the clear space allows (`CLOSE`). A rest far
+  // out makes the ways longer and leaves the pen less time. Where none is in time, one that draws everything first,
+  // then the one that rushes least.
+  const better = (a: ReturnType<typeof planFor>, b: ReturnType<typeof planFor>) => (a.complete !== b.complete ? a.complete : a.rush < b.rush)
+  let plan = planFor(REST_CORNERS[0])
+  for (const wishes of [...REST_CORNERS.slice(1), NEAR_WORK, CLOSE]) {
+    if (plan.complete && plan.rush <= 1) break
+    const other = planFor(wishes)
+    if (better(other, plan)) plan = other
   }
   plans.set(key, plan)
   return plan
 }
+
+/** Steve, who starts the selection below the lockup, bottom right; Lu, who draws the right part, top right; Peter, who fetches the left part, bottom left. */
+const OWN_CORNERS: Corner[] = ['bottom-right', 'top-right', 'bottom-left']
+const REST_CORNERS = cornerShares(OWN_CORNERS)
+/** Rests on the edge of the lockup's air nearest each one's first work: the selection's start, the drawing, the fetch. */
+const NEAR_WORK: RestWish[] = ['near-work', 'near-work', 'near-work']
+/** The same, as close as the logo's clear space allows: for a loop with no time for the longer ways. */
+const CLOSE: RestWish[] = ['close', 'close', 'close']
 
 /**
  * Every clean cut of the logo between its shapes, left to right, as [fetched, drawn]: the cut runs through an empty
@@ -325,8 +354,9 @@ function schedule(
   stagger: boolean,
   parts: Half[],
   penLimit: number,
-  extra = 0,
-): Plan & { penWindow: number; staggered: boolean; complete: boolean } {
+  extra: number,
+  corners: RestWish[],
+): Plan & { penWindow: number; staggered: boolean; complete: boolean; rush: number } {
   const beats = BEATS[settings.speed]
   // Five actions in one loop leave no room for a slow hand: every way is at the cursor's speed limit, whatever the setting.
   // The setting keeps the pen's character, and the holds.
@@ -374,31 +404,12 @@ function schedule(
   const markPickUp = { x: frame.width + 8 + markGrip.x, y: markHome.y + (upright ? 10 : 16) }
   const markDrag = Math.max(0.6, moveTime(distance(markPickUp, markHome), 0, limit, PEAK.entering))
 
-  // ── Where everybody waits: around the diagram, off the logo's clear space, tldraw's logo, the arrow and the caption ──
-  const keep = [logoAir(L), { box: mark, air: 14 }, { box: between(start, end), air: 22 }]
-  if (layout.caption) keep.push({ box: { x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 }, air: 6 })
-  const taken: { at: Pt; name: string }[] = []
-  const rest = (name: string, wishes: Pt[]) => {
-    const at = restingPlace(frame, name, wishes, keep, taken)
-    taken.push({ at, name })
-    return at
-  }
-  const under = layout.bottom + 14
-  // Steve, who starts the selection: where it starts, below the lockup, so that it starts with the reset.
-  const steveWishes = [clearA, { x: clearA.x + 14, y: clearA.y + 8 }, { x: clearA.x + 40, y: clearA.y - 10 }, { x: clearA.x - 60, y: clearA.y + 10 }, { x: mark.x + mark.w * 0.55, y: mark.y + mark.h + 30 }]
-  const rests = upright
-    ? [
-        rest(names[0], steveWishes),
-        rest(names[1], [{ x: mid.x - 150, y: mid.y - 10 }, { x: mark.x - 120, y: mark.y - 30 }, { x: mark.x - 120, y: mark.y + mark.h + 10 }, { x: mark.x + mark.w * 0.2, y: under + 40 }]),
-        // Peter, who fetches the part from the left and writes the caption: below the logo's left half.
-        rest(names[2], [{ x: L.x + L.w * 0.3, y: L.y + L.h + clearSpace(L) + 6 }, { x: L.x + L.w * 0.12, y: L.y + L.h + clearSpace(L) + 6 }, { x: L.x - 70, y: L.y + L.h * 0.5 }, { x: mark.x + mark.w * 0.2, y: mark.y + mark.h + 18 }, { x: mid.x + 80, y: mid.y + 20 }]),
-      ]
-    : [
-        rest(names[0], steveWishes),
-        rest(names[1], [{ x: mid.x - 20, y: mid.y - 84 }, { x: L.x + L.w * 0.7, y: L.y - 60 }, { x: mid.x - 10, y: under }]),
-        // Peter, who fetches the part from the left: near the left edge of the logo.
-        rest(names[2], [{ x: L.x + L.w * 0.15, y: under }, { x: L.x - 70, y: L.y + L.h * 0.6 }, { x: L.x - 60, y: L.y - 50 }, { x: L.x + L.w * 0.15, y: L.y - 60 }, { x: mid.x - 10, y: mid.y + 48 }]),
-      ]
+  // ── Where everybody waits: in the corners around the whole lockup, with air to all of it (`lockupRests`) ──
+  const lockup = [L, mark, between(start, end), labelBox(mid)]
+  if (layout.caption) lockup.push({ x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 })
+  // Near the work: Steve where the selection starts, Lu at the drawing's first stroke, Peter on the side the part comes from.
+  const nearWork: Pt[] = [clearA, { x: drawnBox.x + drawnBox.w / 2, y: drawnBox.y }, { x: L.x, y: L.y + L.h }]
+  const rests = lockupRests(frame, names, corners.map((wish, who) => (wish === 'near-work' || wish === 'close' ? nearWork[who] : wish)), lockup, L, [], corners.includes('close'))
 
   // ── 1. Steve drags the selection over everything and deletes it ──
   const clearFrom = beats.reset + (distance(rests[0], clearA) < 1 ? 0.05 : go(rests[0], clearA))
@@ -570,6 +581,8 @@ function schedule(
     penWindow: penTo - penFrom,
     staggered,
     complete: drawsEveryShape(fitted, strokes, drawnContours) && drawsInTime(strokes),
+    // How much faster than the cursor's limit the quickest way between two actions would have to go: 1 or less is in time.
+    rush: rushOf(ways, limit),
     clear,
     merge,
     strokes,

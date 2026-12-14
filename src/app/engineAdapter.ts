@@ -30,12 +30,14 @@ import { toWebp } from '../lib/webp'
 export interface SceneOption {
   id: SceneId
   name: string
+  /** The style draws in the logo's own colors whatever the color source: it builds the logo from real pieces of it. */
+  drawsInLogoColors: boolean
 }
 
 /** Every style the app offers, in the order of `SCENE_IDS`. The engine brings the names. */
 export const scenes: SceneOption[] = SCENE_IDS.flatMap((id) => {
   const scene = engine.scenes.find((s) => s.id === id)
-  return scene ? [{ id, name: scene.name }] : []
+  return scene ? [{ id, name: scene.name, drawsInLogoColors: !!scene.drawsInLogoColors }] : []
 })
 
 export function getScene(id: SceneId): SceneOption {

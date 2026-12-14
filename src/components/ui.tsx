@@ -4,7 +4,7 @@
  * an editor and so cannot be mounted here.
  */
 import { DropdownMenu } from 'radix-ui'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -352,6 +352,9 @@ export interface SliderMark {
   name: string
 }
 
+/** Two presses closer together than this are a double click. */
+const DOUBLE_CLICK_MS = 400
+
 /** Width of tldraw's slider thumb and the padding of its container, which the marks are placed by. */
 const THUMB = 18
 const SLIDER_PADDING = 12
@@ -359,7 +362,8 @@ const SLIDER_PADDING = 12
 /**
  * A stepped slider with its value next to it, and optionally marks: ticks with a label under the
  * track. A thumb dragged within `snap` of a mark lands on it, and a click on a label goes there.
- * The arrow keys do not snap, so every step stays within reach.
+ * The arrow keys do not snap, so every step stays within reach: one step, ten with Shift (Radix's
+ * own larger step). A double click goes back to `resetTo`, where one is given.
  */
 export function ValueSlider({
   title,
@@ -371,6 +375,8 @@ export function ValueSlider({
   onChange,
   marks,
   snap = 0,
+  valueText = format,
+  resetTo,
 }: {
   title: string
   value: number
@@ -381,17 +387,32 @@ export function ValueSlider({
   onChange: (value: number) => void
   marks?: readonly SliderMark[]
   snap?: number
+  /** The value as a screen reader says it, where that is more than `format` shows ("Medium, 100%"). */
+  valueText?: (value: number) => string
+  /** A double click on the slider goes back to this value. */
+  resetTo?: number
 }) {
   const steps = Math.round((max - min) / step)
   const index = Math.round((value - min) / step)
   // Set while a pointer is down on the slider: only a drag or a click on the track snaps.
   const dragging = useRef(false)
   const isAt = (mark: SliderMark) => Math.abs(mark.value - value) < step / 2
+  // A double click, counted from the presses: Radix takes the pointer's default, and with it the
+  // browser's own click and double click events.
+  const lastPress = useRef({ at: 0, x: 0, y: 0 })
+  const onPress = (e: ReactPointerEvent) => {
+    const last = lastPress.current
+    const twice = e.timeStamp - last.at < DOUBLE_CLICK_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6
+    lastPress.current = twice ? { at: 0, x: 0, y: 0 } : { at: e.timeStamp, x: e.clientX, y: e.clientY }
+    if (!twice || resetTo === undefined || Math.abs(value - resetTo) < step / 2) return
+    // The second press would move the thumb to where it is: the reset comes after it.
+    requestAnimationFrame(() => onChange(resetTo))
+  }
 
   const slider = (
     <QuietSlider
       title={title}
-      label={format(value)}
+      label={valueText(value)}
       steps={steps}
       value={index}
       onValueChange={(i) => {
@@ -403,7 +424,7 @@ export function ValueSlider({
   )
 
   return (
-    <div className="ca-slider">
+    <div className="ca-slider" onPointerDownCapture={resetTo === undefined ? undefined : onPress}>
       {marks ? (
         <div
           className="ca-slider__marked"

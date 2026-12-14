@@ -2096,3 +2096,44 @@ body {
 .ca-app .ca-license-notice {
   z-index: 3 !important;
 }
+
+/* tldraw's selection round the logo in the preview: the selection color's 1.5 px outline and its
+   8 px square corner handles, filled with the canvas color (SelectionForegroundOverlayUtil). */
+.ca-logo-selection {
+  position: absolute;
+  box-shadow: 0 0 0 1.5px var(--tl-color-selection-stroke);
+  pointer-events: none;
+}
+
+.ca-logo-selection__handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  background: var(--tl-color-background);
+  border: 1.5px solid var(--tl-color-selection-stroke);
+  box-sizing: border-box;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* A larger target than the square shows, as tldraw's handles have. */
+.ca-logo-selection__handle::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+/* The size beside the pointer while a handle is dragged, in tldraw's tooltip look. */
+.ca-logo-readout {
+  position: fixed;
+  z-index: 1000;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--tl-color-tooltip);
+  color: var(--tl-color-background);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}

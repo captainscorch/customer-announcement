@@ -9,7 +9,7 @@ import { along, distance, hand, moveTime, PEAK, SPEED, span, steady, TEMPO, trav
 import { eraserScribble, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
-import { captionRoom, logoAir, restingPlace, TEAM_COLORS, type Box } from './placing'
+import { captionRoom, cornerShares, lockupRests, rushOf, TEAM_COLORS, type Box, type RestWish } from './placing'
 
 /**
  * Connect: an arrow from the customer's logo to tldraw's logo, with "builds
@@ -205,6 +205,8 @@ export function layoutOf(frame: Frame, logo: PreparedLogo, settings: Settings): 
 }
 
 export const middleOf = (box: Box): Pt => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
+/** Where the label "builds with" lies, about: on the arrow's middle, in tldraw's hand-drawn font at size m. */
+export const labelBox = (mid: Pt): Box => ({ x: mid.x - 66, y: mid.y - 18, w: 132, h: 36 })
 export const between = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
 export const toward = (a: Pt, b: Pt, d: number): Pt => {
   const l = distance(a, b) || 1
@@ -353,15 +355,36 @@ function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, names: string[
   if (known) return known
   if (plans.size > 40) plans.clear()
   // With the pauses at their shortest first; what is left before the hold is then spread over them.
-  const tight = schedule(frame, layout, logo, names, speed, caption, 0)
-  const slack = BEATS[speed].holdFrom - 0.1 - tight.done
-  // Pauses come before the pull and the alignment and the label at half weight, before the arrow at full: 2.5 in all.
-  const plan = slack > 0.04 ? schedule(frame, layout, logo, names, speed, caption, Math.min(1, slack / 2.5)) : tight
+  const planFor = (wishes: RestWish[]) => {
+    const tight = schedule(frame, layout, logo, names, speed, caption, 0, wishes)
+    // Everybody is home before the loop starts again: the pauses never push the last way home past it.
+    const slack = Math.min(BEATS[speed].holdFrom - 0.1 - tight.done, LOOP_SECONDS - 0.1 - tight.home)
+    // Pauses come before the pull and the alignment and the label at half weight, before the arrow at full: 2.5 in all.
+    const relaxed = slack > 0.04 ? schedule(frame, layout, logo, names, speed, caption, Math.min(1, slack / 2.5), wishes) : tight
+    return relaxed.rush <= Math.max(1, tight.rush) ? relaxed : tight
+  }
+  // Where everybody rests: in their corners first, else the first way of sharing the corners out in which every way
+  // keeps under the cursor's limit and everybody is home before the loop starts again, else on the edge of the
+  // lockup's air nearest their work, else as close to it as the clear space allows. Where none is in time, the one
+  // that rushes least.
+  let plan = planFor(REST_CORNERS[0])
+  for (const wishes of [...REST_CORNERS.slice(1), NEAR_WORK, CLOSE]) {
+    if (plan.rush <= 1) break
+    const other = planFor(wishes)
+    if (other.rush < plan.rush) plan = other
+  }
   plans.set(key, plan)
   return plan
 }
 
-function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: string[], speed: Settings['speed'], text: string, pause: number): Plan & { done: number } {
+/** Steve, who erases and aligns, top right; Lu, who deletes the caption and draws, top left; Peter, who nudges and labels, bottom right. */
+const REST_CORNERS = cornerShares(['top-right', 'top-left', 'bottom-right'])
+/** Rests on the edge of the lockup's air nearest each one's work (`nearWork`). */
+const NEAR_WORK: RestWish[] = ['near-work', 'near-work', 'near-work']
+/** The same, as close as the logo's clear space allows: for a loop with no time for the longer ways. */
+const CLOSE: RestWish[] = ['close', 'close', 'close']
+
+function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: string[], speed: Settings['speed'], text: string, pause: number, wishes: RestWish[]): Plan & { done: number; rush: number; home: number } {
   const beats = BEATS[speed]
   const limit = SPEED.cursor * TEMPO[speed].haste
   const go = (a: Pt, b: Pt) => travelTime(a, b, 0.3, limit)
@@ -375,29 +398,13 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
   const away = shifted(mark, nudge)
   const line = layout.caption && text ? captionClick(layout.caption) : null
 
-  // ── Where everybody waits: around the diagram, off the logo's clear space, tldraw's logo, the arrow and the caption ──
-  const keep = [logoAir(L), { box: mark, air: 14 }, { box: away, air: 14 }, { box: between(start, end), air: 22 }]
-  if (layout.caption) keep.push({ box: { x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 }, air: 6 })
-  const taken: { at: Pt; name: string }[] = []
-  const rest = (name: string, wishes: Pt[]) => {
-    const at = restingPlace(frame, name, wishes, keep, taken)
-    taken.push({ at, name })
-    return at
-  }
-  const under = layout.bottom + 14
-  const rests = upright
-    ? [
-        // Steve, who erases and aligns: beside tldraw's logo. Lu, who deletes the caption and draws: left of the arrow.
-        // Peter, who nudges and labels: right of it.
-        rest(names[0], [{ x: mark.x + mark.w + 26, y: mark.y + 20 }, { x: mark.x + mark.w * 0.7, y: under }, { x: mark.x + mark.w + 20, y: mark.y - 50 }]),
-        rest(names[1], [{ x: mid.x - 150, y: mid.y - 10 }, { x: mark.x - 120, y: mark.y - 30 }, { x: mark.x - 120, y: mark.y + mark.h + 10 }, { x: mark.x + mark.w * 0.2, y: under + 40 }]),
-        rest(names[2], [{ x: mark.x + mark.w * 0.2, y: mark.y + mark.h + 18 }, { x: mid.x + 80, y: mid.y + 20 }, { x: mark.x + mark.w + 40, y: mark.y - 60 }, { x: mark.x + mark.w * 0.4, y: under }, { x: mark.x + mark.w + 30, y: mark.y + mark.h + 10 }]),
-      ]
-    : [
-        rest(names[0], [{ x: mark.x + mark.w * 0.55, y: mark.y + mark.h + 30 }, { x: mark.x + mark.w * 0.3, y: mark.y - 70 }, { x: mark.x + mark.w * 0.2, y: under }]),
-        rest(names[1], [{ x: mid.x - 20, y: mid.y - 84 }, { x: mark.x + 20, y: mark.y - 80 }, { x: mid.x - 10, y: under }]),
-        rest(names[2], [{ x: mid.x - 10, y: mid.y + 48 }, { x: mark.x + 10, y: mark.y + mark.h + 56 }, { x: mid.x + 30, y: under }]),
-      ]
+  // ── Where everybody waits: around the whole lockup, with air to all of it (`lockupRests`) ──
+  const parts = [L, mark, away, between(start, end), labelBox(mid)]
+  if (layout.caption) parts.push({ x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 })
+  // Near the work: where each one's last job ends, so the way home is short. Steve types the caption last, or
+  // aligns tldraw's logo; Lu ends the arrow at tldraw's logo; Peter types the label.
+  const nearWork: Pt[] = [line ? { x: line.x + 16, y: line.y + 26 } : middleOf(mark), toward(end, home, 18), { x: mid.x, y: mid.y }]
+  const rests = lockupRests(frame, names, wishes.map((wish, who) => (wish === 'near-work' || wish === 'close' ? nearWork[who] : wish)), parts, L, [], wishes.includes('close'))
 
   // ── 1. Steve erases the arrow: a scrub along it, from its start to its end ──
   const across = { x: -(end.y - start.y), y: end.x - start.x }
@@ -502,6 +509,8 @@ function schedule(frame: Frame, layout: Layout, logo: PreparedLogo, names: strin
 
   return {
     done: Math.max(labelTo, typing ? typedBy(typing) - 0.1 : 0),
+    rush: rushOf(ways, limit),
+    home: Math.max(...ways.map((legs) => legs[legs.length - 1].to)),
     start,
     markAt(s) {
       if (s >= pullFrom && s < alignFrom) return s < pullTo ? dragged(pull, s, false) : away

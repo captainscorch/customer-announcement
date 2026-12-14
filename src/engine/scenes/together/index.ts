@@ -161,6 +161,8 @@ export const together: Scene = {
   name: 'Together',
   // The scene's clock is the video's: it starts on the finished logo, and the logo is cleared from `reset` on.
   posterT: 0,
+  // The fetched and pasted parts are crops of the real logo: the drawn part takes the logo's colors to match them.
+  drawsInLogoColors: true,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
     const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS

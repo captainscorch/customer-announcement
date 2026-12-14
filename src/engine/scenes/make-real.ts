@@ -11,7 +11,7 @@ import { drawProps, logoImageShape, LOGO_SHAPE_ID, orderKey, setCamera, setColla
 import { planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
-import { centred, logoAir, restingPlace, TEAM_COLORS, type Box, type Centred } from './placing'
+import { centred, lockupRests, restAir, TEAM_COLORS, type Box, type Centred } from './placing'
 
 /**
  * Make Real: somebody sketches the logo, roughly, selects the sketch and
@@ -430,21 +430,11 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
   }
 
   // ── The team's parts: each from its resting place, drawn until the brush sets off, and back ──
-  const keep = [logoAir(layout.logo), { box: button, air: 12 }]
-  if (layout.caption) keep.push({ box: { x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 }, air: 6 })
-  const taken: { at: Pt; name: string }[] = [{ at: rest, name: UNNAMED }]
+  // In the corners around logo and caption, with air to both, and clear of the viewer's pointer (`lockupRests`).
   const L = layout.logo
-  const clearAround = clearSpace(L) + 8
-  const wishes: Pt[][] = [
-    [{ x: L.x - clearAround - 70, y: L.y + L.h * 0.3 }, { x: L.x + L.w * 0.1, y: L.y - clearAround - 40 }, { x: L.x - 40, y: L.y + L.h + clearAround }],
-    [{ x: L.x + L.w * 0.45, y: L.y - clearAround - 40 }, { x: L.x + L.w + clearAround, y: L.y - 20 }, { x: L.x + L.w * 0.6, y: L.y + L.h + clearAround }],
-    [{ x: L.x + L.w + clearAround, y: L.y + L.h * 0.3 }, { x: L.x + L.w * 0.8, y: L.y - clearAround - 40 }, { x: L.x + L.w + clearAround, y: L.y + L.h }],
-  ]
-  const rests = TEAM.map((_, who) => {
-    const at = restingPlace(frame, names[who], wishes[who], keep, taken)
-    taken.push({ at, name: names[who] })
-    return at
-  })
+  const lockup = [L]
+  if (layout.caption) lockup.push({ x: layout.caption.x, y: layout.caption.y, w: layout.caption.w, h: 34 })
+  const rests = lockupRests(frame, names, ['top-left', 'top-right', 'bottom-right'], lockup, L, [{ at: rest, name: UNNAMED }])
   const team = teamGroups.map((indices, k) => {
     // Nobody reaches into the logo before select all: the way to the part starts with it, and the pen when the way is done.
     const start = toPage(fitted.contours[indices[0]].points[0])
@@ -536,12 +526,12 @@ function planOf(frame: Frame, layout: Centred, fitted: FittedLogo, settings: Set
 
 const boxOf = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
 
-/** Where the pointer waits while the logo stands: below it, outside its clear space, as the pen of Sketch does. */
+/** Where the pointer waits while the logo stands: below it, with the air the team keeps (`restAir`). */
 function restOf(frame: Frame, layout: Centred): Pt {
   const { safe } = frame
   const { logo, bottom } = layout
   const cross = 16
-  const clear = clearSpace(logo) + cross
+  const clear = restAir(logo) + cross
   const inPicture = (p: Pt) => p.x >= safe.x + cross && p.x <= safe.x + safe.w - cross && p.y >= safe.y + cross && p.y <= safe.y + safe.h - cross
   const places: Pt[] = [
     { x: frame.width / 2 + logo.w * 0.12, y: bottom + clear + 6 },

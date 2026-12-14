@@ -30,6 +30,8 @@ export interface ScenePreviewProps {
   capture?: CaptureMode
   /** What the preview shows, for screen readers: it is a picture to them. */
   label?: string
+  /** Where the whole logo stands in the frame on show (see `Stage.logoBox`), while a stage is mounted. */
+  onLogoBox?: (measure: (() => { x: number; y: number; w: number; h: number } | null) | null) => void
 }
 
 /** A preview is painted for at most this many device pixels per CSS pixel, and never wider than this. */
@@ -49,15 +51,16 @@ function pixelWidthOf(host: HTMLElement): number {
  * and at 100 % alike, where a canvas at export size would be scaled by the
  * browser. It fills its parent, which should have the format's aspect ratio.
  */
-export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, capture, label }: ScenePreviewProps) {
+export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, capture, label, onLogoBox }: ScenePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Stage | null>(null)
   const scene = getScene(sceneId)
   // Latest values for the clock and for a stage that finishes mounting later.
-  const live = useRef({ t: t ?? 0, scene, settings, onTime })
+  const live = useRef({ t: t ?? 0, scene, settings, onTime, onLogoBox })
   live.current.scene = scene
   live.current.settings = settings
   live.current.onTime = onTime
+  live.current.onLogoBox = onLogoBox
 
   const show = () => stageRef.current?.show((live.current.scene.posterT + live.current.t) % 1)
 
@@ -78,6 +81,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       stage.update({ scene: live.current.scene, settings: live.current.settings })
       stage.resize(pixelWidthOf(host))
       show()
+      live.current.onLogoBox?.(() => stage.logoBox())
     })
     // The box changes with the window and the preview size, the pixel ratio with the screen the window is on.
     const fit = () => stageRef.current?.resize(pixelWidthOf(host))
@@ -89,7 +93,10 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       observer.disconnect()
       window.removeEventListener('resize', fit)
       mounted?.dispose()
-      if (stageRef.current === mounted) stageRef.current = null
+      if (stageRef.current === mounted) {
+        stageRef.current = null
+        live.current.onLogoBox?.(null)
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, capture])

@@ -230,8 +230,6 @@ export interface Build {
   whole: number
   /** Who does what, from whoever stands furthest left to whoever stands furthest right. One entry for one pair of hands. */
   jobs: (Job | null)[]
-  /** Shapes on the neighbouring tiles, the same in every frame: what lies there ready, see `SceneOptions.scenery`. */
-  neighbours?: TLShapePartial[]
 }
 
 /** Where a build takes place. */
@@ -322,7 +320,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
       })
       const jobOf = (i: number) => build.jobs[workers.indexOf(i)] ?? null
 
-      const shapes: TLShapePartial[] = [...(options.scenery?.({ home: layout.home, period: layout.period, tile: layout.tile }, settings) ?? []), ...(build.neighbours ?? []), ...build.shapes(s)]
+      const shapes: TLShapePartial[] = [...(options.scenery?.({ home: layout.home, period: layout.period, tile: layout.tile }, settings) ?? []), ...build.shapes(s)]
 
       // ── The eraser on the tile behind ──
       // A sweep of the hand: soft at both ends.

@@ -20,8 +20,11 @@ import type { Box } from './together/parts'
  * lies ready on the tile above (the real logo's piece, a crop of its image,
  * as in Together), straight across the gap between the two tiles, over
  * nothing else, and sets it down beside the first. Then they drag a
- * selection over both, and the drawing becomes the real logo. The
- * neighbouring tiles hold nothing but the parts that lie ready.
+ * selection over both, and the drawing becomes the real logo. The ready
+ * part lies on that one tile and nowhere else: a second copy for the loops
+ * to come would show the same piece twice while the picture is tilted, and
+ * the seam does not need it, as the flat view at either end shows nothing of
+ * the tile above but its edge.
  *
  * A single mark is not sliced. One draws it, a little off its place; the
  * other selects the drawing and moves it home, and it resolves into the
@@ -42,13 +45,18 @@ import type { Box } from './together/parts'
  *
  * With fewer than two free pairs of hands the build is Canvas's: one pen.
  */
-export const canvasPlus: Scene = canvasScene(
-  'canvas-plus',
-  'Canvas Plus',
-  // The neighbouring tiles hold only the parts that lie ready to be fetched.
-  (site) => buildOf(site),
-  { tallTilt: 0.62 },
-)
+export const canvasPlus: Scene = {
+  ...canvasScene(
+    'canvas-plus',
+    'Canvas Plus',
+    // The tile above the one ahead holds the part that lies ready to be fetched; every other tile is empty.
+    (site) => buildOf(site),
+    { tallTilt: 0.62 },
+  ),
+  // The fetched part is a crop of the real logo: the drawn part takes the logo's colors to match it. Also where one pen
+  // draws it all (one free pair of hands): the rule is the style's, not the logo's.
+  drawsInLogoColors: true,
+}
 
 function buildOf(site: Site): Build & { fetchedFrom?: 1 | -1 } {
   if (site.hands < 2) return sketchBuild(site)
@@ -58,9 +66,6 @@ function buildOf(site: Site): Build & { fetchedFrom?: 1 | -1 } {
   // Ways too long even so: the logo is drawn, as in Canvas, not left half built when the picture settles.
   return fromParts(site, parts[0] as Part, parts[1] as Part, ALONE) ?? fromParts(site, parts[0] as Part, parts[1] as Part, 0.1) ?? sketchBuild(site)
 }
-
-/** The columns of tiles the picture can show while it is tilted, counted from the tile the loop starts on. */
-const COLUMNS = [-3, -2, -1, 0, 1, 2, 3, 4]
 
 type Part = Half & { box: Box }
 
@@ -230,12 +235,6 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
       }
       return shapes
     },
-    // The same part lies ready on every tile further along that row, for the loops to come: the camera travels one tile
-    // per loop, so at the seam the tile after next shows what the next one showed at the start.
-    neighbours: COLUMNS.filter((column) => column >= 2).map((column) => {
-      const image = logoImageShape(site.editor, site.logo, next, 1, orderKey(FETCHED_LAYER))
-      return cropShape(image, createShapeId(`canvas-plus-ready-${column}`), { ...lying, x: lying.x + (column - 1) * site.grid.period.x }, left.box, 1, orderKey(FETCHED_LAYER))
-    }),
     fetchedFrom: side,
     logo: (s) => (s >= merge ? fadeAt(s).logo : 0),
     whole: merge + RESOLVE * 0.7,

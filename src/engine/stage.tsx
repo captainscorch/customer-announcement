@@ -3,7 +3,7 @@ import '@fontsource/inter/500.css'
 import '@fontsource/inter/600.css'
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { createRoot } from 'react-dom/client'
-import { atom, DefaultFontFaces, Tldraw, useTldrawCurrentUser, type Atom, type Editor, type TLShapeId, type TLUiAssetUrlOverrides, type TLUserPreferences } from 'tldraw'
+import { atom, DefaultFontFaces, Tldraw, useTldrawCurrentUser, type Atom, type Editor, type TLImageShape, type TLShapeId, type TLUiAssetUrlOverrides, type TLUserPreferences } from 'tldraw'
 import 'tldraw/tldraw.css'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
@@ -18,7 +18,7 @@ import { watchLicense } from './license'
 import { createMark, placeMark } from './mark'
 import { canvasColor, logoThemes } from './palette'
 import { nextFrame, settle } from './settle'
-import { clearScene, setTool } from './store'
+import { clearScene, LOGO_ASSET_ID, setTool } from './store'
 import type { Scene } from './types'
 
 /**
@@ -72,6 +72,8 @@ export interface Stage {
    * For export. Resolves to false if tldraw did not finish rendering in time.
    */
   render(t: number): Promise<boolean>
+  /** Where the whole logo stands in the frame on show, as shares of the picture (0 – 1), or null where it is not whole there. */
+  logoBox(): { x: number; y: number; w: number; h: number } | null
   dispose(): void
 }
 
@@ -123,8 +125,10 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   const { theme } = options.settings
   let scene = options.scene
   let settings: Settings = { ...options.settings, theme }
-  // What a scene gets: the logo in ink where that is set, see `dressed`. The editor's own setup reads the settings as they are.
-  let shown = dressed(logo, settings)
+  // What a scene gets: its own color rule (`drawsInLogoColors`), then the logo in ink where that is set, see `dressed`.
+  // The editor's own setup reads the settings as they are.
+  const dress = () => dressed(logo, scene.drawsInLogoColors ? { ...settings, colorSource: 'logo' } : settings)
+  let shown = dress()
   const mode: CaptureMode = options.capture ?? (supportsElementCapture() ? 'element' : 'hybrid')
   const layout = stageLayout(format)
   const background = canvasColor(theme)
@@ -270,10 +274,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
         scene.leave?.(editor)
         scene = next.scene
       }
-      if (next.settings) {
-        settings = { ...next.settings, theme }
-        shown = dressed(logo, settings)
-      }
+      if (next.settings) settings = { ...next.settings, theme }
+      if (next.scene || next.settings) shown = dress()
     },
     resize(pixelWidth) {
       const next = sizeFor(pixelWidth)
@@ -303,6 +305,21 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       const settled = await settle(editor, stage)
       await painter.paint()
       return settled
+    },
+    logoBox() {
+      if (disposed || !shown.logo) return null
+      // The whole logo is an image shape of the logo's asset, uncropped and at full opacity; the largest, if
+      // several are. Measured on the stage as it is drawn, where a scene's plane may be tilted or moved.
+      const frame = stage.getBoundingClientRect()
+      if (!frame.width || !frame.height) return null
+      const boxes = editor
+        .getCurrentPageShapes()
+        .filter((shape): shape is TLImageShape => shape.type === 'image' && (shape as TLImageShape).props.assetId === LOGO_ASSET_ID && !(shape as TLImageShape).props.crop && shape.opacity >= 0.99)
+        .map((shape) => stage.querySelector(`[data-shape-id="${shape.id}"]`)?.getBoundingClientRect())
+        .filter((rect): rect is DOMRect => !!rect && rect.width > 0 && rect.right > frame.left && rect.left < frame.right && rect.bottom > frame.top && rect.top < frame.bottom)
+        .map((rect) => ({ x: (rect.left - frame.left) / frame.width, y: (rect.top - frame.top) / frame.height, w: rect.width / frame.width, h: rect.height / frame.height }))
+        .sort((a, b) => b.w * b.h - a.w * a.h)
+      return boxes[0] ?? null
     },
     dispose() {
       if (disposed) return

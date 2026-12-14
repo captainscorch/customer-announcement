@@ -35,6 +35,7 @@ import {
   LOGO_SCALE_MAX,
   LOGO_SCALE_MIN,
   LOGO_SCALE_SNAP,
+  logoScaleLabel,
   LOGO_SCALE_STEP,
   MAX_CAPTION_LENGTH,
   MAX_COLLABORATOR_NAME_LENGTH,
@@ -96,6 +97,9 @@ const DASH_ITEMS: (PickerItem<Settings['dash']> & { icon: TLUiIconType })[] = [
   { value: 'dashed', label: 'Dashed', icon: 'dash-dashed' },
   { value: 'dotted', label: 'Dotted', icon: 'dash-dotted' },
 ]
+/** Why the palette is off in a style that builds the logo from real pieces of it. */
+const LOGO_COLORS_REASON = "This style draws in the logo's colors"
+
 const COLOR_SOURCE_ITEMS: PickerItem<Settings['colorSource']>[] = [
   { value: 'logo', label: 'From logo' },
   { value: 'palette', label: 'tldraw palette' },
@@ -193,12 +197,21 @@ export function Sidebar({
   // In ink the pen draws in tldraw's black, whatever color is set here: the row would change nothing.
   const inked = isInked(logo, settings)
 
+  // A style that builds the logo from real pieces of it draws in the logo's colors (`drawsInLogoColors`): the row shows
+  // that, with the palette off and the reason under it. The setting itself stays, for the next style that uses it.
+  const drawsInLogoColors = scenes.find((scene) => scene.id === settings.sceneId)?.drawsInLogoColors ?? false
+  const colorSource = drawsInLogoColors ? 'logo' : settings.colorSource
+
   // "From logo" shows the colours it takes from the logo. A logo of black and white alone has none to give: the option is off then.
   const brandColors = logo?.brandColors ?? []
   const colorSourceItems = COLOR_SOURCE_ITEMS.map((item) =>
-    item.value !== 'logo' || !logo
-      ? item
-      : brandColors.length
+    item.value !== 'logo'
+      ? drawsInLogoColors
+        ? { ...item, hint: LOGO_COLORS_REASON, disabled: true }
+        : item
+      : !logo
+        ? item
+        : brandColors.length
         ? {
             ...item,
             hint: `Uses ${brandColors.map((color) => color.toUpperCase()).join(', ')}`,
@@ -210,10 +223,11 @@ export function Sidebar({
               </span>
             ),
           }
-        : { ...item, hint: 'Black and white only', disabled: settings.colorSource !== 'logo' },
+          : { ...item, hint: 'Black and white only', disabled: colorSource !== 'logo' },
   )
 
-  const lookKeys: (keyof Settings)[] = ['colorSource', 'paletteColor', 'theme', 'strokeSize', 'showTldrawMark']
+  const lookKeys: (keyof Settings)[] = ['theme', 'strokeSize', 'showTldrawMark']
+  if (uses('colorSource')) lookKeys.push('colorSource', 'paletteColor')
   if (uses('fill')) lookKeys.push('fill')
   if (uses('dash')) lookKeys.push('dash')
   if (uses('showToolbar')) lookKeys.push('showToolbar')
@@ -336,23 +350,26 @@ export function Sidebar({
             marks={LOGO_SCALE_MARKS}
             snap={LOGO_SCALE_SNAP}
             format={(v) => `${Math.round(v * 100)}%`}
+            valueText={(v) => logoScaleLabel(v, 'long')}
+            resetTo={DEFAULT_SETTINGS.logoScale}
             onChange={(v) => update('logoScale', v)}
           />
           <Toggle label="Show safe zone" checked={showSafeZone} onChange={onShowSafeZone} />
         </Section>
 
         <Section title="Look" onReset={resetFor(...lookKeys)}>
-          {!inked && (
+          {!inked && uses('colorSource') && (
             <Row label="Color">
               <TextPicker
                 title="Color"
-                value={settings.colorSource}
+                value={colorSource}
                 items={colorSourceItems}
                 onChange={(v) => update('colorSource', v)}
               />
             </Row>
           )}
-          {!inked && settings.colorSource === 'palette' && (
+          {!inked && uses('colorSource') && drawsInLogoColors && <p className="ca-section__hint">{LOGO_COLORS_REASON}</p>}
+          {!inked && uses('colorSource') && colorSource === 'palette' && (
             <PalettePicker
               value={settings.paletteColor}
               theme={settings.theme}
