@@ -185,14 +185,14 @@ export function layoutOf(frame: Frame, logo: PreparedLogo, settings: Settings): 
   const tall = Math.max(h, markH)
   const centre = Math.round(safe.y + (safe.h - below - tall) / 2 + tall / 2)
   const left = Math.round(middle - (w + LANE.across + markW) / 2)
-  const besideWidth = Math.round(Math.min(captionWidth, 2 * (left + w / 2 - 24)))
   return {
     logo: { x: left, y: Math.round(centre - h / 2), w, h },
     mark: { x: left + w + LANE.across, y: Math.round(centre - markH / 2), w: markW, h: markH },
-    // Side by side the caption is the logo's, as in the other scenes: under it, and no wider than the frame lets it be there.
-    caption: room.height ? { x: Math.round(left + w / 2 - besideWidth / 2), y: Math.round(centre + h / 2 + room.gap), w: besideWidth, size: room.size } : null,
+    // Side by side the caption belongs to the whole lockup, logo, arrow and tldraw's logo: centred under
+    // it, below the taller of the two logos, and no wider than the safe zone.
+    caption: room.height ? { x: Math.round(middle - Math.min(captionWidth, safe.w) / 2), y: Math.round(centre + tall / 2 + room.gap), w: Math.min(captionWidth, safe.w), size: room.size } : null,
     upright,
-    bottom: Math.max(centre + tall / 2, centre + h / 2 + below),
+    bottom: centre + tall / 2 + below,
   }
 }
 

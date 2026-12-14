@@ -12,8 +12,8 @@ import type { Pt } from '../trace'
  * where its layer sits. tldraw's camera stays at 100 % and never moves, so the
  * flat frames are exactly what tldraw would show on its own.
  *
- * The tiles under the shapes are the set, not content: white slabs with an
- * edge and a long soft shadow, as on tldraw's website, painted through the
+ * The tiles under the shapes are the set, not content: slabs with a thin
+ * edge and a short soft shadow, as in tldraw's hero, painted through the
  * same matrix into a canvas that lies under the editor. Everything on them is
  * tldraw.
  *
@@ -93,8 +93,9 @@ export interface TileLook {
   /** What lies between the tiles. */
   ground: string
   face: string
-  /** The edge of a tile, seen once the plane tilts. */
+  /** The edge of a tile, seen once the plane tilts: its colour at the face and at its foot. */
   side: string
+  sideLow: string
   radius: number
   /** Thickness of a tile in CSS pixels at full tilt. */
   depth: number
@@ -361,18 +362,18 @@ function paintTiles(plane: Plane, m: Affine, tiles: Tile[], look: TileLook, tilt
       ctx.shadowOffsetY = shadow.offset * (1 + tilt * (shadow.lift - 1)) * k
       ctx.fill()
       ctx.shadowColor = shadow.contact
-      ctx.shadowBlur = 5 * k
-      ctx.shadowOffsetY = 2 * k
+      ctx.shadowBlur = shadow.offset * 2 * k
+      ctx.shadowOffsetY = shadow.offset * 0.5 * k
       ctx.fill()
     }
     ctx.shadowColor = 'transparent'
   }
 
-  // The edge: the outline stacked down to the tile's thickness.
+  // The edge: the outline stacked down to the tile's thickness, darker towards its foot.
   if (depth > 0.25) {
     for (const tile of visible) {
-      ctx.fillStyle = tile.side ?? look.side
       for (let drop = depth; drop > 0; drop -= 0.5) {
+        ctx.fillStyle = tile.side ?? blend(look.side, look.sideLow, drop / depth)
         outline(tile, drop)
         ctx.fill()
       }
@@ -385,4 +386,10 @@ function paintTiles(plane: Plane, m: Affine, tiles: Tile[], look: TileLook, tilt
     ctx.fill()
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0)
+}
+
+/** Two `#rrggbb` colours mixed, `t` of the way from `a` to `b`. */
+function blend(a: string, b: string, t: number): string {
+  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)
+  return '#' + [0, 1, 2].map((i) => Math.round(channel(a, i) + (channel(b, i) - channel(a, i)) * t).toString(16).padStart(2, '0')).join('')
 }

@@ -133,33 +133,40 @@ body {
 }
 
 /*
- * Hold to confirm. The fill has the shape of the item's hover wash and grows from the leading edge
- * for as long as the hold takes; let go, and it runs back quickly. With reduced motion it fades in
- * in place instead of sweeping.
+ * Hold to confirm. The fill has the shape of the item's wash and grows from the leading edge for as
+ * long as the hold takes; let go, and it runs back quickly. The fill's own rounded box is the item's
+ * shape; a straight clip uncovers it, so the growing edge stays square and only the item's corners
+ * are round. The item's radius is concentric with the menu's: the menu's radius less the 4 px the
+ * wash stands in from the menu's edge, as tldraw's items are. With reduced motion it fades in in
+ * place instead of sweeping.
  */
 .ca-hold {
+  --ca-hold-radius: calc(var(--tl-radius-3) - 4px);
   -webkit-user-select: none;
   user-select: none;
   touch-action: none;
 }
 
+.ca-hold::after {
+  border-radius: var(--ca-hold-radius);
+}
+
 .ca-hold__fill {
   position: absolute;
   inset: 4px;
-  border-radius: var(--tl-radius-2);
+  border-radius: var(--ca-hold-radius);
   background: color-mix(in srgb, var(--tl-color-danger) 24%, transparent);
-  /* Revealed by a clip that keeps the item's rounded corners: scaling the fill squashed them. */
-  clip-path: inset(0 100% 0 0 round var(--tl-radius-2));
+  clip-path: inset(0 100% 0 0);
   transition: clip-path 160ms ease-out;
   pointer-events: none;
 }
 
 [dir='rtl'] .ca-hold__fill {
-  clip-path: inset(0 0 0 100% round var(--tl-radius-2));
+  clip-path: inset(0 0 0 100%);
 }
 
 .ca-hold[data-holding='true'] .ca-hold__fill {
-  clip-path: inset(0 0 0 0 round var(--tl-radius-2));
+  clip-path: inset(0);
   transition: clip-path var(--ca-hold-ms, 900ms) linear;
 }
 

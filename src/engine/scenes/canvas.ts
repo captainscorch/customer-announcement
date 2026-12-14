@@ -291,7 +291,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
       const bar = toolbarTimes(layout, beats, frame)
       const plan = { ...beats, drawFrom: Math.max(beats.drawFrom, bar.appears + BAR_APPEAR.time + BAR_BEFORE) }
       const { erase, travel, limit } = plan
-      const look = tileLook(editor, settings, layout.radius)
+      const look = tileLook(editor, settings, layout)
       const view = (q: number) => viewAt(layout, plan, q).matrix
       const { tilt, matrix } = viewAt(layout, plan, s)
 
@@ -1070,35 +1070,31 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
 
 const looks = new WeakMap<Editor, Map<string, TileLook>>()
 
-/** The shadow of a tile in the flat picture, in CSS pixels: how far it is blurred and how far it falls. */
-const LIGHT_SHADOW = { blur: 44, offset: 16 }
 /**
- * On the dark ground a shadow is short and tight. The ground is nearly black
- * (11 of 255), so the whole shadow has six levels of grey to fade through.
- * Blurred as wide as the light one (30 px flat, 77 px tilted) every level was
- * a band ten to thirty pixels wide, with an edge one can see: lighter wedges
- * in the gaps between the tiles, which moved along a tile's edge whenever the
- * tilt changed the blur. At a fifth of the width a level is a pixel or two,
- * and the shadow is a soft edge again. The light ground has thirty levels for
- * the same fade and keeps the long shadow.
- */
-const DARK_SHADOW = { blur: 9, offset: 6 }
-
-/**
- * The tiles as on tldraw's website: white slabs on a near-white ground, set
- * off by a long, soft shadow and, once the plane tilts, by their edge, as
- * under the tiles of tldraw's office hero. A grey ground made the picture
- * read as grey. On the dark canvas the face is the canvas colour, which is
- * what a counter cut out with the semi fill shows, and the ground a step
- * lighter so the shadow reads on it the same way.
+ * The tiles as in tldraw's own hero illustration (the tilted plate with the
+ * toolbar and the three cursors), measured on it flattened on white: a white
+ * ground, a face a step darker, an edge only 1.2 % of the plate's width tall
+ * (10 px under a plate 840 px across), light grey and darker towards its
+ * foot, and a short soft shadow that fades into the ground within 3 % of
+ * the plate's width. Thickness and shadow are taken as those shares of the
+ * tile's width in the tilted picture, so they look the same in every format.
+ * The light face is tldraw's canvas colour, as the dark one is: the flat
+ * picture at rest is tldraw's own canvas, and the tile it settles into is
+ * the same colour.
  *
- * Contrast (WCAG ratio): light ground #f4f5f7, face #ffffff 1.09 against it,
- * edge #b4b8bf 1.82 against the ground and 1.99 against the face; dark ground
- * #232324, face #101011 1.21, edge #050505 1.30. A tight contact shadow under
- * the edge marks where the slab stands.
+ * Contrast (WCAG ratio), light: ground #ffffff, face #f9fafb 1.04 against it,
+ * edge #e3e3e3 to #d6d6d6 1.30 to 1.46 against the ground and 1.25 to 1.40
+ * against the face. With the shadow off, the edge alone sets a tile off, as
+ * on the hero. Dark, the same order turned over: ground #070708 under the
+ * face #101011 (1.07), and the edge a lit rim, #2c2c30 to #242427, 1.43 to
+ * 1.32 against the ground and 1.34 to 1.24 against the face, so the slabs
+ * stay apart on a near-black ground where no shadow can show.
  */
-function tileLook(editor: Editor, settings: Settings, radius: number): TileLook {
-  const key = `${settings.theme}|${settings.tileShadow}|${radius}`
+function tileLook(editor: Editor, settings: Settings, layout: Pick<Layout, 'radius' | 'tile' | 'tiltedZoom'>): TileLook {
+  // The tile's width across the picture at full tilt, in CSS pixels.
+  const m = viewMatrix({ focus: { x: 0, y: 0 }, anchor: { x: 0, y: 0 }, tilt: 1, zoom: layout.tiltedZoom })
+  const across = Math.abs(m.a) * layout.tile.w + Math.abs(m.c) * layout.tile.h
+  const key = `${settings.theme}|${settings.tileShadow}|${layout.radius}|${Math.round(across)}`
   let known = looks.get(editor)
   if (!known) looks.set(editor, (known = new Map()))
   const hit = known.get(key)
@@ -1106,28 +1102,26 @@ function tileLook(editor: Editor, settings: Settings, radius: number): TileLook 
 
   const dark = settings.theme === 'dark'
   const token = (name: string, fallback: string) => toHex(getComputedStyle(editor.getContainer()).getPropertyValue(name).trim() || fallback)
-  const background = token('--tl-color-background', dark ? '#101011' : '#f9fafb')
-  // Dark: the face is the canvas itself, which is also what a counter cut out with tldraw's semi fill shows; on a
-  // lifted face the holes of a drawn "o" were black. The ground is a step lighter, so the shadow shows on it, as on
-  // the light ground.
-  const face = dark ? background : '#ffffff'
-  const ground = dark ? mix(background, '#ffffff', 0.08) : mix(token('--tl-color-low', '#eef0f2'), '#ffffff', 0.35)
-  const ink = dark ? '0, 0, 0' : '30, 41, 59'
+  // The face is the canvas itself; dark, that is also what a counter cut out with tldraw's semi fill shows.
+  const face = token('--tl-color-background', dark ? '#101011' : '#f9fafb')
+  // At full tilt the shadow falls `offset` and fades over `blur` (CSS pixels); flat, half of that.
+  const reach = 0.03 * across
   const look: TileLook = {
-    ground,
+    ground: dark ? mix(face, '#000000', 0.55) : '#ffffff',
     face,
-    // The edge separates the tile from its ground: a mid grey under a white face, a lit rim close to the face on black.
-    side: dark ? mix(face, '#000000', 0.7) : mix(ground, '#1e293b', 0.3),
-    radius,
-    depth: 12,
+    side: dark ? '#2c2c30' : '#e3e3e3',
+    sideLow: dark ? '#242427' : '#d6d6d6',
+    radius: layout.radius,
+    depth: 0.012 * across,
     shadow:
       settings.tileShadow === 'off'
         ? null
         : {
-            color: `rgba(${ink}, ${dark ? 0.7 : 0.24})`,
-            contact: `rgba(${ink}, ${dark ? 0.8 : 0.26})`,
-            ...(dark ? DARK_SHADOW : LIGHT_SHADOW),
-            lift: 3.6,
+            color: dark ? 'rgba(0, 0, 0, 0.6)' : 'rgba(0, 0, 0, 0.09)',
+            contact: dark ? 'rgba(0, 0, 0, 0.7)' : 'rgba(0, 0, 0, 0.07)',
+            blur: (reach * 0.7) / 1.6,
+            offset: reach * 0.15,
+            lift: 2,
           },
   }
   known.set(key, look)

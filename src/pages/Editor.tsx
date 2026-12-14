@@ -52,7 +52,7 @@ const SAVE_LABELS: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving
 
 /** Changes closer together than this are one step of undo. */
 const UNDO_MERGE_MS = 600
-/** Wheel events closer together than this are one scroll gesture, and one gesture is one step of undo. */
+/** Wheel events closer together than this are one pinch, and one pinch is one step of undo. */
 const WHEEL_GESTURE_MS = 400
 const UNDO_DEPTH = 100
 
@@ -317,7 +317,7 @@ export function Editor() {
 
   // ── Undo ──
   // A stack of settings as they were, for Cmd or Ctrl + Z and Shift + Cmd or Ctrl + Z. Changes
-  // that follow one another closely, a slider dragged or a name typed, are one step. A scroll over
+  // that follow one another closely, a slider dragged or a name typed, are one step. A pinch over
   // the preview is one step per gesture: its first wheel event starts a step, the rest join it.
   const history = useRef(newHistory())
   useEffect(() => {
@@ -403,30 +403,30 @@ export function Editor() {
     })
   }, [])
 
-  // Scrolling over the preview moves a position of its own, finer than the size's steps, so slow
-  // scrolling adds up instead of being rounded away. The size follows it and is held on S, M and L
+  // Pinching over the preview moves a position of its own, finer than the size's steps, so a slow
+  // pinch adds up instead of being rounded away. The size follows it and is held on S, M and L
   // while the position is near one. A size set elsewhere, by the slider or a reset, is where the
-  // next scroll starts from.
+  // next pinch starts from.
   const logoScale = useRef<number | null>(null)
   logoScale.current = settings?.logoScale ?? null
-  const scrolled = useRef({ position: 1, size: Number.NaN })
+  const pinched = useRef({ position: 1, size: Number.NaN })
   const scaleLogo = useCallback(
     (delta: number) => {
       const current = logoScale.current
       if (current === null) return
-      const scroll = scrolled.current
-      if (scroll.size !== current) scroll.position = current
-      scroll.position = Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, scroll.position + delta))
-      scroll.size = magneticLogoScale(scroll.position)
-      if (scroll.size === current) return
-      logoScale.current = scroll.size
-      // One scroll gesture, one step of undo. A gesture that starts before the last one is recorded stays a start.
+      const pinch = pinched.current
+      if (pinch.size !== current) pinch.position = current
+      pinch.position = Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, pinch.position + delta))
+      pinch.size = magneticLogoScale(pinch.position)
+      if (pinch.size === current) return
+      logoScale.current = pinch.size
+      // One pinch, one step of undo. A gesture that starts before the last one is recorded stays a start.
       const h = history.current
       const now = performance.now()
       const starts = now - h.wheelAt > WHEEL_GESTURE_MS
       h.wheelAt = now
       if (h.wheel !== 'starts') h.wheel = starts ? 'starts' : 'joins'
-      update('logoScale', scroll.size)
+      update('logoScale', pinch.size)
     },
     [update],
   )

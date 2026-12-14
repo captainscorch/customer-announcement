@@ -28,8 +28,8 @@ const GAP = 24
 /** Height of the caption under each frame in the overview. */
 const LABEL = 28
 
-/** The most one wheel event changes the logo's size by. */
-const MAX_SCROLL_STEP = 0.05
+/** The most one pinch event changes the logo's size by. */
+const MAX_PINCH_STEP = 0.05
 
 /** How large the preview is shown: as large as fits, or at a share of the video's pixels (1 is 100 %). */
 type Zoom = 'fit' | number
@@ -84,7 +84,7 @@ export function Stage({
   onDropFile: (file: File) => void
   /** Changes a setting: the contrast notice's ways out. */
   onChange?: <K extends keyof Settings>(key: K, value: Settings[K]) => void
-  /** Only to look at: the logo is neither resized by scrolling nor replaced by a dropped file. */
+  /** Only to look at: the logo is neither resized by pinching nor replaced by a dropped file. */
   readOnly?: boolean
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -109,25 +109,27 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  // Scroll or pinch over the viewport to resize the logo, with or without Cmd or Ctrl: one percent
-  // for every 5 px of scroll, and no more than 5 % at once, so one notch of a mouse wheel is a step
-  // and not a leap. The preview never pans, so a scroll has nothing else to do here. A trackpad's
-  // pinch comes as a wheel with Ctrl. A change by accident is one Cmd or Ctrl + Z away: the editor
-  // records one scroll gesture as one step of undo.
+  // Pinch over the viewport to resize the logo, as tldraw zooms its canvas: a trackpad's pinch
+  // comes as a wheel with Ctrl, and a wheel with Cmd or Ctrl held counts the same, as in tldraw.
+  // Plain scrolling is left alone, so fingers can rest and move on the trackpad over the preview
+  // without the size jumping; a zoomed preview scrolls as any page does. Two percent for every
+  // pixel of pinch, and no more than 5 % at once. A change by accident is one Cmd or Ctrl + Z
+  // away: the editor records one pinch as one step of undo.
   const hasLogo = !!logo
   useEffect(() => {
     const el = viewportRef.current
     if (!el || !hasLogo || readOnly) return
     const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
       const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
-      const delta = -pixels * (e.ctrlKey ? 0.02 : 0.002)
-      onScaleLogo(Math.max(-MAX_SCROLL_STEP, Math.min(MAX_SCROLL_STEP, delta)))
+      const delta = -pixels * 0.02
+      onScaleLogo(Math.max(-MAX_PINCH_STEP, Math.min(MAX_PINCH_STEP, delta)))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [onScaleLogo, hasLogo])
+  }, [onScaleLogo, hasLogo, readOnly])
 
   const showOverview = overview && formats.length > 1
   // With no format ticked there is nothing to preview: the viewport says so instead of playing a 16:9 nobody chose.
@@ -312,7 +314,7 @@ export function Stage({
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {logo && !readOnly && ` · Scroll or pinch to resize the logo, ${IS_MAC ? '⌘' : 'Ctrl'} + Z to undo`}
+            {logo && !readOnly && ` · Pinch to resize the logo, ${IS_MAC ? '⌘' : 'Ctrl'} + Z to undo`}
           </div>
         )}
       </div>

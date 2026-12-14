@@ -129,6 +129,15 @@ const SHORTEST_WAY = 1 / 30
 const MOST_UP = { ways: 0.55, lifts: 0.15 }
 
 const plans = new WeakMap<FittedLogo, Map<string, Stroke[]>>()
+/** The plans that gave up a counter or a shape for the time: drawn as outlines, or with shapes left to the real logo. */
+const reduced = new WeakSet<Stroke[]>()
+
+/**
+ * Whether a plan draws the logo whole: every shape with its counters, none of
+ * them left out for the time. A thin shape drawn as one line along it counts
+ * as whole; at a pen's width the line is the shape.
+ */
+export const drawsWhole = (strokes: Stroke[]) => !reduced.has(strokes)
 
 /**
  * Give contours a style and a time slot. A stroke's time follows its number
@@ -321,6 +330,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     }
   })
 
+  if (option.outlines || drawnList.length < shape(wanted, option).length) reduced.add(strokes)
   // A preview and an export stage plan for two sizes at once; older plans are not needed again.
   if (cached.size >= 12) cached.delete(cached.keys().next().value!)
   cached.set(key, strokes)

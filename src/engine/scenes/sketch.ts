@@ -21,7 +21,7 @@ import {
   showUndone,
   writeFrame,
 } from '../store'
-import { countRoundSteps, drawsEveryShape, planStrokes, roundSteps, STROKE_WIDTH, type Stroke } from '../strokes'
+import { countRoundSteps, drawsWhole, PEN_LIMIT, planStrokes, roundSteps, STROKE_WIDTH, type Stroke } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
 
@@ -81,6 +81,8 @@ const DRAW_FROM = { gap: 0.18, earliest: 0.5, latest: 0.95, rushedGap: 0.1, rush
  * it has to. Around the loop's seam it rests.
  */
 const APPROACH = { latest: 0.4 }
+/** The shortest the finished logo stands, across the loop's seam: long enough to read it, as in every scene. */
+const SHORTEST_HOLD = 2
 /** The sketch becomes the real logo. */
 const RESOLVE = 0.4
 /** Nothing moves this close to the loop's seam, so the last frame and the first are one picture. */
@@ -103,7 +105,7 @@ export const sketch: Scene = {
     // What the rewind takes back, one undo each: the strokes and the fills of the shapes with counters.
     const caption = layout.caption ? settings.caption.trim() : ''
     // The caption is one more step of the round: the text, typed in one go, is one undo.
-    let steps = countRoundSteps(fitted) + (caption ? 1 : 0)
+    const steps = countRoundSteps(fitted) + (caption ? 1 : 0)
     let beats = beatsOf(steps, settings.speed, caption)
     const toPage = (p: Pt) => ({ x: layout.logo.x + p.x, y: layout.logo.y + p.y })
     // How fast this hand moves the pen when it is not drawing.
@@ -113,24 +115,20 @@ export const sketch: Scene = {
     // The way in is timed for the first contour; where that one is left out, the first drawn one is near it in the logo.
     const first = count ? toPage(fitted.contours[0].points[0]) : layout.rest
     const waiting = layout.rest
-    const plan = () => {
+    const plan = (pen = PEN_LIMIT) => {
       const approach = Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, first, undefined, limit)))
-      return { approach, strokes: planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.penTo, approach }) }
+      return { approach, strokes: planStrokes(fitted, settings, { from: beats.drawFrom, to: beats.penTo, approach, limit: pen }) }
     }
+    // Every shape is drawn whole, counters included. Where the pen has no time for that, the time is taken first from
+    // the pauses (the key repeats faster, the pen sets on sooner), then from the hold, down to its shortest, and only
+    // then does the pen go faster, by as little as it takes.
     let { approach: approachFrom, strokes } = plan()
-    // Where the pen has no time for every contour it leaves the smallest out (see `planStrokes`): fewer steps to undo.
-    const drawnSteps = roundSteps(strokes).length + (caption ? 1 : 0)
-    if (drawnSteps !== steps) {
-      steps = drawnSteps
-      beats = beatsOf(steps, settings.speed, caption)
+    for (const tighter of [{ rushed: true, shortHold: false }, { rushed: true, shortHold: true }]) {
+      if (drawsWhole(strokes)) break
+      beats = beatsOf(steps, settings.speed, caption, tighter.rushed, tighter.shortHold)
       ;({ approach: approachFrom, strokes } = plan())
     }
-    // Still short of time for every shape: the key repeats faster and the pen sets on sooner after the canvas is empty.
-    if (!drawsEveryShape(fitted, strokes)) {
-      beats = beatsOf(steps, settings.speed, caption, true)
-      ;({ approach: approachFrom, strokes } = plan())
-      steps = roundSteps(strokes).length + (caption ? 1 : 0)
-    }
+    if (!drawsWhole(strokes)) ({ approach: approachFrom, strokes } = plan(fastestPen(fitted, [beats.drawFrom, beats.penTo, settings.speed, settings.strokeSize, settings.fill], (pen) => drawsWhole(plan(pen).strokes))))
     const last = strokes.length ? toPage(strokes[strokes.length - 1].end) : layout.rest
     // With a caption the pen is done sooner and writes it: the text tool, a click where the line will stand, the keys.
     // It may still be writing while the sketch resolves, and is done, caret and all, before the loop's seam.
@@ -236,6 +234,32 @@ export const sketch: Scene = {
   },
 }
 
+const pens = new WeakMap<object, Map<string, number>>()
+
+/**
+ * The slowest pen, at or above `PEN_LIMIT`, at which `whole` holds: found once
+ * per logo and window, in steps of 5 CSS px a second, so the plan is the same
+ * from one frame to the next.
+ */
+function fastestPen(fitted: object, key: unknown[], whole: (limit: number) => boolean): number {
+  let known = pens.get(fitted)
+  if (!known) pens.set(fitted, (known = new Map()))
+  const id = JSON.stringify(key)
+  const hit = known.get(id)
+  if (hit) return hit
+  let lo = PEN_LIMIT
+  let hi = PEN_LIMIT * 1.25
+  while (!whole(hi) && hi < PEN_LIMIT * 3) hi *= 1.25
+  for (let i = 0; i < 10; i++) {
+    const mid = (lo + hi) / 2
+    if (whole(mid)) hi = mid
+    else lo = mid
+  }
+  const limit = Math.ceil(hi / 5) * 5
+  known.set(id, limit)
+  return limit
+}
+
 /** The frame of the video second `s` falls into. */
 const frameOf = (s: number) => Math.floor(s * FPS + 1e-6)
 
@@ -269,8 +293,10 @@ interface Beats {
 /** With a caption the pen gives up to this much of its time to writing it; what the caption needs beyond that, it gets while the sketch resolves and after. */
 const WRITING = 0.9
 
-function beatsOf(count: number, speed: Settings['speed'], caption = '', rushed = false): Beats {
-  const { reset, holdFrom } = BEATS[speed]
+function beatsOf(count: number, speed: Settings['speed'], caption = '', rushed = false, shortHold = false): Beats {
+  const { reset } = BEATS[speed]
+  // The hold runs across the loop's seam, from `holdFrom` to `reset`. Short of time it is cut to its shortest.
+  const holdFrom = shortHold ? Math.max(BEATS[speed].holdFrom, LOOP_SECONDS - (SHORTEST_HOLD - reset)) : BEATS[speed].holdFrom
   const rewind = rushed ? RUSHED : REWIND
   const { every, each } = repeatOf(count, rewind)
   // The frame the last stroke comes off in.
