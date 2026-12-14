@@ -75,6 +75,8 @@ export function Stage({
   onChange,
   onResizeLogo,
   readOnly = false,
+  overview: givenOverview,
+  onOverview,
 }: {
   settings: Settings
   logo: PreparedLogo | null
@@ -94,11 +96,16 @@ export function Stage({
   onResizeLogo?: (value: number, phase: 'start' | 'move' | 'end') => void
   /** Only to look at: no dropped file replaces the logo, and the logo cannot be selected. */
   readOnly?: boolean
+  /** The posters side by side instead of the playing video, where the editor holds it (the sidebar opens it too). */
+  overview?: boolean
+  onOverview?: (overview: boolean) => void
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
-  const [overview, setOverview] = useState(false)
+  const [ownOverview, setOwnOverview] = useState(false)
+  const overview = givenOverview ?? ownOverview
+  const setOverview = onOverview ?? setOwnOverview
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [dragOver, setDragOver] = useState(false)
   // A toast stands beside the transport, on its baseline, while there is room after the zoom button.
@@ -147,7 +154,7 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  const showOverview = overview && formats.length > 1
+  const showOverview = overview && formats.length > 0
   // With no format ticked there is nothing to preview: the viewport says so instead of playing a 16:9 nobody chose.
   const shown = formats.length === 0 ? [] : showOverview ? formats : [activeFormat]
 
@@ -441,19 +448,18 @@ export function Stage({
                 })}
               </TldrawUiRow>
             </TldrawUiToolbarToggleGroup>
-            {formats.length > 1 && (
-              <TldrawUiToolbarButton
-                type="icon"
-                className="ca-tabs__all"
-                title="Show all formats side by side"
-                isActive={showOverview}
-                aria-pressed={showOverview}
-                onClick={() => setOverview((v) => !v)}
-              >
-                <TldrawUiButtonIcon icon="pack" />
-                <TldrawUiButtonLabel>All formats</TldrawUiButtonLabel>
-              </TldrawUiToolbarButton>
-            )}
+            {/* With one format there is nothing to set side by side, and the same view shows that format's poster. */}
+            <TldrawUiToolbarButton
+              type="icon"
+              className="ca-tabs__all"
+              title={formats.length > 1 ? 'Show all formats side by side' : 'Show the poster of this format'}
+              isActive={showOverview}
+              aria-pressed={showOverview}
+              onClick={() => setOverview(!showOverview)}
+            >
+              <TldrawUiButtonIcon icon="pack" />
+              <TldrawUiButtonLabel>{postersLabel(formats.length)}</TldrawUiButtonLabel>
+            </TldrawUiToolbarButton>
           </TldrawUiToolbar>
         )}
       </div>
@@ -545,7 +551,9 @@ export function Stage({
 
       <div ref={dock} className="ca-stage__bottom">
         {showOverview ? (
-          <div className="ca-panel ca-panel--note">Stills of the finished logo. Pick a format to play it.</div>
+          <div className="ca-panel ca-panel--note">
+            {formats.length > 1 ? 'Stills of the finished logo. Pick a format to play it.' : 'A still of the finished logo. Click it to play.'}
+          </div>
         ) : (
           <>
             <div className="ca-panel ca-transport">
@@ -974,7 +982,8 @@ function ContrastNotice({
   const light = about === 'light'
   const ink = { label: light ? 'Draw it in black' : 'Draw it in white', onClick: () => onChange('logoInk', 'ink') }
   const canvas = { label: light ? 'Use dark canvas' : 'Use light canvas', onClick: () => onChange('theme', light ? 'dark' : 'light') }
-  const actions = canInk(logo) ? [canvas, ink] : [canvas]
+  // Drawn in one color keeps the canvas that was chosen, so it is the one suggested.
+  const actions = canInk(logo) ? [ink, canvas] : [canvas]
   return (
     <div className="ca-stage__notice">
       <Notice tone="warning" actions={actions}>
@@ -982,4 +991,9 @@ function ContrastNotice({
       </Notice>
     </div>
   )
+}
+
+/** The name of the button over the preview that shows the posters, which the sidebar quotes. */
+export function postersLabel(formatCount: number): string {
+  return formatCount > 1 ? 'All formats' : 'Preview posters'
 }

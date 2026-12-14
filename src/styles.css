@@ -63,7 +63,7 @@ body {
 
 /* Focus rings for the few controls that are not tldraw buttons. */
 .tl-container__focused:not(.tl-container__no-focus-ring)
-  :is(.ca-style, .ca-dropzone, .ca-frames__item, .ca-card__link, .ca-card__button, .ca-card--style):focus-visible {
+  :is(.ca-style, .ca-dropzone, .ca-frames__item, .ca-card__link, .ca-card__button, .ca-card--style, .ca-hint-link):focus-visible {
   outline: 2px solid var(--tl-color-focus);
   outline-offset: 2px;
 }
@@ -1057,6 +1057,11 @@ body {
   scrollbar-color: var(--tl-color-muted-1) transparent;
 }
 
+/*
+ * The export section stays put under the list, which ends at its top edge. Its line is there
+ * always, like the divider between any two sections; a soft shadow shows only while settings
+ * continue underneath it, as an edge the list runs under.
+ */
 .ca-sidebar__footer {
   position: relative;
   flex-shrink: 0;
@@ -1064,23 +1069,15 @@ body {
   padding-bottom: var(--tl-space-2);
 }
 
-/*
- * While settings lie below the fold, a soft shadow falls on them from the export section, so its
- * line reads as an edge that the list runs under and not as one more divider of the list.
- */
 .ca-sidebar__footer::before {
   content: '';
   position: absolute;
   inset: auto 0 calc(100% + 1px);
-  height: 12px;
-  background: linear-gradient(to top, hsl(0, 0%, 0%, 0.07), transparent);
+  height: var(--tl-space-4);
+  background: linear-gradient(to top, color-mix(in srgb, var(--tl-color-overlay) 35%, transparent), transparent);
   opacity: 0;
   transition: opacity 120ms linear;
   pointer-events: none;
-}
-
-.tl-theme__dark .ca-sidebar__footer::before {
-  background: linear-gradient(to top, hsl(0, 0%, 0%, 0.3), transparent);
 }
 
 .ca-sidebar[data-more='true'] .ca-sidebar__footer::before {
@@ -1098,6 +1095,23 @@ body {
 
 .ca-sidebar__action {
   display: flex;
+}
+
+/* The name of the button over the preview, quoted in a hint, opens what that button opens. */
+.ca-hint-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--tl-color-text-1);
+  text-decoration: underline;
+  text-decoration-color: var(--tl-color-muted-1);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ca-hint-link:hover {
+  text-decoration-color: currentColor;
 }
 
 .ca-sidebar__action .tlui-button {

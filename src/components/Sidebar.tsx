@@ -61,6 +61,7 @@ import {
   type MenuPickerItem,
   type PickerItem,
 } from './ui'
+import { postersLabel } from './Stage'
 
 type Update = <K extends keyof Settings>(key: K, value: Settings[K]) => void
 
@@ -153,6 +154,7 @@ export function Sidebar({
   imageType,
   onImageType,
   onExport,
+  onPreviewPosters,
 }: {
   header: ReactNode
   settings: Settings
@@ -178,6 +180,8 @@ export function Sidebar({
   imageType: ImageType
   onImageType: (type: ImageType) => void
   onExport: () => void
+  /** Shows the posters over the preview, as its button of the same name does. */
+  onPreviewPosters?: () => void
 }) {
   const uses = (control: Parameters<typeof sceneUses>[1]) => sceneUses(settings.sceneId, control)
 
@@ -515,6 +519,14 @@ export function Sidebar({
             <MenuPicker id="export-image" title="Posters as" value={imageType} items={IMAGE_TYPE_ITEMS} onChange={onImageType} side="top" />
           </Row>
         )}
+        {withPoster && settings.formats.length > 0 && (
+          <p className="ca-sidebar__hint">
+            Review them under{' '}
+            <button type="button" className="ca-hint-link" onClick={onPreviewPosters}>
+              {postersLabel(settings.formats.length)}
+            </button>
+          </p>
+        )}
         {exportHint && <p className="ca-sidebar__hint">{exportHint}</p>}
         <div className="ca-sidebar__action">
           <SolidButton disabled={!!exportHint} onClick={onExport}>
@@ -575,6 +587,9 @@ function LogoSection({
   let notice: ReactNode = null
   if (logoError) notice = <Notice tone="danger">{logoError}</Notice>
   else if (about && about !== 'light' && about !== 'dark') notice = <Notice tone="warning">{NOTICE_COPY[about]}</Notice>
+  // A logo lost on its canvas would be lost in its 32 px thumbnail too: there it lies on the other canvas, so the file can be told apart.
+  const lost = logoNotice(logo, settings)
+  const tile = lost === 'light' ? 'dark' : lost === 'dark' ? 'light' : settings.theme
 
   return (
     <Section title="Logo">
@@ -602,7 +617,7 @@ function LogoSection({
           <div className="ca-logo__file">
             <span
               className="ca-logo__thumb"
-              style={{ background: canvasColor(settings.theme) }}
+              style={{ background: canvasColor(tile) }}
               // In ink the thumbnail is the logo in black, or in the dark canvas's white, as the video shows it.
               data-ink={isInked(logo, settings) ? settings.theme : undefined}
             >

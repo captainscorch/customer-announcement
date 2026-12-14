@@ -4,7 +4,7 @@
  * an editor and so cannot be mounted here.
  */
 import { DropdownMenu } from 'radix-ui'
-import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Children, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonIcon,
@@ -39,6 +39,9 @@ export function Section({
   onReset?: () => void
   aside?: ReactNode
 }) {
+  // A section whose every control is hidden for the current style is left out, header and all:
+  // a title over nothing says that something failed to load.
+  if (Children.toArray(children).length === 0) return null
   return (
     <section className="ca-section">
       <header className="ca-section__header">

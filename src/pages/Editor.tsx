@@ -87,6 +87,8 @@ export function Editor() {
   const [notFound, setNotFound] = useState(false)
   const [settings, setSettings] = useState<Settings | null>(null)
   const [name, setName] = useState('')
+  // The posters side by side over the preview: its own button and the sidebar's export section open them.
+  const [overview, setOverview] = useState(false)
   const [logo, setLogo] = useState<PreparedLogo | null>(null)
   /** The logo whose words are being read right now, so the preview can wait for them (see `Stage`). */
   const [readingLogo, setReadingLogo] = useState<PreparedLogo | null>(null)
@@ -603,6 +605,7 @@ export function Editor() {
         imageType={imageType}
         onImageType={setImageType}
         onExport={startExport}
+        onPreviewPosters={() => setOverview(true)}
       />
       <Stage
         settings={videoSettings}
@@ -616,6 +619,8 @@ export function Editor() {
         onDropFile={handleFile}
         onChange={update}
         onResizeLogo={resizeLogo}
+        overview={overview}
+        onOverview={setOverview}
       />
     </div>
   )
