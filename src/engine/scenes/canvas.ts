@@ -750,6 +750,34 @@ const cleanCuts = new WeakSet<LogoTrace>()
 export function hasCleanCut(trace: LogoTrace): boolean {
   return halves(trace).length === 2 && cleanCuts.has(trace)
 }
+
+/** The logo's usual gap between letters (median gap between neighbours along the line) and the narrowest gap that may be cut. */
+const spacing = new WeakMap<LogoTrace, { usual: number; minGap: number }>()
+function spacingOf(trace: LogoTrace): { usual: number; minGap: number } {
+  const hit = spacing.get(trace)
+  if (hit) return hit
+  const roots = trace.contours
+    .filter((contour) => contour.parent < 0)
+    .map((contour) => {
+      const xs = contour.points.map((p) => p.x)
+      return [Math.min(...xs), Math.max(...xs)] as const
+    })
+    .sort((p, q) => p[0] - q[0])
+  const gaps = roots.slice(1).map((root, i) => root[0] - roots[i][1]).filter((gap) => gap > 0).sort((p, q) => p - q)
+  const out = { usual: gaps.length ? gaps[gaps.length >> 1] : 0, minGap: Math.max(MIN_CUT_GAP, Math.max(trace.width, trace.height) * MIN_CUT_GAP_SHARE) }
+  spacing.set(trace, out)
+  return out
+}
+
+/**
+ * Whether a cut through the empty column from `from` to `to` (trace pixels) is clean: a word break text recognition
+ * read there, or a gap at least `SYMBOL_GAP` times the logo's letter spacing (a mark beside its wordmark). The one rule
+ * for every style that sets a part of the logo down finished (Canvas, Connect).
+ */
+export function isCleanColumn(trace: LogoTrace, from: number, to: number): boolean {
+  const { usual, minGap } = spacingOf(trace)
+  return breakIn(trace, from, to) !== null || to - from >= Math.max(minGap, usual * SYMBOL_GAP)
+}
 /** Antialiasing reaches about a pixel past the traced edge. */
 const CUT_FRINGE = 1.5
 
@@ -791,7 +819,7 @@ export function halves(trace: LogoTrace): Half[] {
   })
   const shapes = [...byRoot.values()]
   const total = shapes.reduce((sum, shape) => sum + shape.ink, 0) || 1
-  const minGap = Math.max(MIN_CUT_GAP, Math.max(trace.width, trace.height) * MIN_CUT_GAP_SHARE)
+  const { usual, minGap } = spacingOf(trace)
 
   // Every cut along an empty column or row, with its gap and how evenly it shares the ink.
   type Cut = { a: typeof shapes; b: typeof shapes; gap: number; axis: 0 | 1; least: number; word: WordBreak | null }
@@ -809,10 +837,9 @@ export function halves(trace: LogoTrace): Half[] {
       reach = Math.max(reach, sorted[i].b[axis + 2])
     }
   }
-  // The logo's usual gap between letters: the median gap between neighbours along the line.
-  const row = [...shapes].sort((p, q) => p.b[0] - q.b[0])
-  const gaps = row.slice(1).map((shape, i) => shape.b[0] - row[i].b[2]).filter((gap) => gap > 0).sort((p, q) => p - q)
-  const usual = gaps.length ? gaps[gaps.length >> 1] : 0
+  // A mark beside its wordmark (an empty column far wider than the letter spacing): a row cut there would run through
+  // the mark, as through Walter P Moore's triangles, so only column cuts count. A row cut is for a mark above its name.
+  if (cuts.some((c) => c.axis === 0 && c.gap >= Math.max(minGap, usual * SYMBOL_GAP))) cuts.splice(0, cuts.length, ...cuts.filter((c) => c.axis === 0))
   const natural = (cut: Cut) => cut.axis === 1 || cut.gap >= Math.max(minGap, usual * NATURAL_GAP)
   const evenest = (list: Cut[]) => list.sort((p, q) => q.least - p.least)[0]
   // Text recognition, where it read the logo: a word space first, a mark beside its wordmark next, then a
@@ -841,7 +868,7 @@ export function halves(trace: LogoTrace): Half[] {
   else out = byShapes(trace, trace.contours.map((_, index) => index)).map((contours) => ({ contours, box: null }))
   // A clean cut runs between words or between a mark and its wordmark, never inside a word: a word space or a case
   // change the reading found, a row between a mark and its name, or a gap far wider than the logo's letter spacing.
-  if (cut && (cut.word || cut.axis === 1 || cut.gap >= Math.max(minGap, usual * SYMBOL_GAP))) cleanCuts.add(trace)
+  if (cut && (cut.axis === 1 || isCleanColumn(trace, cut.b[0].b[0] - cut.gap, cut.b[0].b[0]))) cleanCuts.add(trace)
   halved.set(trace, out)
   return out
 }

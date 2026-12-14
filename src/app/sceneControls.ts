@@ -23,7 +23,7 @@ const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
   canvas: ['strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators', 'showTldrawMark', 'drawWholeLogo'],
   // The team builds the logo and connects it to tldraw's. tldraw's logo is in the picture, so the
   // "made with tldraw" badge would say it twice and is not offered.
-  connect: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators'],
+  connect: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators', 'drawWholeLogo'],
 }
 
 export function sceneUses(sceneId: SceneId, control: SceneControl): boolean {

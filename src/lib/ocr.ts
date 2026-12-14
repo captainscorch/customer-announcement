@@ -17,6 +17,12 @@ import type { LogoTrace, WordBreak } from '../engine/trace'
 const MIN_WORD_CONFIDENCE = 60
 /** A letter read with less confidence than this is no side of a case break. */
 const MIN_SYMBOL_CONFIDENCE = 60
+/**
+ * A case break is a guess inside a word, so its word must be read with at least this confidence. The English model
+ * reads other scripts as Latin letters with high letter confidences: "МоскваБанк" comes back as "MockBabaHk" (66),
+ * whose "case breaks" lie inside the words. BlackRock reads at 95, UberAll at 88.
+ */
+const MIN_CASE_WORD_CONFIDENCE = 80
 /** Height of the picture the text is read from. Tesseract reads best with letters 20 – 40 pixels high. */
 const READ_HEIGHT = 96
 const READ_MAX_WIDTH = 2400
@@ -106,8 +112,12 @@ export async function readLogo(image: HTMLCanvasElement, trace: LogoTrace): Prom
     for (const block of data.blocks ?? []) {
       for (const paragraph of block.paragraphs) {
         for (const line of paragraph.lines) {
-          const sure = line.words.filter((w) => w.confidence >= MIN_WORD_CONFIDENCE && /\p{L}/u.test(w.text))
+          const lettered = line.words.filter((w) => /\p{L}/u.test(w.text))
           for (const word of line.words) words.push({ text: word.text, confidence: Math.round(word.confidence) })
+          // A line with a word the model could not read (another script, a mark read as letters) gives no breaks at
+          // all: its words and spaces are guesses, and a guess may lie inside a real word. The cut then goes by gaps.
+          if (lettered.some((w) => w.confidence < MIN_WORD_CONFIDENCE)) continue
+          const sure = lettered
           // Between two words of a line.
           const ordered = [...sure].sort((a, b) => a.bbox.x0 - b.bbox.x0)
           for (let i = 1; i < ordered.length; i++) {
@@ -118,6 +128,7 @@ export async function readLogo(image: HTMLCanvasElement, trace: LogoTrace): Prom
           }
           // Inside a word: a lower case letter followed by an upper case one.
           for (const word of sure) {
+            if (word.confidence < MIN_CASE_WORD_CONFIDENCE) continue
             const symbols = word.symbols
             for (let i = 1; i < symbols.length; i++) {
               const a = symbols[i - 1]

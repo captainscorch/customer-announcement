@@ -191,7 +191,7 @@ export function Sidebar({
   const offDefault = (...keys: (keyof Settings)[]) => keys.some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]))
   const more = (...keys: (keyof Settings)[]) => moreOptions || offDefault(...keys)
 
-  // Canvas sets one part of the logo down finished only where the logo comes apart cleanly; never inside a word.
+  // Canvas and Connect set one part of the logo down finished only where the logo comes apart cleanly; never inside a word.
   const cleanCut = logo ? hasCleanCut(logo.trace) : false
 
   const lookKeys: (keyof Settings)[] = ['theme', 'strokeSize', 'showTldrawMark']
@@ -378,7 +378,7 @@ export function Sidebar({
         </Section>
 
         {uses('drawWholeLogo') && (
-          <Section title="Canvas" onReset={cleanCut ? resetFor('drawWholeLogo') : undefined}>
+          <Section title={settings.sceneId === 'connect' ? 'Connect' : 'Canvas'} onReset={cleanCut ? resetFor('drawWholeLogo') : undefined}>
             <Toggle
               label="Draw the whole logo"
               checked={!cleanCut || settings.drawWholeLogo}

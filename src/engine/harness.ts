@@ -9,7 +9,7 @@
 import { prepareLogo, type PreparedLogo } from '../lib/logo'
 import { withBreaks } from '../lib/wordBreaks'
 import { cutLogo } from './scenes/together/parts'
-import { halves } from './scenes/canvas'
+import { halves, hasCleanCut } from './scenes/canvas'
 import type { LogoTrace } from './trace'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings'
@@ -115,5 +115,5 @@ function cutsOf(trace: LogoTrace) {
     }
     return [Math.round(min), Math.round(max)]
   }
-  return { halves: halves(trace).map((h) => span(h.contours)), parts: cutLogo(trace).map((p) => span(p.contours)) }
+  return { clean: hasCleanCut(trace), halves: halves(trace).map((h) => span(h.contours)), parts: cutLogo(trace).map((p) => span(p.contours)) }
 }

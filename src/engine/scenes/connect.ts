@@ -11,7 +11,7 @@ import { drawProps, logoImageShape, orderKey, setCamera, setCollaborators, setPo
 import { drawsEveryShape, drawsInTime, PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
 import { breakIn, type LogoTrace, type Pt } from '../trace'
 import type { Scene } from '../types'
-import { halves, type Half } from './canvas'
+import { byShapes, halves, hasCleanCut, isCleanColumn, type Half } from './canvas'
 import { ARROW_ID, arrowShape, BEATS, between, CAPTION_ID, LABEL, LABEL_ID, labelShape, layoutOf, MARK_ID, markShape, middleOf, MIN_DRAG, RATE, setBindings, SNAP, startOf, TEAM, toward, type Layout } from './connect-layout'
 import { cornerShares, lockupRests, rushOf, TEAM_COLORS, type Box, type Corner, type RestWish } from './placing'
 import { cropShape } from './together'
@@ -43,7 +43,8 @@ import { cropShape } from './together'
  * Where the fetched part comes in two pieces, Steve brings the second piece
  * and tldraw's logo, and Peter merges and writes the caption; otherwise
  * Steve merges and writes it, and Peter brings tldraw's logo. A logo with no
- * gap is drawn whole by Lu. Every cursor goes at the speed limit, and the
+ * clean cut (`hasCleanCut`: never inside a word), or with "Draw the whole
+ * logo" on, is drawn whole by Lu. Every cursor goes at the speed limit, and the
  * speed setting keeps the pen's character and the holds.
  */
 
@@ -57,6 +58,8 @@ const ALONE = 0.3
 const CAPTION_LEAD = 0.25
 /** Lu's part holds at least this share of the logo's ink: a part of it, not a letter. */
 const MIN_DRAWN = 0.3
+/** The fringe `cutsFromRight` adds around a part's box, in trace pixels. */
+const CUT_FRINGE = 1.5
 /** The last resort, in seconds the team sets out before the reset: see `planOf`. */
 const EARLY = [0.1, 0.2, 0.3, 0.4]
 /** The pen's pace where Lu's half needs it: 59 px per frame of a 1080p export at its peak, under the 60 px cap. */
@@ -199,21 +202,29 @@ interface Plan {
 const plans = new Map<string, Plan>()
 
 function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: FittedLogo, names: string[], settings: Settings): Plan {
-  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, logo.src.length, logo.trace.width, logo.trace.contours.length, logo.trace.breaks, names, settings.speed, settings.strokeSize, settings.fill, settings.dash, settings.caption.trim()])
+  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, logo.src.length, logo.trace.width, logo.trace.contours.length, logo.trace.breaks, names, settings.speed, settings.strokeSize, settings.fill, settings.dash, settings.drawWholeLogo, settings.caption.trim()])
   const known = plans.get(key)
   if (known) return known
   if (plans.size > 40) plans.clear()
   // Lu draws every shape of her part, and her part is a real share of the logo: never less than `MIN_DRAWN` of its ink.
   // Where the pen has not the time for the half `halves` gives her, it may go a little faster first (`FAST_PEN`, still
   // under 60 px per frame); only then does the cut move left, to the next gap between shapes, and never below the share.
-  const halved = halves(logo.trace)
+  // A part is set down finished only where the logo comes apart cleanly, as in Canvas (`hasCleanCut`): never inside a
+  // word (Goo · gle). Otherwise, or where the setting asks for it, Lu draws the whole logo.
+  // Lu and Peter draw it together then, each a group of whole shapes (`byShapes`): two pens, as in Canvas's whole build.
+  const whole: Half[] = byShapes(logo.trace, logo.trace.contours.map((_, index) => index)).map((contours) => ({ contours, box: null }))
+  const halved = settings.drawWholeLogo || !hasCleanCut(logo.trace) ? whole : halves(logo.trace)
   const drawnShare = (candidate: Half[]) => (candidate.length === 2 ? inkShare(logo.trace, candidate[1].contours) : 1)
   // Of the smaller cuts, those where text recognition read a word break come first (Google · Play before Go · ogle Play).
   const atWord = (candidate: Half[]) => {
     const [a, b] = candidate.map((part) => part.box!)
     return breakIn(logo.trace, (a.x + a.w) * logo.trace.width, b.x * logo.trace.width) ? 0 : 1
   }
-  const smaller = halved.length === 2 ? cutsFromRight(logo.trace).filter((candidate) => drawnShare(candidate) < drawnShare(halved) && drawnShare(candidate) >= MIN_DRAWN).sort((p, q) => atWord(p) - atWord(q)) : []
+  const clean = (candidate: Half[]) => {
+    const [a, b] = candidate.map((part) => part.box!)
+    return isCleanColumn(logo.trace, (a.x + a.w) * logo.trace.width - CUT_FRINGE, b.x * logo.trace.width + CUT_FRINGE)
+  }
+  const smaller = halved.length === 2 ? cutsFromRight(logo.trace).filter((candidate) => clean(candidate) && drawnShare(candidate) < drawnShare(halved) && drawnShare(candidate) >= MIN_DRAWN).sort((p, q) => atWord(p) - atWord(q)) : []
   const ways = [
     { pen: PEN_LIMIT, extra: 0 },
     { pen: FAST_PEN, extra: 0 },
@@ -398,7 +409,9 @@ function schedule(
   const pieces = split && stagger ? piecesOf(logo, parts[0].contours) : null
   const fetched = split ? (pieces ? pieces[1] : parts[0].box!) : null
   const second = pieces ? pieces[0] : null
-  const drawnContours = split ? parts[1].contours : fitted.contours.map((_, index) => index)
+  // Without a finished part (no clean cut, or "Draw the whole logo"), Peter draws the left group of shapes while Lu draws the right.
+  const peterContours = !split && parts.length === 2 ? parts[0].contours : null
+  const drawnContours = split || peterContours ? parts[1].contours : fitted.contours.map((_, index) => index)
   const partBox = (box: Box): Box => ({ x: L.x + box.x * L.w, y: L.y + box.y * L.h, w: box.w * L.w, h: box.h * L.h })
   const carried = fetched && partBox(fetched)
   const carriedS = second && partBox(second)
@@ -509,6 +522,29 @@ function schedule(
     strokes = penPlan()
   }
 
+  // Peter's pen: from the clear canvas until he has to set out for the merge's corner.
+  let peterTo = mergeFrom - 0.3
+  const peterPlan = () => (peterContours ? planStrokes(fitted, settings, { from: penFrom, to: peterTo, indices: peterContours, approach: Math.max(clear - 0.3, reset + 0.2), limit: penLimit }) : [])
+  let peterStrokes = peterPlan()
+  for (let tries = 0; tries < 3 && peterStrokes.length; tries++) {
+    const latest = mergeFrom - 0.15 - go(toPage(peterStrokes[peterStrokes.length - 1].end), mergeA)
+    if (peterTo <= latest + 1e-3 || latest < penFrom + 0.4) break
+    peterTo = latest
+    peterStrokes = peterPlan()
+  }
+  const allStrokes = [...strokes, ...peterStrokes]
+  const peterFirst = peterStrokes.length ? toPage(peterStrokes[0].contour.points[0]) : rests[2]
+  const peterLast = peterStrokes.length ? toPage(peterStrokes[peterStrokes.length - 1].end) : rests[2]
+  const peterPenAt = (s: number): Pt | null => {
+    for (const item of peterStrokes) {
+      if (s < item.travelFrom || s >= item.drawTo) continue
+      if (s >= item.drawFrom) return toPage(item.penAt(s))
+      return item.from ? lerpPt(toPage(item.from), toPage(item.contour.points[0]), item.way(s)) : null
+    }
+    return null
+  }
+  const peterSetOut = Math.max(reset, penFrom - go(rests[2], peterFirst))
+
   // ── The pen ──
   const firstPoint = strokes.length ? toPage(strokes[0].contour.points[0]) : middleOf(drawnBox)
   const lastPoint = strokes.length ? toPage(strokes[strokes.length - 1].end) : firstPoint
@@ -571,7 +607,9 @@ function schedule(
     peterLegs.push({ from: outFrom, to: dragFrom - 0.05, a: rests[2], b: pickUp }, pieceLeg)
     if (secondLeg && pickUpS) peterLegs.push({ from: dragTo + 0.15, to: dragFromS - 0.05, a: home, b: pickUpS }, secondLeg)
   }
-  peterLegs.push(towards(peterAt, mergeA, peterFree, mergeFrom), mergeLeg, ...afterMerge)
+  if (peterStrokes.length) peterLegs.push({ from: peterSetOut, to: penFrom, a: rests[2], b: peterFirst }, towards(peterLast, mergeA, peterTo + 0.1, mergeFrom))
+  else peterLegs.push(towards(peterAt, mergeA, peterFree, mergeFrom))
+  peterLegs.push(mergeLeg, ...afterMerge)
   const ways = [steve, lu, peterLegs]
 
   const boxOf = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
@@ -596,18 +634,18 @@ function schedule(
     if (s >= mergeFrom && s < mergeFrom + mergeBrush) return boxOf(mergeA, along([mergeLeg], s))
     return null
   }
-  const strokeIds = strokes.map((item) => strokeId(item.index))
+  const strokeIds = allStrokes.map((item) => strokeId(item.index))
 
   return {
     penWindow: penTo - penFrom,
     staggered,
-    complete: drawsEveryShape(fitted, strokes, drawnContours) && drawsInTime(strokes),
-    penInTime: drawsInTime(strokes),
+    complete: drawsEveryShape(fitted, strokes, drawnContours) && drawsEveryShape(fitted, peterStrokes, peterContours ?? []) && drawsInTime(allStrokes),
+    penInTime: drawsInTime(allStrokes),
     // How much faster than the cursor's limit the quickest way between two actions would have to go: 1 or less is in time.
     rush: rushOf(ways, limit),
     clear,
     merge,
-    strokes,
+    strokes: allStrokes,
     fetched,
     fetchedAt(s) {
       if (!carried || !grab || !pickUp || !home || s < dragFrom) return null
@@ -649,6 +687,8 @@ function schedule(
     cursor(who, s) {
       if (who === 1 && s >= penFrom && s < penTo) return penAt(s) ?? lastPoint
       if (who === 1 && s >= penTo && s < lu[1].from) return lastPoint
+      if (who === 2 && peterStrokes.length && s >= penFrom && s < peterTo) return peterPenAt(s) ?? peterLast
+      if (who === 2 && peterStrokes.length && s >= peterTo && s < peterLegs[1].from) return peterLast
       // Lu's pointer follows the arrow's drag exactly, not an eased leg.
       if (who === 1 && s >= drawFrom && s < drawTo) return pointerAt(s)
       return along(ways[who], s)

@@ -1105,7 +1105,7 @@ body {
   font: inherit;
   color: var(--tl-color-text-1);
   text-decoration: underline;
-  text-decoration-color: var(--tl-color-muted-1);
+  text-decoration-color: var(--tl-color-text-3);
   text-underline-offset: 2px;
   cursor: pointer;
 }
