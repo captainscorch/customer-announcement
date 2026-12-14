@@ -86,10 +86,15 @@ async function recognize(logo: PreparedLogo): Promise<WordBreak[]> {
 
 /**
  * The logo with its word breaks: as it is if it has been read, else from storage, else read now. For what must not
- * change its cuts afterwards, an export. Where nothing can be read, the logo as it is.
+ * change its cuts afterwards, an export. Where nothing can be read, the logo as it is. `onReading` is called when
+ * there is nothing stored and the logo has to be read (or a reading under way waited for), so a caller can say so.
  */
-export async function withWords(logo: PreparedLogo): Promise<PreparedLogo> {
+export async function withWords(logo: PreparedLogo, onReading?: () => void): Promise<PreparedLogo> {
   if (isRead(logo)) return logo
-  const breaks = (await storedBreaks(logo)) ?? (await readBreaks(logo))
+  let breaks: WordBreak[] | null | undefined = await storedBreaks(logo)
+  if (breaks === undefined) {
+    onReading?.()
+    breaks = await readBreaks(logo)
+  }
   return breaks ? withBreaks(logo, breaks) : logo
 }

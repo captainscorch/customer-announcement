@@ -33,7 +33,10 @@ import { isAcceptedFile, LogoError, prepareLogo, type PreparedLogo } from '../li
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import {
   DEFAULT_SETTINGS,
+  LOGO_SCALE_MAX,
+  LOGO_SCALE_MIN,
   UNTITLED,
+  magneticLogoScale,
   nameFromLogoFile,
   type SceneId,
   type Settings,
@@ -50,6 +53,8 @@ const SAVE_LABELS: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving
 
 /** Changes closer together than this are one step of undo. */
 const UNDO_MERGE_MS = 600
+/** Wheel events closer together than this are one pinch, and one pinch is one step of undo. */
+const WHEEL_GESTURE_MS = 400
 const UNDO_DEPTH = 100
 
 /** The settings as they were and as they were undone, and how the latest change is to be recorded. */
@@ -59,6 +64,10 @@ function newHistory() {
     future: [] as Settings[],
     current: null as Settings | null,
     at: 0,
+    /** When the last wheel event changed the logo's size. */
+    wheelAt: 0,
+    /** Whether the change about to be recorded came from a wheel: the start of a gesture, or more of one. */
+    wheel: 'none' as 'none' | 'starts' | 'joins',
   }
 }
 
@@ -86,6 +95,8 @@ export function Editor() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [name, setName] = useState('')
   const [logo, setLogo] = useState<PreparedLogo | null>(null)
+  /** The logo whose words are being read right now, so the preview can wait for them (see `Stage`). */
+  const [readingLogo, setReadingLogo] = useState<PreparedLogo | null>(null)
   const [logoName, setLogoName] = useState<string | null>(null)
   const [logoSample, setLogoSample] = useState<string | null>(null)
   const [logoError, setLogoError] = useState<string | null>(null)
@@ -120,7 +131,7 @@ export function Editor() {
       setProject(p)
       setLogo(prepared)
       // A logo stored before there were readings is read once now.
-      if (prepared && !isRead(prepared)) readLater(prepared, setLogo)
+      if (prepared && !isRead(prepared)) readLater(prepared, setLogo, setReadingLogo)
       setSettings(p.settings)
       setName(p.name)
       setLogoName(p.logoName)
@@ -311,7 +322,8 @@ export function Editor() {
 
   // ── Undo ──
   // A stack of settings as they were, for Cmd or Ctrl + Z and Shift + Cmd or Ctrl + Z. Changes
-  // that follow one another closely, a slider dragged or a name typed, are one step.
+  // that follow one another closely, a slider dragged or a name typed, are one step. A pinch over
+  // the preview is one step per gesture: its first wheel event starts a step, the rest join it.
   const history = useRef(newHistory())
   useEffect(() => {
     history.current = newHistory()
@@ -324,7 +336,9 @@ export function Editor() {
       return
     }
     const now = performance.now()
-    if (now - h.at > UNDO_MERGE_MS) {
+    const { wheel } = h
+    h.wheel = 'none'
+    if (wheel === 'starts' || (wheel === 'none' && now - h.at > UNDO_MERGE_MS)) {
       h.past.push(h.current)
       if (h.past.length > UNDO_DEPTH) h.past.shift()
     }
@@ -339,6 +353,7 @@ export function Editor() {
     ;(back ? h.future : h.past).push(h.current)
     h.current = to
     h.at = 0
+    h.wheelAt = 0
     setSettings(to)
   }, [])
   useEffect(() => {
@@ -364,6 +379,7 @@ export function Editor() {
     const before = history.current.current
     // Its own step, whatever was changed just before it.
     history.current.at = 0
+    history.current.wheelAt = 0
     setSettings((s) => (s ? structuredClone(DEFAULT_SETTINGS) : s))
     if (!before) return
     toasts.show({
@@ -391,6 +407,34 @@ export function Editor() {
       return { ...s, ...defaults }
     })
   }, [])
+
+  // Pinching over the preview moves a position of its own, finer than the size's steps, so a slow
+  // pinch adds up instead of being rounded away. The size follows it and is held on S, M and L
+  // while the position is near one. A size set elsewhere, by the slider or a reset, is where the
+  // next pinch starts from.
+  const logoScale = useRef<number | null>(null)
+  logoScale.current = settings?.logoScale ?? null
+  const pinched = useRef({ position: 1, size: Number.NaN })
+  const scaleLogo = useCallback(
+    (delta: number) => {
+      const current = logoScale.current
+      if (current === null) return
+      const pinch = pinched.current
+      if (pinch.size !== current) pinch.position = current
+      pinch.position = Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, pinch.position + delta))
+      pinch.size = magneticLogoScale(pinch.position)
+      if (pinch.size === current) return
+      logoScale.current = pinch.size
+      // One pinch, one step of undo. A gesture that starts before the last one is recorded stays a start.
+      const h = history.current
+      const now = performance.now()
+      const starts = now - h.wheelAt > WHEEL_GESTURE_MS
+      h.wheelAt = now
+      if (h.wheel !== 'starts') h.wheel = starts ? 'starts' : 'joins'
+      update('logoScale', pinch.size)
+    },
+    [update],
+  )
 
   /** Ticking a format shows it; unticking the one on show moves on to the next. */
   const toggleFormat = useCallback(
@@ -429,7 +473,7 @@ export function Editor() {
         const before = naming.current
         if (isNamedAfterLogo(before.name, before.logoName, before.logoSample)) setName(nameOfLogo(file.name, sample) || UNTITLED)
         setLogo(prepared)
-        if (!isRead(prepared)) readLater(prepared, setLogo)
+        if (!isRead(prepared)) readLater(prepared, setLogo, setReadingLogo)
         setLogoName(file.name)
         setLogoSample(sample)
         setLogoVersion((v) => v + 1)
@@ -499,10 +543,12 @@ export function Editor() {
           settings={videoSettings}
           logo={logo}
           logoVersion={logoVersion}
+          reading={!!logo && readingLogo === logo}
           formats={formats}
           activeFormat={activeFormat}
           onSelectFormat={setActiveFormatId}
           showSafeZone={false}
+          onScaleLogo={scaleLogo}
           onDropFile={handleFile}
           readOnly
         />
@@ -587,10 +633,12 @@ export function Editor() {
         settings={videoSettings}
         logo={logo}
         logoVersion={logoVersion}
+        reading={!!logo && readingLogo === logo}
         formats={formats}
         activeFormat={activeFormat}
         onSelectFormat={setActiveFormatId}
         showSafeZone={showSafeZone}
+        onScaleLogo={scaleLogo}
         onDropFile={handleFile}
         onChange={update}
       />
@@ -606,12 +654,19 @@ async function withStoredBreaks(logo: PreparedLogo): Promise<PreparedLogo> {
 
 /**
  * Read the logo's words (once, then stored) and hand the editor the logo with them, if it is still the one on show.
- * Until then the preview cuts by gaps; the video restarts on its poster with a new logo and the cuts come into view
- * only after the reset, by when a reading with the model in the browser's cache is done. An export waits for it.
+ * While the reading runs, `setReading` names the logo, and the preview holds its first frame for it (see `Stage`).
+ * An export waits for it.
  */
-function readLater(logo: PreparedLogo, setLogo: (update: (current: PreparedLogo | null) => PreparedLogo | null) => void) {
+function readLater(
+  logo: PreparedLogo,
+  setLogo: (update: (current: PreparedLogo | null) => PreparedLogo | null) => void,
+  setReading: (update: (current: PreparedLogo | null) => PreparedLogo | null) => void,
+) {
+  setReading(() => logo)
   void readBreaks(logo).then((breaks) => {
+    // In one update: the preview takes the read logo in the same render that ends its wait.
     if (breaks) setLogo((current) => (current === logo ? withBreaks(logo, breaks) : current))
+    setReading((current) => (current === logo ? null : current))
   })
 }
 

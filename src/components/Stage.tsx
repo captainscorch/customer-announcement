@@ -19,6 +19,7 @@ import { canInk, logoNotice, renderPoster, safeZone, ScenePreview, useUnlicensed
 import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
+import { isRead } from '../lib/wordBreaks'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
 import { FormatIcon, Notice, QuietSlider } from './ui'
 
@@ -33,11 +34,10 @@ type Zoom = 'fit' | number
 
 /** Where "Zoom in" and "Zoom out" stop: the steps of tldraw's camera between 10 and 200 %. */
 const ZOOM_STEPS = [0.1, 0.25, 0.5, 1, 2]
-const ZOOM_MIN = ZOOM_STEPS[0]
-const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1]
-/** A pinch or a Cmd/Ctrl wheel: tldraw's share of a zoom per pixel, and its most per event (10 px). */
-const WHEEL_ZOOM_PER_PIXEL = 0.01
-const WHEEL_ZOOM_MAX_PIXELS = 10
+
+/** A pinch or a Cmd/Ctrl wheel over the preview: how much the logo's size changes per pixel, and at most per event. */
+const PINCH_SCALE_PER_PIXEL = 0.02
+const MAX_PINCH_STEP = 0.05
 
 /** The next step above or below a scale, if there is one. A fitted preview is between two steps. */
 function zoomStep(scale: number, direction: 1 | -1): number | undefined {
@@ -57,17 +57,22 @@ function overlayOpen(): boolean {
   return !!document.querySelector('.tlui-dialog__content, [data-radix-menu-content], [data-radix-popper-content-wrapper]')
 }
 
+/** How long the preview holds its first frame for a reading of the logo's words before it plays without. */
+const READING_WAIT_MS = 3000
+
 /** Whether the keyboard has Cmd, for the hints that name it. */
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 export function Stage({
   settings,
-  logo,
+  logo: givenLogo,
   logoVersion,
+  reading = false,
   formats,
   activeFormat,
   onSelectFormat,
   showSafeZone,
+  onScaleLogo,
   onDropFile,
   onChange,
   readOnly = false,
@@ -76,15 +81,19 @@ export function Stage({
   logo: PreparedLogo | null
   /** Counts the logos this video has been given since it was opened: an upload, a replacement, a sample. */
   logoVersion: number
+  /** The logo's words are being read: the preview holds its first frame for them, for a while (`READING_WAIT_MS`). */
+  reading?: boolean
   /** The formats ticked for export. */
   formats: Format[]
   activeFormat: Format
   onSelectFormat: (id: string) => void
   showSafeZone: boolean
+  /** Changes the logo's size by this much, from a pinch over the preview. */
+  onScaleLogo?: (delta: number) => void
   onDropFile: (file: File) => void
   /** Changes a setting: the contrast notice's ways out. */
   onChange?: <K extends keyof Settings>(key: K, value: Settings[K]) => void
-  /** Only to look at: no dropped file replaces the logo. */
+  /** Only to look at: the logo is neither resized by a pinch nor replaced by a dropped file. */
   readOnly?: boolean
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -95,10 +104,40 @@ export function Stage({
   const [dragOver, setDragOver] = useState(false)
   // A toast stands beside the transport, on its baseline, while there is room after the zoom button.
   const { dock } = useAppToasts()
+  // ── Waiting for the logo's words ──
+  // The scenes cut a wordmark where its words meet, and the reading of them can land after the logo
+  // is on show (the first time with a 4 MB download). A preview that played with the gap cut and
+  // then took the word cut would visibly switch, so it holds the first frame, the whole logo, which
+  // no cut changes, until the reading lands or fails. After `READING_WAIT_MS` it plays with the gap
+  // cut, and a reading that comes later is taken only where the loop starts over.
+  const [gaveUpOn, setGaveUpOn] = useState<PreparedLogo | null>(null)
+  const held = reading && !!givenLogo && gaveUpOn !== givenLogo
+  useEffect(() => {
+    if (!held) return
+    const timer = setTimeout(() => setGaveUpOn(givenLogo), READING_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [held, givenLogo])
+  // The logo on show. It follows the one given, except for a reading that comes in after the wait
+  // was given up: that one waits for the loop to start over (`onLoopTime`).
+  const [logo, setLogo] = useState(givenLogo)
+  const late = !!logo && !!givenLogo && givenLogo !== logo && gaveUpOn === logo && givenLogo.src === logo.src && !isRead(logo) && isRead(givenLogo)
+  if (givenLogo !== logo && !late) setLogo(givenLogo)
+
   // A new style, a new format or a new logo starts at its poster frame and plays from there, also
-  // if the loop was paused: whoever changes the logo wants to see it drawn.
-  const restart = `${settings.sceneId}|${activeFormat.id}|${logoVersion}`
-  const { t, playing, setPlaying, seek, hold, onTime } = usePlayback(restart)
+  // if the loop was paused: whoever changes the logo wants to see it drawn. So does the end of the
+  // wait for a reading.
+  const restart = `${settings.sceneId}|${activeFormat.id}|${logoVersion}${held ? '|held' : ''}`
+  const { t, playing: running, setPlaying, seek, hold, onTime } = usePlayback(restart)
+  const playing = running && !held
+  const lastT = useRef(0)
+  const onLoopTime = useCallback(
+    (next: number) => {
+      if (late && next < lastT.current) setLogo(givenLogo)
+      lastT.current = next
+      onTime(next)
+    },
+    [late, givenLogo, onTime],
+  )
 
   useLayoutEffect(() => {
     const el = viewportRef.current!
@@ -122,16 +161,16 @@ export function Stage({
   const zoomIn = zoomStep(scale, 1)
   const zoomOut = zoomStep(scale, -1)
 
-  // A new size keeps one point of the frame where it was on screen: the pointer's for a pinch, the
-  // middle of the viewport for a key or the menu, as tldraw zooms its camera. The point is taken
-  // before the size changes and the scroll moved to it once the frame has its new size.
+  // A new zoom keeps the middle of the viewport where it was on screen, as tldraw's keys and menu
+  // zoom its camera. The point is taken before the size changes and the scroll moved to it once the
+  // frame has its new size.
   const anchor = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null)
-  const zoomTo = useCallback((next: Zoom, at?: { x: number; y: number }) => {
+  const zoomTo = useCallback((next: Zoom) => {
     const scroller = scrollRef.current
     const frame = scroller?.querySelector<HTMLElement>('.ca-frame')
     if (scroller && frame) {
       const view = scroller.getBoundingClientRect()
-      const point = at ?? { x: view.left + view.width / 2, y: view.top + view.height / 2 }
+      const point = { x: view.left + view.width / 2, y: view.top + view.height / 2 }
       const box = frame.getBoundingClientRect()
       anchor.current = { fx: (point.x - box.left) / box.width, fy: (point.y - box.top) / box.height, x: point.x, y: point.y }
     }
@@ -148,35 +187,42 @@ export function Stage({
     scroller.scrollTop += box.top + at.fy * box.height - at.y
   })
 
-  // Gestures over the preview, as over tldraw's canvas. A pinch, which a trackpad sends as a wheel
-  // with Ctrl, and a wheel with Cmd or Ctrl held zoom the preview at the pointer, between the zoom
-  // menu's 10 and 200 %. A plain wheel or two fingers pan a preview that is larger than its area
-  // (the browser scrolls it) and do nothing otherwise. Safari's own gesture events are taken from
-  // the page, as tldraw takes them, so a pinch never zooms the page.
-  const gesture = useRef({ scale, showOverview: false })
-  gesture.current = { scale, showOverview }
+  // Gestures over the preview. The preview's camera belongs to the video, so the direct gesture
+  // resizes what the user dials, the logo: a pinch, which a trackpad sends as a wheel with Ctrl, a
+  // wheel with Cmd or Ctrl held, and Safari's own gesture events, which are taken from the page so
+  // a pinch never zooms it. The editor holds the size on S, M and L for a moment and records one
+  // gesture as one step of undo. Zooming the view is a tool to check details and stays on the keys
+  // and the zoom menu. A plain wheel or two fingers pan a preview that is larger than its area (the
+  // browser scrolls it) and do nothing otherwise.
+  const pinch = useRef(onScaleLogo)
+  pinch.current = readOnly || !logo ? undefined : onScaleLogo
   useEffect(() => {
     const el = viewportRef.current
     if (!el) return
+    const scaleBy = (delta: number) => pinch.current?.(Math.max(-MAX_PINCH_STEP, Math.min(MAX_PINCH_STEP, delta)))
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) {
         if (!el.querySelector('.ca-stage__scroll--zoomed')) e.preventDefault()
         return
       }
+      // Without a logo to resize, a pinch is the browser's: the page zooms.
+      if (!pinch.current) return
       e.preventDefault()
-      if (gesture.current.showOverview) return
       // A wheel that reports lines, as Firefox's does, is counted at 16 px a line.
       const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
-      const step = Math.max(-WHEEL_ZOOM_MAX_PIXELS, Math.min(WHEEL_ZOOM_MAX_PIXELS, pixels)) * WHEEL_ZOOM_PER_PIXEL
-      const current = gesture.current.scale
-      const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, current * (1 - step)))
-      if (Math.abs(next - current) < 0.0001) return
-      // Several events can come before the next render: each goes on from the last.
-      gesture.current.scale = next
-      zoomTo(next, { x: e.clientX, y: e.clientY })
+      scaleBy(-pixels * PINCH_SCALE_PER_PIXEL)
     }
+    // Safari reports a pinch as a scale since the gesture began: each change is taken as the wheel
+    // pixels it matches (Chrome sends about 100 px for each factor of e).
+    let lastScale = 1
     const onGesture = (e: Event) => {
-      if (el.contains(e.target as Node)) e.preventDefault()
+      if (!el.contains(e.target as Node)) return
+      e.preventDefault()
+      const scale = (e as Event & { scale?: number }).scale ?? 1
+      if (e.type === 'gesturestart') lastScale = scale
+      if (e.type !== 'gesturechange' || scale <= 0 || lastScale <= 0) return
+      scaleBy(100 * Math.log(scale / lastScale) * PINCH_SCALE_PER_PIXEL)
+      lastScale = scale
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, onGesture)
@@ -184,7 +230,7 @@ export function Stage({
       el.removeEventListener('wheel', onWheel)
       for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.removeEventListener(type, onGesture)
     }
-  }, [zoomTo])
+  }, [])
 
   // tldraw's zoom shortcuts, for the preview, wherever the focus is in the editor except in a
   // text field: Cmd or Ctrl with = and −, or the bare keys, step in and out, Shift + 0 is 100 %
@@ -314,9 +360,9 @@ export function Stage({
                         logo={logo}
                         settings={settings}
                         format={format}
-                        t={t}
+                        t={held ? 0 : t}
                         playing={playing}
-                        onTime={onTime}
+                        onTime={onLoopTime}
                         restart={restart}
                         label={`Preview of the video, ${format.label} ${format.ratio}`}
                       />
@@ -356,7 +402,7 @@ export function Stage({
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
-            {!readOnly && ` · Pinch or ${IS_MAC ? '⌘' : 'Ctrl'} + scroll to zoom`}
+            {held ? ' · Reading the logo…' : logo && !readOnly && ` · Pinch or ${IS_MAC ? '⌘' : 'Ctrl'} + scroll to resize the logo`}
           </div>
         )}
       </div>
@@ -372,7 +418,8 @@ export function Stage({
                 className="ca-transport__play"
                 title={playing ? 'Pause (Space)' : 'Play (Space)'}
                 aria-label={playing ? 'Pause' : 'Play'}
-                onClick={() => setPlaying(!playing)}
+                // While the preview waits for a reading, Play stops the wait and plays with the cut it has.
+                onClick={() => (held ? setGaveUpOn(givenLogo) : setPlaying(!playing))}
               >
                 <TldrawUiButtonIcon icon={playing ? 'pause' : 'play'} />
               </TldrawUiButton>

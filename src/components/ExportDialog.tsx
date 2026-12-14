@@ -54,6 +54,9 @@ export function ExportDialog({
     Object.fromEntries(rows.map((f) => [f.id, { status: 'queued' } as Job])),
   )
 
+  // The logo's words are still being read, the first time with a download of about 4 MB: the export waits for it.
+  const [reading, setReading] = useState(false)
+
   // The project as it was when the dialog opened.
   const source = useRef({ project, formats, poster, video, image })
   const abort = useRef<AbortController | null>(null)
@@ -64,7 +67,8 @@ export function ExportDialog({
     const { project, formats, poster, video, image } = source.current
     void (async () => {
       // The video is cut where the logo's words meet: an export waits for a reading still under way.
-      const logo = project.logo && (await withWords(project.logo))
+      const logo = project.logo && (await withWords(project.logo, () => !controller.signal.aborted && setReading(true)))
+      setReading(false)
       if (controller.signal.aborted) return
       await exportVideos(
         { ...project, logo },
@@ -168,7 +172,7 @@ export function ExportDialog({
       </TldrawUiDialogHeader>
       <TldrawUiDialogBody className="ca-dialog-body ca-export">
         <ul className="ca-export__list">
-          {rows.map((format) => {
+          {rows.map((format, i) => {
             const job = jobs[format.id]
             return (
               <li key={format.id} className="ca-export__item">
@@ -184,7 +188,12 @@ export function ExportDialog({
                   </span>
                 </div>
                 <div className="ca-export__status">
-                  {job.status === 'queued' && <span className="ca-muted">Waiting</span>}
+                  {job.status === 'queued' && reading && i === 0 && (
+                    <span className="ca-muted" role="status">
+                      Reading the logo…
+                    </span>
+                  )}
+                  {job.status === 'queued' && !(reading && i === 0) && <span className="ca-muted">Waiting</span>}
                   {job.status === 'canceled' && <span className="ca-muted">Canceled</span>}
                   {/* Honest about the second before the first frame: there is nothing to measure yet. */}
                   {job.status === 'preparing' && (

@@ -13,6 +13,31 @@ interface Schema extends DBSchema {
   readings: { key: string; value: WordBreak[] }
 }
 
+/**
+ * What stands between this page and its database. `blocked`: the upgrade to this version waits for
+ * another tab that still has an older version open; it goes on by itself once that tab closes.
+ * `outdated`: a tab with a newer version asked this one to let go, and this page closed its
+ * connection; it has to be reloaded.
+ */
+export type DatabaseState = 'open' | 'blocked' | 'outdated'
+
+let state: DatabaseState = 'open'
+const stateListeners = new Set<(state: DatabaseState) => void>()
+
+function setState(next: DatabaseState) {
+  if (state === next || state === 'outdated') return
+  state = next
+  for (const listener of stateListeners) listener(state)
+}
+
+export const databaseState = () => state
+
+/** Calls back on every change of `databaseState`. Returns the unsubscribe. */
+export function onDatabaseState(listener: (state: DatabaseState) => void): () => void {
+  stateListeners.add(listener)
+  return () => stateListeners.delete(listener)
+}
+
 const dbPromise = openDB<Schema>('logo-loops', 2, {
   upgrade(db, oldVersion) {
     if (oldVersion < 1) {
@@ -21,11 +46,27 @@ const dbPromise = openDB<Schema>('logo-loops', 2, {
     }
     if (oldVersion < 2) db.createObjectStore('readings')
   },
+  // Another tab holds an older version open and did not let go. The open waits, and resolves
+  // once that tab closes its connection.
+  blocked: () => setState('blocked'),
+  // A newer version wants to upgrade: let go at once, so that tab is not held up by this one.
+  blocking: (_current, _next, event) => {
+    ;(event.target as IDBDatabase).close()
+    opened = null
+    setState('outdated')
+  },
 })
 
 /** The open database, for the one write that cannot wait for a promise: see `deleteProjectsOnExit`. */
 let opened: IDBPDatabase<Schema> | null = null
-void dbPromise.then((db) => (opened = db))
+void dbPromise.then(
+  (db) => {
+    if (state === 'outdated') return
+    opened = db
+    setState('open')
+  },
+  () => {},
+)
 
 function fromStore(stored: StoredProject): ProjectRecord {
   return { ...stored, settings: normalizeSettings(stored.settings) }

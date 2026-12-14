@@ -20,6 +20,8 @@ export interface AppToast {
   /** Something went wrong. */
   tone?: 'danger'
   action?: { label: string; onClick: () => void }
+  /** Stays until it is closed or taken away (`close`), for a state that lasts rather than an event. */
+  sticky?: boolean
   /** Called when the toast goes without its action: by its timer, its close button, Escape or a swipe. */
   onDismiss?: () => void
 }
@@ -58,11 +60,12 @@ export function useAppToasts() {
  * point, the stack is always spread out. See `.ca-toast` in styles.css.
  *
  * A toast stays for eight seconds and waits while the stack is pointed at or focused (WCAG 2.2.1).
+ * A sticky one stays until it is closed or the state it tells of is over.
  */
 export function AppToastsProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<(AppToast & { closing?: boolean })[]>([])
   /** Every toast that is open, with its timer. What is in here can still be acted on. */
-  const open = useRef(new Map<string, { toast: AppToast; timer: ReturnType<typeof setTimeout> }>())
+  const open = useRef(new Map<string, { toast: AppToast; timer: ReturnType<typeof setTimeout> | undefined }>())
   const region = useRef<HTMLDivElement>(null)
 
   /** Ends a toast and hands it out, or nothing if it had ended already. It fades, then leaves the list. */
@@ -96,7 +99,7 @@ export function AppToastsProvider({ children }: { children: ReactNode }) {
       clearTimeout(open.current.get(toast.id)?.timer)
       // Deleted and set again, so the map keeps the order the toasts came in.
       open.current.delete(toast.id)
-      open.current.set(toast.id, { toast, timer: setTimeout(() => expire(toast.id), TOAST_MS) })
+      open.current.set(toast.id, { toast, timer: toast.sticky ? undefined : setTimeout(() => expire(toast.id), TOAST_MS) })
       setToasts((all) => [...all.filter((other) => other.id !== toast.id), toast])
     },
     [expire],
