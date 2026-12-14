@@ -12,7 +12,6 @@ import {
   TldrawUiDropdownMenuContent,
   TldrawUiDropdownMenuRoot,
   TldrawUiDropdownMenuTrigger,
-  TldrawUiGrid,
   TldrawUiIcon,
   TldrawUiRow,
   TldrawUiShowTooltipsProvider,
@@ -24,8 +23,6 @@ import {
   type TLUiSliderProps,
   type TLUiIconType,
 } from 'tldraw'
-import { paletteColorValue } from '../app/engineAdapter'
-import { PALETTE_COLORS, type PaletteColor, type Settings } from '../lib/settings'
 
 export function Section({
   title,
@@ -239,65 +236,13 @@ export function MenuPicker<T extends string>({
   )
 }
 
-const COLOR_LABELS: Record<PaletteColor, string> = {
-  black: 'Black',
-  grey: 'Grey',
-  'light-violet': 'Light violet',
-  violet: 'Violet',
-  blue: 'Blue',
-  'light-blue': 'Light blue',
-  yellow: 'Yellow',
-  orange: 'Orange',
-  green: 'Green',
-  'light-green': 'Light green',
-  'light-red': 'Light red',
-  red: 'Red',
-}
-
-/** tldraw's twelve colors, drawn the way its style panel draws them. */
-export function PalettePicker({
-  value,
-  theme,
-  onChange,
-}: {
-  value: PaletteColor
-  theme: Settings['theme']
-  onChange: (value: PaletteColor) => void
-}) {
-  return (
-    <TldrawUiToolbar label="Color" orientation="grid" className="ca-palette">
-      <TldrawUiToolbarToggleGroup type="single" value={value} asChild>
-        <TldrawUiGrid>
-          {PALETTE_COLORS.map((color) => {
-            const active = color === value
-            return (
-              <TldrawUiToolbarToggleItem
-                key={color}
-                type="icon"
-                value={color}
-                title={`Color — ${COLOR_LABELS[color]}`}
-                aria-label={`Color — ${COLOR_LABELS[color]}`}
-                data-state={active ? 'on' : 'off'}
-                data-isactive={active}
-                style={{ color: paletteColorValue(color, theme) }}
-                onClick={() => onChange(color)}
-              >
-                <TldrawUiButtonIcon icon="color" />
-              </TldrawUiToolbarToggleItem>
-            )
-          })}
-        </TldrawUiGrid>
-      </TldrawUiToolbarToggleGroup>
-    </TldrawUiToolbar>
-  )
-}
-
 /** An on/off row with tldraw's switch at the trailing edge. */
 export function Toggle({
   label,
   detail,
   leading,
   checked,
+  disabled,
   onChange,
 }: {
   label: ReactNode
@@ -306,6 +251,8 @@ export function Toggle({
   /** Something in front of the label, such as an icon. */
   leading?: ReactNode
   checked: boolean
+  /** Shown in its state, and not to be changed: the reason goes in a hint under it. */
+  disabled?: boolean
   onChange: (checked: boolean) => void
 }) {
   return (
@@ -314,6 +261,7 @@ export function Toggle({
       className={detail ? 'ca-toggle ca-toggle--detail' : 'ca-toggle'}
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
     >
       {leading}

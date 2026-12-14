@@ -125,9 +125,9 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   const { theme } = options.settings
   let scene = options.scene
   let settings: Settings = { ...options.settings, theme }
-  // What a scene gets: its own color rule (`drawsInLogoColors`), then the logo in ink where that is set, see `dressed`.
+  // What a scene gets: the logo in ink where that is set, see `dressed`.
   // The editor's own setup reads the settings as they are.
-  const dress = () => dressed(logo, scene.drawsInLogoColors ? { ...settings, colorSource: 'logo' } : settings)
+  const dress = () => dressed(logo, settings)
   let shown = dress()
   const mode: CaptureMode = options.capture ?? (supportsElementCapture() ? 'element' : 'hybrid')
   const layout = stageLayout(format)

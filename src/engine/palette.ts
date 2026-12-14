@@ -13,12 +13,12 @@ export function logoColorKey(index: number): TLDefaultColorStyle {
   return `logo-${index + 1}` as TLDefaultColorStyle
 }
 
-/** The `color` prop for a contour, following the colour source setting. */
-export function strokeColor(settings: Settings, colorIndex: number): TLDefaultColorStyle {
-  if (settings.colorSource === 'logo') return logoColorKey(colorIndex)
-  // An unknown name would fail tldraw's validation and take the editor down with it.
-  const known = typeof (DEFAULT_THEME.colors.light as Record<string, unknown>)[settings.paletteColor] === 'object'
-  return (known ? settings.paletteColor : 'black') as TLDefaultColorStyle
+/**
+ * The `color` prop for a contour: always the logo's own colour. A brand's colours are never changed, and a logo drawn
+ * in another colour that then turns into its real one looks wrong.
+ */
+export function strokeColor(colorIndex: number): TLDefaultColorStyle {
+  return logoColorKey(colorIndex)
 }
 
 /**

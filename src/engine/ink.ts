@@ -106,12 +106,11 @@ function inkLogo(logo: PreparedLogo, theme: Settings['theme']): PreparedLogo {
 
 /**
  * The logo and the settings a scene gets. With `logoInk: 'ink'` and a logo
- * that can be inked, the logo is the inked one and the pen draws in tldraw's
- * black, whatever colour source is set: the option says what colour the logo
- * is, and a sketch in another colour would resolve into a logo that is not
- * the sketch's. Anything else passes through untouched.
+ * that can be inked, the logo is the inked one, and the pen draws in its one
+ * colour, tldraw's black: a sketch in another colour would resolve into a
+ * logo that is not the sketch's. Anything else passes through untouched.
  */
 export function dressed(logo: PreparedLogo | null, settings: Settings): { logo: PreparedLogo | null; settings: Settings } {
   if (!logo || (settings as InkSettings).logoInk !== 'ink' || !canInk(logo)) return { logo, settings }
-  return { logo: inkLogo(logo, settings.theme), settings: { ...settings, colorSource: 'palette', paletteColor: 'black' } }
+  return { logo: inkLogo(logo, settings.theme), settings }
 }

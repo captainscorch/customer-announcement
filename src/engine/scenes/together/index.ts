@@ -162,7 +162,6 @@ export const together: Scene = {
   // The scene's clock is the video's: it starts on the finished logo, and the logo is cleared from `reset` on.
   posterT: 0,
   // The fetched and pasted parts are crops of the real logo: the drawn part takes the logo's colors to match them.
-  drawsInLogoColors: true,
 
   apply(editor: Editor, tRaw: number, logo: PreparedLogo, settings: Settings) {
     const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS
@@ -204,7 +203,7 @@ export const together: Scene = {
       setShapes(editor, shapes)
       // The viewer only watches: select tool, nothing selected, nothing in hand.
       setTool(editor, 'select')
-      setNextStyles(editor, { color: strokeColor(settings, 0), fill: settings.fill, dash: settings.dash, size: settings.strokeSize })
+      setNextStyles(editor, { color: strokeColor(0), fill: settings.fill, dash: settings.dash, size: settings.strokeSize })
       editor.setErasingShapes([])
       setScribbles(editor, [])
       setPointer(editor, { x: 0, y: 0 })
@@ -257,8 +256,6 @@ function buildOf(logo: PreparedLogo, layout: Layout, settings: Settings): Build 
     settings.strokeSize,
     settings.fill,
     settings.dash,
-    settings.colorSource,
-    settings.paletteColor,
   ])
   let cached = builds.get(logo)
   if (!cached) builds.set(logo, (cached = new Map()))

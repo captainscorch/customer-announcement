@@ -16,6 +16,7 @@ import {
   canInk,
   canvasColor,
   exportableVideoTypes,
+  hasCleanCut,
   IMAGE_TYPES,
   isInked,
   logoNotice,
@@ -51,7 +52,6 @@ import {
   IconPicker,
   MenuPicker,
   Notice,
-  PalettePicker,
   Row,
   Section,
   SolidButton,
@@ -97,13 +97,6 @@ const DASH_ITEMS: (PickerItem<Settings['dash']> & { icon: TLUiIconType })[] = [
   { value: 'solid', label: 'Solid', icon: 'dash-solid' },
   { value: 'dashed', label: 'Dashed', icon: 'dash-dashed' },
   { value: 'dotted', label: 'Dotted', icon: 'dash-dotted' },
-]
-/** Why the palette is off in a style that builds the logo from real pieces of it. */
-const LOGO_COLORS_REASON = "This style draws in the logo's colors"
-
-const COLOR_SOURCE_ITEMS: PickerItem<Settings['colorSource']>[] = [
-  { value: 'logo', label: 'From logo' },
-  { value: 'palette', label: 'tldraw palette' },
 ]
 /** In ink the logo is tldraw's black on the light canvas and its white on the dark one: the row says which. */
 const LOGO_INK_ITEMS: Record<Settings['theme'], PickerItem<Settings['logoInk']>[]> = {
@@ -198,40 +191,10 @@ export function Sidebar({
   const offDefault = (...keys: (keyof Settings)[]) => keys.some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]))
   const more = (...keys: (keyof Settings)[]) => moreOptions || offDefault(...keys)
 
-  // In ink the pen draws in tldraw's black, whatever color is set here: the row would change nothing.
-  const inked = isInked(logo, settings)
-
-  // A style that builds the logo from real pieces of it draws in the logo's colors (`drawsInLogoColors`): the row shows
-  // that, with the palette off and the reason under it. The setting itself stays, for the next style that uses it.
-  const drawsInLogoColors = scenes.find((scene) => scene.id === settings.sceneId)?.drawsInLogoColors ?? false
-  const colorSource = drawsInLogoColors ? 'logo' : settings.colorSource
-
-  // "From logo" shows the colours it takes from the logo. A logo of black and white alone has none to give: the option is off then.
-  const brandColors = logo?.brandColors ?? []
-  const colorSourceItems = COLOR_SOURCE_ITEMS.map((item) =>
-    item.value !== 'logo'
-      ? drawsInLogoColors
-        ? { ...item, hint: LOGO_COLORS_REASON, disabled: true }
-        : item
-      : !logo
-        ? item
-        : brandColors.length
-        ? {
-            ...item,
-            hint: `Uses ${brandColors.map((color) => color.toUpperCase()).join(', ')}`,
-            extra: (
-              <span className="ca-swatches ca-swatches--inline" aria-hidden>
-                {brandColors.map((color) => (
-                  <span key={color} className="ca-swatch" style={{ background: color }} />
-                ))}
-              </span>
-            ),
-          }
-          : { ...item, hint: 'Black and white only', disabled: colorSource !== 'logo' },
-  )
+  // Canvas sets one part of the logo down finished only where the logo comes apart cleanly; never inside a word.
+  const cleanCut = logo ? hasCleanCut(logo.trace) : false
 
   const lookKeys: (keyof Settings)[] = ['theme', 'strokeSize', 'showTldrawMark']
-  if (uses('colorSource')) lookKeys.push('colorSource', 'paletteColor')
   if (uses('fill')) lookKeys.push('fill')
   if (uses('dash')) lookKeys.push('dash')
   if (uses('showToolbar')) lookKeys.push('showToolbar')
@@ -362,24 +325,6 @@ export function Sidebar({
         </Section>
 
         <Section title="Look" onReset={resetFor(...lookKeys)}>
-          {!inked && uses('colorSource') && (
-            <Row label="Color">
-              <TextPicker
-                title="Color"
-                value={colorSource}
-                items={colorSourceItems}
-                onChange={(v) => update('colorSource', v)}
-              />
-            </Row>
-          )}
-          {!inked && uses('colorSource') && drawsInLogoColors && <p className="ca-section__hint">{LOGO_COLORS_REASON}</p>}
-          {!inked && uses('colorSource') && colorSource === 'palette' && (
-            <PalettePicker
-              value={settings.paletteColor}
-              theme={settings.theme}
-              onChange={(v) => update('paletteColor', v)}
-            />
-          )}
           {more('strokeSize') && (
             <Row label="Stroke">
               <IconPicker
@@ -431,6 +376,18 @@ export function Sidebar({
             onChange={(v) => update('speed', v)}
           />
         </Section>
+
+        {uses('drawWholeLogo') && (
+          <Section title="Canvas" onReset={cleanCut ? resetFor('drawWholeLogo') : undefined}>
+            <Toggle
+              label="Draw the whole logo"
+              checked={!cleanCut || settings.drawWholeLogo}
+              disabled={!cleanCut}
+              onChange={(v) => update('drawWholeLogo', v)}
+            />
+            {!cleanCut && <p className="ca-section__hint">{logo ? 'This logo has no clean break between words or mark' : 'Add a logo first'}</p>}
+          </Section>
+        )}
 
         {uses('showCursors') && more('showCursors', 'collaborators') && (
           <Section

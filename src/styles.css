@@ -1223,19 +1223,6 @@ body {
   flex: 1;
 }
 
-/* The toolbar and its toggle group both carry tlui-grid. Only the inner one lays out swatches. */
-.ca-palette.tlui-grid {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 var(--tl-space-2);
-  overflow: visible;
-}
-
-.ca-palette.tlui-grid > .tlui-grid {
-  margin: 0;
-  grid-template-columns: repeat(6, 1fr);
-}
-
 /* On/off rows. */
 .ca-toggle.tlui-button {
   margin-top: 0;
@@ -1540,30 +1527,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ca-swatches {
-  display: flex;
-  gap: var(--tl-space-2);
-  padding-right: var(--tl-space-4);
-}
-
-/* Inside the "From logo" option: small dots after the label. */
-.ca-swatches--inline {
-  gap: 3px;
-  padding: 0 0 0 var(--tl-space-2);
-}
-
-.ca-swatches--inline .ca-swatch {
-  width: 10px;
-  height: 10px;
-}
-
-.ca-swatch {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--tl-color-muted-1);
 }
 
 /* ── Style cards ── */

@@ -738,6 +738,18 @@ const MIN_CUT_GAP = 3
 const MIN_CUT_GAP_SHARE = 0.003
 /** A cut where text recognition read a word break may leave the smaller part this little of the ink: Linked · In. */
 const WORD_BALANCED = 0.15
+/** A gap this many times the usual letter gap is a mark beside its wordmark, whatever the reading says. */
+const SYMBOL_GAP = 3
+/** Traces whose cut in `halves` is clean (`hasCleanCut`). */
+const cleanCuts = new WeakSet<LogoTrace>()
+
+/**
+ * Whether the logo comes apart cleanly in two: at a word break text recognition read, or between a mark and its
+ * wordmark. A cut that would run inside a word ("ru · nway") is not clean: such a logo is drawn whole.
+ */
+export function hasCleanCut(trace: LogoTrace): boolean {
+  return halves(trace).length === 2 && cleanCuts.has(trace)
+}
 /** Antialiasing reaches about a pixel past the traced edge. */
 const CUT_FRINGE = 1.5
 
@@ -827,11 +839,13 @@ export function halves(trace: LogoTrace): Half[] {
   if (cut) out = [half(cut.a), half(cut.b)]
   // By shapes: every outline with what it encloses, left to right, the cut nearest to half the line.
   else out = byShapes(trace, trace.contours.map((_, index) => index)).map((contours) => ({ contours, box: null }))
+  // A clean cut runs between words or between a mark and its wordmark, never inside a word: a word space or a case
+  // change the reading found, a row between a mark and its name, or a gap far wider than the logo's letter spacing.
+  if (cut && (cut.word || cut.axis === 1 || cut.gap >= Math.max(minGap, usual * SYMBOL_GAP))) cleanCuts.add(trace)
   halved.set(trace, out)
   return out
 }
 
-export const canvas: Scene = canvasScene('canvas', 'Canvas', sketchBuild)
 
 /** What the camera's way reads of a layout. */
 type Sight = Pick<Layout, 'home' | 'anchor' | 'period' | 'tiltedZoom' | 'move' | 'turn'>

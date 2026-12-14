@@ -5,7 +5,7 @@
  * rendered, how videos are exported and where a format's safe zone lies. Everything else about the
  * engine stays behind this file.
  */
-import { DEFAULT_THEME, getColorValue } from 'tldraw'
+import { DEFAULT_THEME } from 'tldraw'
 import * as engine from '../engine'
 import {
   canEncodeVideoType,
@@ -21,7 +21,7 @@ import {
   type VideoType,
 } from '../lib/export'
 import type { PreparedLogo } from '../lib/logo'
-import { SCENE_IDS, type PaletteColor, type SceneId, type Settings } from '../lib/settings'
+import { SCENE_IDS, type SceneId, type Settings } from '../lib/settings'
 import { COVER_FORMAT, needsCover, type Format } from '../lib/types'
 import { toWebp } from '../lib/webp'
 
@@ -30,14 +30,12 @@ import { toWebp } from '../lib/webp'
 export interface SceneOption {
   id: SceneId
   name: string
-  /** The style draws in the logo's own colors whatever the color source: it builds the logo from real pieces of it. */
-  drawsInLogoColors: boolean
 }
 
 /** Every style the app offers, in the order of `SCENE_IDS`. The engine brings the names. */
 export const scenes: SceneOption[] = SCENE_IDS.flatMap((id) => {
   const scene = engine.scenes.find((s) => s.id === id)
-  return scene ? [{ id, name: scene.name, drawsInLogoColors: !!scene.drawsInLogoColors }] : []
+  return scene ? [{ id, name: scene.name }] : []
 })
 
 export function getScene(id: SceneId): SceneOption {
@@ -46,10 +44,8 @@ export function getScene(id: SceneId): SceneOption {
 
 // ── Colors ──
 
-/** The hex value tldraw draws a palette color with in the given theme. */
-export function paletteColorValue(color: PaletteColor, theme: Settings['theme']): string {
-  return getColorValue(DEFAULT_THEME.colors[theme], color, 'solid')
-}
+/** Whether Canvas can set one part of the logo down finished: the logo comes apart between words or mark and wordmark. */
+export const hasCleanCut = engine.hasCleanCut
 
 /** The canvas color of a theme. */
 export function canvasColor(theme: Settings['theme']): string {

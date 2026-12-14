@@ -3,30 +3,11 @@ import { FORMATS } from './types'
 /**
  * The video styles, in the order the app shows them: on the empty dashboard, in the editor's style
  * picker. The first is the one a new video starts in. An id the engine has no scene for is left
- * out of every picker (`scenes` in `src/app/engineAdapter.ts`), so a style can be named here
- * before the engine brings it: `canvas-plus` is a second Canvas, to compare the first with.
+ * out of every picker (`scenes` in `src/app/engineAdapter.ts`).
  */
-export const SCENE_IDS = ['canvas', 'canvas-plus', 'together', 'sketch', 'make-real', 'zoom-out', 'connect', 'connect-plus'] as const
+export const SCENE_IDS = ['canvas', 'together', 'sketch', 'connect'] as const
 export type SceneId = (typeof SCENE_IDS)[number]
 
-/** tldraw's twelve palette colors, in the order of its style panel. */
-export const PALETTE_COLORS = [
-  'black',
-  'grey',
-  'light-violet',
-  'violet',
-  'blue',
-  'light-blue',
-  'yellow',
-  'orange',
-  'green',
-  'light-green',
-  'light-red',
-  'red',
-] as const
-export type PaletteColor = (typeof PALETTE_COLORS)[number]
-
-export const COLOR_SOURCES = ['logo', 'palette'] as const
 export const THEMES = ['light', 'dark'] as const
 /** The engine's values, see `LOGO_INKS` in `src/engine/ink.ts`. */
 export const LOGO_INKS = ['original', 'ink'] as const
@@ -46,10 +27,6 @@ export interface Settings {
   sceneId: SceneId
   /** 0.6 – 1.4. At 1 the logo is fitted automatically by its area. */
   logoScale: number
-  /** Draw in the logo's own colors, or in one color of tldraw's palette. */
-  colorSource: (typeof COLOR_SOURCES)[number]
-  /** A tldraw color name such as `black` or `blue`, used when `colorSource` is `palette`. */
-  paletteColor: PaletteColor
   theme: (typeof THEMES)[number]
   /**
    * The logo as it was uploaded, or in one color, tldraw's black. Only a logo of one color can
@@ -70,6 +47,8 @@ export interface Settings {
   /** tldraw's "made with tldraw" badge in the bottom right corner, as the sender's mark. Off unless asked for. */
   showTldrawMark: boolean
   tileShadow: (typeof TILE_SHADOWS)[number]
+  /** Canvas: draw the whole logo instead of setting one clean part of it down finished. A logo without a clean cut is drawn whole anyway. */
+  drawWholeLogo: boolean
   /** Ids of the export formats, see `FORMATS`. */
   formats: string[]
 }
@@ -95,8 +74,6 @@ export const LOGO_SCALE_SNAP = 0.03
 export const DEFAULT_SETTINGS: Settings = {
   sceneId: SCENE_IDS[0],
   logoScale: 1,
-  colorSource: 'logo',
-  paletteColor: 'black',
   theme: 'light',
   logoInk: 'original',
   speed: 'normal',
@@ -110,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showToolbar: true,
   showTldrawMark: false,
   tileShadow: 'soft',
+  drawWholeLogo: false,
   formats: ['landscape', 'portrait', 'square'],
 }
 
@@ -238,8 +216,6 @@ export function normalizeSettings(raw: unknown): Settings {
   return {
     sceneId: oneOf(r.sceneId, SCENE_IDS, d.sceneId),
     logoScale: clampLogoScale(logoScale),
-    colorSource: oneOf(r.colorSource, COLOR_SOURCES, d.colorSource),
-    paletteColor: oneOf(r.paletteColor, PALETTE_COLORS, d.paletteColor),
     theme: oneOf(r.theme, THEMES, d.theme),
     logoInk: oneOf(r.logoInk, LOGO_INKS, d.logoInk),
     speed: oneOf(r.speed, SPEEDS, d.speed),
@@ -252,6 +228,7 @@ export function normalizeSettings(raw: unknown): Settings {
     showToolbar: flag(r.showToolbar, d.showToolbar),
     showTldrawMark: flag(r.showTldrawMark, d.showTldrawMark),
     tileShadow: oneOf(r.tileShadow, TILE_SHADOWS, d.tileShadow),
+    drawWholeLogo: flag(r.drawWholeLogo, d.drawWholeLogo),
     formats,
   }
 }

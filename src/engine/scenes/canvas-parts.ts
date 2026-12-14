@@ -1,67 +1,52 @@
 import { createShapeId, type TLShapeId, type TLShapePartial } from 'tldraw'
-import { along, bowAround, clearSpace, entering, hand, leaving, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
+import { along, bowAround, clearSpace, entering, leaving, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
 import { logoImageShape, orderKey } from '../store'
 import { planStrokes } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
-import { byShapes, canvasScene, halves, LOGO_ID, penBounds, penJob, STAGGER, RESOLVE, sketchBuild, strokeId, strokeShapes, type Act, type Build, type Half, type Job, type Site } from './canvas'
+import { byShapes, canvasScene, halves, hasCleanCut, LOGO_ID, penBounds, penJob, STAGGER, RESOLVE, sketchBuild, strokeId, strokeShapes, type Act, type Build, type Half, type Job, type Site } from './canvas'
 import { project, type Rect } from './canvas-plane'
 import { cropShape } from './together'
 import type { Box } from './together/parts'
 
 /**
- * Canvas Plus (working title): Canvas with Together's build on the tile
- * ahead. The stage, the flight, the eraser and the caption are Canvas's
- * (`canvas.ts`); what differs is how the logo gets onto the next tile.
+ * Canvas: the team erases the logo and builds it on the next tile while the
+ * camera flies there. The stage, the flight, the eraser and the caption are
+ * in `canvas.ts`; this file is how the logo gets onto the next tile.
  *
- * A logo with a gap is made of two parts, cut at a natural boundary (a word
- * space, mark and wordmark; see `halves`). One of the team draws a part with
- * the draw tool. The other fetches the second part, finished, from where it
- * lies ready on the tile above (the real logo's piece, a crop of its image,
- * as in Together), straight across the gap between the two tiles, over
- * nothing else, and sets it down beside the first. Then they drag a
- * selection over both, and the drawing becomes the real logo. The ready
- * part lies on that one tile and nowhere else: a second copy for the loops
- * to come would show the same piece twice while the picture is tilted, and
- * the seam does not need it, as the flat view at either end shows nothing of
- * the tile above but its edge.
+ * A logo that comes apart cleanly (`hasCleanCut`: a word break the reading
+ * found, or a mark beside or above its wordmark) is built from two parts.
+ * One of the team draws a part with the draw tool. The other fetches the
+ * second part, finished, from where it lies ready on the tile above (the
+ * real logo's piece, a crop of its image, as in Together), straight across
+ * the gap between the two tiles, and sets it down beside the first. Then
+ * they drag a selection over both, and the drawing becomes the real logo.
+ * The ready part lies on that one tile and nowhere else: the flat view at
+ * either end of the loop shows nothing of the tile above but its edge.
  *
- * A single mark is not sliced. One draws it, a little off its place; the
- * other selects the drawing and moves it home, and it resolves into the
- * image.
+ * A logo without a clean cut is never cut inside a word: the team draws it
+ * whole (`sketchBuild`). So does every logo with "Draw the whole logo" on,
+ * and every one with fewer than two free pairs of hands.
  *
  * The speed setting adds what it adds in Together: a calm hand sets the part
  * down and waits where the selection will start, a normal one steps aside in
  * between, a lively one sets the part down a little off and pushes it home.
  *
- * Left to Together: the part that is pasted small and pulled to size. All
- * three of the team build here: whoever stands furthest left fetches, the
- * other two draw the other part together, the one who erased among them.
- * The tile is in flight for most of the build; a fourth action would be one
- * too many to read.
- *
  * Selection outline and brush are tldraw's own, painted through the plane's
  * matrix so that they lie on the tilted page (`chrome.ts`).
- *
- * With fewer than two free pairs of hands the build is Canvas's: one pen.
  */
-export const canvasPlus: Scene = {
-  ...canvasScene(
-    'canvas-plus',
-    'Canvas Plus',
-    // The tile above the one ahead holds the part that lies ready to be fetched; every other tile is empty.
-    (site) => buildOf(site),
-    { tallTilt: 0.62 },
-  ),
-  // The fetched part is a crop of the real logo: the drawn part takes the logo's colors to match it. Also where one pen
-  // draws it all (one free pair of hands): the rule is the style's, not the logo's.
-  drawsInLogoColors: true,
-}
+export const canvas: Scene = canvasScene(
+  'canvas',
+  'Canvas',
+  // The tile above the one ahead holds the part that lies ready to be fetched; every other tile is empty.
+  (site) => buildOf(site),
+  { tallTilt: 0.62 },
+)
 
 function buildOf(site: Site): Build & { fetchedFrom?: 1 | -1 } {
-  if (site.hands < 2) return sketchBuild(site)
+  if (site.hands < 2 || site.settings.drawWholeLogo || !hasCleanCut(site.logo.trace)) return sketchBuild(site)
   const parts = halves(site.logo.trace)
-  if (parts.length !== 2 || !parts[0].box || !parts[1].box) return singleMark(site)
+  if (parts.length !== 2 || !parts[0].box || !parts[1].box) return sketchBuild(site)
   // Every action alone first, if the flight has the time for that; a calm hand on a wide logo sets out with the pen.
   // Ways too long even so: the logo is drawn, as in Canvas, not left half built when the picture settles.
   return fromParts(site, parts[0] as Part, parts[1] as Part, ALONE) ?? fromParts(site, parts[0] as Part, parts[1] as Part, 0.1) ?? sketchBuild(site)
@@ -77,14 +62,12 @@ const SETTLE = 0.3
 const NUDGE = { x: 18, y: 12, time: 0.35 }
 /** A hand on the plane keeps this share of its speed once the camera only glides: the glide is a few pixels a frame. */
 const GLIDING = 0.9
-/** The click on a drawing stands this long before it is moved, so the selection is seen. */
-const SELECT_HOLD = 0.25
 
 /** What a hand does at this speed setting besides the action itself. */
 const MANNER = { calm: { aside: false, nudge: false }, normal: { aside: true, nudge: false }, lively: { aside: false, nudge: true } }
 
 /** The fetched piece of the logo: above the strokes, below the real logo. */
-const FETCHED_ID = createShapeId('canvas-plus-fetched')
+const FETCHED_ID = createShapeId('canvas-fetched')
 const FETCHED_LAYER = 19000
 
 /** Whoever fetched stands still at most this long before the selection; the fetch is later where it would be longer. */
@@ -240,64 +223,5 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
     whole: merge + RESOLVE * 0.7,
     // Whoever stands furthest left fetches the left part; the others draw.
     jobs: [fetcher, ...penPlans.map((pen, k) => penJob(pen.strokes, () => next, pen.from, penTo - k * 0.12))],
-  }
-}
-
-/** A single mark: one draws it a little off its place, the other selects the drawing and moves it home. */
-function singleMark(site: Site): Build {
-  const { settings, plan, next, fitted } = site
-  const count = fitted.contours.length
-  const within = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v))
-  const off = { x: -within(next.w * 0.1, 24, 70), y: -within(next.h * 0.14, 16, 48) }
-  const dragLimit = SPEED.cap * 0.97 * TEMPO[settings.speed].haste * GLIDING
-
-  // The drawing is home when the drawing time ends, and resolves from then on, as in Canvas.
-  const moveTo = plan.drawTo - 0.15
-  const moveFrom = moveTo - Math.max(0.5, moveTime(Math.hypot(off.x, off.y), 0.5, dragLimit))
-  const click = moveFrom - SELECT_HOLD
-  const penTo = click - 0.35
-  // With three pairs of hands, two pens share the mark, shape by shape, where it has more than one.
-  const pens = site.hands === 3 ? byShapes(site.logo.trace, fitted.contours.map((_, index) => index)) : [fitted.contours.map((_, index) => index)]
-  const windows = pens.map((indices, k) => {
-    const from = plan.drawFrom + k * STAGGER
-    const to = penTo - k * 0.12
-    return { indices, from, to, ...penBounds(site, from, to, off) }
-  })
-  // A mark too long to be drawn by then, the pen at its limit all the way, is drawn in its place, as in Canvas: the
-  // select and move would leave the pen too little time.
-  const length = (indices: number[]) => indices.reduce((sum, index) => sum + fitted.contours[index].length, 0)
-  if (windows.some((pen) => length(pen.indices) / pen.limit > pen.to - pen.from)) return sketchBuild(site)
-  const penPlans = windows.map(({ indices, from, to, limit, seen }) => ({ from, strokes: planStrokes(fitted, settings, { from, to, indices, limit, seen }) }))
-  const strokes = penPlans.flatMap((pen) => pen.strokes)
-
-  const origin = (s: number): Pt => {
-    const left = 1 - hand(span(s, moveFrom, moveTo))
-    return { x: next.x + off.x * left, y: next.y + off.y * left }
-  }
-  // Taken by its outline, where a click hits a shape whatever its fill is.
-  const handle = fitted.contours[0]?.points[0] ?? { x: 0, y: 0 }
-  const ids: TLShapeId[] = strokes.map((stroke) => strokeId(stroke.index))
-  const fadeAt = (s: number) => resolveFade(span(s, plan.drawTo, plan.drawTo + RESOLVE))
-
-  const mover: Job = {
-    from: click,
-    to: moveTo + 0.2,
-    at(s) {
-      const o = origin(s)
-      return { x: o.x + handle.x, y: o.y + handle.y }
-    },
-    late: true,
-    act: (s) => (s < moveTo + 0.12 ? { selected: ids } : null),
-  }
-
-  return {
-    shapes(s) {
-      const shapes: TLShapePartial[] = []
-      strokeShapes(shapes, strokes, s, fadeAt(s).sketch, origin(s), count)
-      return shapes
-    },
-    logo: (s) => (s >= plan.drawTo ? fadeAt(s).logo : 0),
-    whole: plan.drawTo + RESOLVE * 0.7,
-    jobs: [mover, ...penPlans.map((pen, k) => penJob(pen.strokes, origin, pen.from, penTo - k * 0.12))],
   }
 }

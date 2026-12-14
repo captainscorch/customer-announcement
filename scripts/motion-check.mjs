@@ -59,7 +59,7 @@ const FRAMES = 240
 /** The most frames a counter may stay covered before the pen starts to draw it. */
 const COVER_LIMIT = 36
 /** Who draws in each scene: the ids of the pointer or of the presence records. */
-const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-0', 'team-1', 'team-2'], 'canvas-plus': ['team-0', 'team-1', 'team-2'], 'make-real': ['pointer', 'makereal-0', 'makereal-1', 'makereal-2'], 'zoom-out': ['zoom-3'], connect: [], 'connect-plus': ['connect-2'] }
+const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-0', 'team-1', 'team-2'], connect: ['connect-2'] }
 
 const browser = await launch()
 const rows = []
@@ -81,7 +81,7 @@ try {
               stage.show((posterT + i / FRAMES) % 1)
               const cursors = {}
               const camera = editor.getCamera()
-              if (scene === 'sketch' || scene === 'make-real') {
+              if (scene === 'sketch') {
                 const pointer = editor.store.get('pointer:pointer')
                 const at = editor.pageToViewport(pointer)
                 cursors.pointer = { x: at.x * scale, y: at.y * scale }
@@ -98,7 +98,7 @@ try {
               const drawing = shapes.some((shape) => shape.type === 'draw' && !shape.props.isComplete)
               // The finished logo: one whole image, nothing of a sketch beside it.
               // tldraw's own logo in Connect is an image too, and not the customer's.
-              const images = shapes.filter((shape) => shape.type === 'image' && !shape.id.includes('connect-mark') && !shape.id.includes('connect-plus-fetched') && !shape.id.includes('canvas-plus-fetched') && !shape.id.includes('canvas-plus-ready'))
+              const images = shapes.filter((shape) => shape.type === 'image' && !shape.id.includes('connect-mark') && !shape.id.includes('connect-fetched') && !shape.id.includes('canvas-fetched'))
               const sketched = shapes.some((shape) => shape.type === 'draw' && /sketch-|stroke-/.test(shape.id))
               // The Canvas scene looks at the page through a matrix of its own.
               const plane = /matrix\(([^)]+)\)/.exec(editor.getContainer().style.getPropertyValue('--canvas-plane'))

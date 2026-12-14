@@ -180,7 +180,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   const limit = window.limit ?? PEN_LIMIT
   const seen = window.seen ?? ((_: number, p: Pt) => ({ x: (p.x * PEN_LIMIT) / limit, y: (p.y * PEN_LIMIT) / limit }))
   const wanted = window.indices ?? fitted.contours.map((_, index) => index)
-  const key = [from, to, approach, limit, wanted.join('.'), settings.strokeSize, settings.fill, settings.dash, settings.colorSource, settings.paletteColor, settings.speed].join()
+  const key = [from, to, approach, limit, wanted.join('.'), settings.strokeSize, settings.fill, settings.dash, settings.speed].join()
   let cached = plans.get(fitted)
   if (!cached) plans.set(fitted, (cached = new Map()))
   const hit = cached.get(key)
@@ -338,7 +338,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     const pace = paceOf(swing)
     const { index, contour, open } = item
     const { travelFrom, setOut, drawFrom, drawTo } = times[i]
-    const style: StrokeStyle = { color: strokeColor(settings, contour.color), fill: fills[index], dash: settings.dash, size: settings.strokeSize }
+    const style: StrokeStyle = { color: strokeColor(contour.color), fill: fills[index], dash: settings.dash, size: settings.strokeSize }
     // The pen goes along the contour by distance, not by point: its points lie closer in curves.
     const byLength = open ? arcToPath(contour.points) : arcToPoints(contour.points)
     const progress = (t: number) => byLength(pace(clamp01((t - drawFrom) / (drawTo - drawFrom))))

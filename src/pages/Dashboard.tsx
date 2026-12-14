@@ -216,13 +216,9 @@ function useLogoDrop(enabled: boolean): LogoDrop {
 /** What each style does, in a line short enough for four cards in a row (135 px at the least). */
 const STYLE_LINES: Record<SceneId, string> = {
   canvas: 'A flight over the tiles',
-  'canvas-plus': 'The flight, built by two',
   together: 'Three people build it',
   sketch: 'One pen draws it',
-  'make-real': 'A sketch, made real',
-  'zoom-out': 'One of many on the board',
-  connect: 'An arrow to tldraw',
-  'connect-plus': 'Built, then connected',
+  connect: 'Built, then connected',
 }
 
 /** The sample the empty dashboard shows its styles with. */
