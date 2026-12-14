@@ -1,6 +1,6 @@
 import type { PreparedLogo } from '../../../lib/logo'
 import type { Settings } from '../../../lib/settings'
-import { logoSize, type Frame } from '../../frame'
+import { logoSize, offReserved, type Frame } from '../../frame'
 import { clearSpace } from '../../motion'
 import { restAir } from '../placing'
 import { cursorReach, NAME_TAG } from '../../nametag'
@@ -65,7 +65,7 @@ export function compose(frame: Frame, logo: PreparedLogo, settings: Settings, na
     const offLogo = right < x - clear || p.x > x + w + clear || below < y - clear || p.y > bottom + clear
     // Nobody hops into another one's place.
     const alone = park.every((other, i) => i === who || Math.hypot(other.x - p.x, other.y - p.y) > 96)
-    return inPicture && offLogo && alone
+    return inPicture && offLogo && alone && offReserved(frame, { x: p.x, y: p.y, w: reach[who], h: TAG.bottom })
   }
 
   return {
@@ -144,7 +144,9 @@ function parkingSpots(frame: Frame, logo: Box, bottom: number, reach: number[], 
   const spots: Pt[] = []
   for (const who of [1, 2, 0]) {
     const free = (slot: Slot) => !taken.has(slot) && (stacks || !pair[slot] || !taken.has(pair[slot]))
-    const fitting = wishes[who].find((wish) => free(wish) && fits[wish](who))
+    // Off the badge too: a resting cursor never stands on it, wherever its corner is.
+    const onBadge = (slot: Slot) => !offReserved(frame, { ...point[slot](who), w: reach[who], h: TAG.bottom })
+    const fitting = wishes[who].find((wish) => free(wish) && fits[wish](who) && !onBadge(wish))
     if (!fitting && !anyway) return null
     const slot = fitting ?? wishes[who].find(free) ?? wishes[who][0]
     taken.add(slot)

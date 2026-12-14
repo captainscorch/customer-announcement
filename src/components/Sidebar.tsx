@@ -358,7 +358,7 @@ export function Sidebar({
           {uses('showToolbar') && more('showToolbar') && (
             <Toggle label="Show toolbar" checked={settings.showToolbar} onChange={(v) => update('showToolbar', v)} />
           )}
-          {uses('showTldrawMark') && more('showTldrawMark') && (
+          {uses('showTldrawMark') && (
             <Toggle
               label="tldraw logo"
               checked={settings.showTldrawMark}

@@ -46,6 +46,11 @@ export function getFrame(editor: Editor): Frame {
   return { width: w, height: h, pixelRatio: 1, safe: { x: 0, y: 0, w, h }, inset: NO_INSET, reserved: [], toolbar: null }
 }
 
+/** Whether a box, `pad` CSS pixels around it included, stays off the badge and the license notice. */
+export function offReserved(frame: Pick<Frame, 'reserved'>, box: { x: number; y: number; w: number; h: number }, pad = 6): boolean {
+  return frame.reserved.every((r) => box.x + box.w < r.x - pad || box.x > r.x + r.w + pad || box.y + box.h < r.y - pad || box.y > r.y + r.h + pad)
+}
+
 /**
  * Measure where tldraw put its UI. Call while the draw tool is active, so the
  * style panel is on screen if this layout has one.

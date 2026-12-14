@@ -694,12 +694,21 @@ export function sketchBuild(site: Site): Build {
   }
 }
 
-/** Contours of a logo in two groups of whole shapes, left and right, each with about half the line there is to draw; one group for a single shape. */
-export function byShapes(trace: LogoTrace, contours: number[]): number[][] {
+/**
+ * Contours of a logo in groups of whole shapes, left to right (two by default), each with about an equal share of the
+ * line there is to draw, or with shares in proportion to `groups` where it gives them (the time each pen has); fewer
+ * groups where the logo has fewer shapes. A shape is everything inside an outline by default; with `islands`, an
+ * outline and its own counters only, so a shape inside another's counter (concentric rings) is one of its own.
+ */
+export function byShapes(trace: LogoTrace, contours: number[], groups: number | number[] = 2, islands = false): number[][] {
+  const weights = typeof groups === 'number' ? Array.from({ length: groups }, () => 1) : groups.map((weight) => Math.max(weight, 1e-3))
+  const count = weights.length
+  const total = weights.reduce((sum, weight) => sum + weight, 0)
   const shapes = new Map<number, { contours: number[]; left: number; length: number }>()
   for (const index of contours) {
     let root = index
-    while (trace.contours[root].parent >= 0) root = trace.contours[root].parent
+    if (islands) root = trace.contours[index].depth % 2 === 1 && trace.contours[index].parent >= 0 ? trace.contours[index].parent : index
+    else while (trace.contours[root].parent >= 0) root = trace.contours[root].parent
     let shape = shapes.get(root)
     if (!shape) shapes.set(root, (shape = { contours: [], left: Math.min(...trace.contours[root].points.map((p) => p.x)), length: 0 }))
     shape.contours.push(index)
@@ -707,18 +716,27 @@ export function byShapes(trace: LogoTrace, contours: number[]): number[][] {
   }
   const ordered = [...shapes.values()].sort((a, b) => a.left - b.left)
   const line = ordered.reduce((sum, shape) => sum + shape.length, 0)
-  let at = 0
-  let best = Infinity
-  let sum = 0
-  for (let i = 0; i < ordered.length - 1; i++) {
-    sum += ordered[i].length
-    if (Math.abs(sum - line / 2) < best) {
-      best = Math.abs(sum - line / 2)
-      at = i + 1
+  // Each cut after the shape whose running sum comes closest to its share, and after the cut before it.
+  const cuts: number[] = []
+  for (let k = 1; k < Math.min(count, ordered.length); k++) {
+    const want = (line * weights.slice(0, k).reduce((sum, weight) => sum + weight, 0)) / total
+    const first = (cuts[cuts.length - 1] ?? 0) + 1
+    const last = ordered.length - (Math.min(count, ordered.length) - k)
+    let at = first
+    let best = Infinity
+    let sum = ordered.slice(0, first - 1).reduce((total, shape) => total + shape.length, 0)
+    for (let i = first; i <= last; i++) {
+      sum += ordered[i - 1].length
+      if (Math.abs(sum - want) < best) {
+        best = Math.abs(sum - want)
+        at = i
+      }
     }
+    cuts.push(at)
   }
   const side = (from: number, to: number) => ordered.slice(from, to).flatMap((shape) => shape.contours).sort((a, b) => a - b)
-  return at ? [side(0, at), side(at, ordered.length)] : [side(0, ordered.length)]
+  const bounds = [0, ...cuts, ordered.length]
+  return bounds.slice(0, -1).map((from, i) => side(from, bounds[i + 1]))
 }
 
 /** A part of the logo for one pair of hands. `box` is its ink as fractions of the logo, if the logo has a gap around it. */

@@ -4,7 +4,7 @@ import type { Settings } from '../../lib/settings'
 import { FPS, LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime } from '../caption'
 import { fitLogo } from '../fit'
-import { getFrame, logoSize, type Frame } from '../frame'
+import { getFrame, logoSize, offReserved, type Frame } from '../frame'
 import { clearSpace, glide, lerpPt, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
 import {
   drawProps,
@@ -358,7 +358,7 @@ function composition(frame: Frame, logo: PreparedLogo, settings: Settings): Comp
   const clear = clearSpace({ h }) + cross
   const inPicture = (p: Pt) => p.x >= safe.x + cross && p.x <= safe.x + safe.w - cross && p.y >= safe.y + cross && p.y <= safe.y + safe.h - cross
   const offLogo = (p: Pt) => p.x < x - clear || p.x > x + w + clear || p.y < y - clear || p.y > bottom + clear
-  const allowed = (p: Pt) => inPicture(p) && offLogo(p)
+  const allowed = (p: Pt) => inPicture(p) && offLogo(p) && offReserved(frame, { x: p.x - cross, y: p.y - cross, w: 2 * cross, h: 2 * cross })
   // Below the middle of the logo first: half way between where a round ends and where the next begins.
   const middle = y + (bottom - y) / 2
   const places: Pt[] = [

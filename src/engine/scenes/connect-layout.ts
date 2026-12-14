@@ -22,8 +22,8 @@ import { captionRoom, type Box } from './placing'
  * 2. Lu clicks the caption and deletes it (Delete, a key).
  * 3. Peter drags tldraw's logo a little out of line.
  * 4. Steve drags it back. Close to the line it snaps into it, centre to
- *    centre with the customer's logo, and tldraw's red snap line shows it
- *    until he lets go.
+ *    centre with the customer's logo (no snap line: tldraw shows those only
+ *    for your own drag, not a collaborator's).
  * 5. Lu draws the arrow with the arrow tool, from just off the customer's
  *    logo to tldraw's, straight, as the logos are in line. Its end binds to
  *    tldraw's logo.
