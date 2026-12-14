@@ -74,11 +74,30 @@ export function restingPlace(frame: Frame, name: string, wishes: Pt[], keep: { b
     }
     return true
   }
-  const found = wishes.find(fits) ?? {
+  const pushed = {
     x: Math.min(Math.max(wishes[0].x, safe.x), safe.x + safe.w - reach.right),
     y: Math.min(Math.max(wishes[0].y, safe.y), safe.y + safe.h + BORROW - TAG_BELOW),
   }
+  const found = wishes.find(fits) ?? (fits(pushed) ? pushed : nearestFit(frame, pushed, fits)) ?? pushed
   return { x: Math.round(found.x), y: Math.round(found.y) }
+}
+
+/** Where no wish fits (a tall logo whose clear space takes the middle of the picture): the free place nearest the first. */
+function nearestFit(frame: Frame, near: Pt, fits: (p: Pt) => boolean): Pt | null {
+  const { safe } = frame
+  const STEP = 8
+  let best: Pt | null = null
+  let bestDistance = Infinity
+  for (let y = safe.y; y <= safe.y + safe.h; y += STEP) {
+    for (let x = safe.x; x <= safe.x + safe.w; x += STEP) {
+      const d = (x - near.x) ** 2 + (y - near.y) ** 2
+      if (d < bestDistance && fits({ x, y })) {
+        best = { x, y }
+        bestDistance = d
+      }
+    }
+  }
+  return best
 }
 
 /** The air a logo keeps around itself, as `restingPlace` takes it. */

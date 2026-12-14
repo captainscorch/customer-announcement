@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { DEFAULT_SETTINGS, UNTITLED, normalizeSettings, type Settings } from './settings'
+import type { WordBreak } from '../engine/trace'
 import type { ProjectRecord } from './types'
 
 /** A project as it sits in the database: its settings are read through `normalizeSettings`. */
@@ -8,12 +9,17 @@ type StoredProject = Omit<ProjectRecord, 'settings'> & { settings: unknown }
 interface Schema extends DBSchema {
   projects: { key: string; value: StoredProject }
   logos: { key: string; value: Blob }
+  /** Where a logo's words meet, by a hash of the logo's picture (see `wordBreaks.ts`). Shared by every video with that logo. */
+  readings: { key: string; value: WordBreak[] }
 }
 
-const dbPromise = openDB<Schema>('logo-loops', 1, {
-  upgrade(db) {
-    db.createObjectStore('projects', { keyPath: 'id' })
-    db.createObjectStore('logos')
+const dbPromise = openDB<Schema>('logo-loops', 2, {
+  upgrade(db, oldVersion) {
+    if (oldVersion < 1) {
+      db.createObjectStore('projects', { keyPath: 'id' })
+      db.createObjectStore('logos')
+    }
+    if (oldVersion < 2) db.createObjectStore('readings')
   },
 })
 
@@ -176,4 +182,14 @@ export async function getLogo(id: string): Promise<Blob | undefined> {
 export async function putLogo(id: string, blob: Blob): Promise<void> {
   const db = await dbPromise
   await db.put('logos', blob, id)
+}
+
+export async function getReading(key: string): Promise<WordBreak[] | undefined> {
+  const db = await dbPromise
+  return db.get('readings', key)
+}
+
+export async function putReading(key: string, breaks: WordBreak[]): Promise<void> {
+  const db = await dbPromise
+  await db.put('readings', breaks, key)
 }

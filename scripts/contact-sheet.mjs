@@ -2,7 +2,7 @@
 //
 //   node scripts/contact-sheet.mjs <out-dir> [--scenes=sketch,together,canvas] [--logos=google] [--formats=landscape]
 //                                  [--speeds=calm,normal,lively] [--settings='{"fill":"none"}']
-//                                  [--every=6] [--from=0] [--to=240] [--columns=8] [--width=480] [--name=strip]
+//                                  [--every=6] [--from=0] [--to=240] [--columns=8] [--width=480] [--name=strip] [--ocr]
 //
 // Frames count from the poster frame, like the frames of an export: frame 0 is second 0, frame 239
 // the last one before the loop starts again. `--from` and `--to` cut a strip out of the video, for
@@ -26,6 +26,8 @@ const to = Number(option('to', '240'))
 const columns = Number(option('columns', '8'))
 const width = Number(option('width', '480'))
 const name = option('name', '')
+// --ocr: the logo's words read first, as the app does before an export (src/lib/wordBreaks.ts).
+const ocr = args.includes('--ocr')
 
 const FRAMES = 240
 
@@ -36,7 +38,7 @@ try {
     for (const logo of logos) {
       for (const format of formats) {
         for (const speed of speeds) {
-          const page = await openHarness(browser, { logo, format, scene, settings: JSON.stringify({ ...settings, speed, sceneId: scene }) })
+          const page = await openHarness(browser, { logo, format, scene, settings: JSON.stringify({ ...settings, speed, sceneId: scene }), ...(ocr ? { ocr: '1' } : {}) })
           const dataUrl = await page.evaluate(
             async ({ FRAMES, every, from, to, columns, width }) => {
               const { stage, posterT } = window.__engine

@@ -39,6 +39,7 @@ import {
   type Settings,
 } from '../lib/settings'
 import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
+import { isRead, readBreaks, storedBreaks, withBreaks } from '../lib/wordBreaks'
 
 // The export dialog and what it pulls in load when an export starts, not with the editor.
 const ExportDialog = lazy(() => import('../components/ExportDialog').then((m) => ({ default: m.ExportDialog })))
@@ -110,7 +111,7 @@ export function Editor() {
       const blob = await getLogo(id)
       if (blob) {
         try {
-          prepared = await prepareLogo(blob)
+          prepared = await withStoredBreaks(await prepareLogo(blob))
         } catch (e) {
           setLogoError((e as Error).message)
         }
@@ -118,6 +119,8 @@ export function Editor() {
       if (cancelled) return
       setProject(p)
       setLogo(prepared)
+      // A logo stored before there were readings is read once now.
+      if (prepared && !isRead(prepared)) readLater(prepared, setLogo)
       setSettings(p.settings)
       setName(p.name)
       setLogoName(p.logoName)
@@ -418,7 +421,7 @@ export function Editor() {
       }
       setLogoError(null)
       try {
-        const prepared = await prepareLogo(file)
+        const prepared = await withStoredBreaks(await prepareLogo(file))
         await putLogo(id, file).catch(() => {
           throw new LogoError('The logo could not be saved in this browser. Try again.')
         })
@@ -426,6 +429,7 @@ export function Editor() {
         const before = naming.current
         if (isNamedAfterLogo(before.name, before.logoName, before.logoSample)) setName(nameOfLogo(file.name, sample) || UNTITLED)
         setLogo(prepared)
+        if (!isRead(prepared)) readLater(prepared, setLogo)
         setLogoName(file.name)
         setLogoSample(sample)
         setLogoVersion((v) => v + 1)
@@ -592,6 +596,23 @@ export function Editor() {
       />
     </div>
   )
+}
+
+/** The logo with the reading of its words, where one is stored: a video opens with its final cuts. */
+async function withStoredBreaks(logo: PreparedLogo): Promise<PreparedLogo> {
+  const breaks = await storedBreaks(logo)
+  return breaks ? withBreaks(logo, breaks) : logo
+}
+
+/**
+ * Read the logo's words (once, then stored) and hand the editor the logo with them, if it is still the one on show.
+ * Until then the preview cuts by gaps; the video restarts on its poster with a new logo and the cuts come into view
+ * only after the reset, by when a reading with the model in the browser's cache is done. An export waits for it.
+ */
+function readLater(logo: PreparedLogo, setLogo: (update: (current: PreparedLogo | null) => PreparedLogo | null) => void) {
+  void readBreaks(logo).then((breaks) => {
+    if (breaks) setLogo((current) => (current === logo ? withBreaks(logo, breaks) : current))
+  })
 }
 
 /** The name a video gets from its logo: the sample's name, or the customer the file is named after. */

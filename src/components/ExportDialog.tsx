@@ -21,6 +21,7 @@ import {
 } from '../app/engineAdapter'
 import { downloadBlob } from '../lib/export'
 import { COVER_FORMAT, FPS, LOOP_SECONDS, type Format } from '../lib/types'
+import { withWords } from '../lib/wordBreaks'
 import { FormatIcon } from './ui'
 
 type Job =
@@ -61,16 +62,21 @@ export function ExportDialog({
     const controller = new AbortController()
     abort.current = controller
     const { project, formats, poster, video, image } = source.current
-    exportVideos(
-      project,
-      formats,
-      (progress) => {
-        if (controller.signal.aborted) return
-        const { formatId, ...job } = progress
-        setJobs((all) => ({ ...all, [formatId]: job }))
-      },
-      { poster, video, image, signal: controller.signal },
-    )
+    void (async () => {
+      // The video is cut where the logo's words meet: an export waits for a reading still under way.
+      const logo = project.logo && (await withWords(project.logo))
+      if (controller.signal.aborted) return
+      await exportVideos(
+        { ...project, logo },
+        formats,
+        (progress) => {
+          if (controller.signal.aborted) return
+          const { formatId, ...job } = progress
+          setJobs((all) => ({ ...all, [formatId]: job }))
+        },
+        { poster, video, image, signal: controller.signal },
+      )
+    })()
     return () => controller.abort()
   }, [])
 

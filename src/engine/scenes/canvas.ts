@@ -22,8 +22,8 @@ import {
   writeFrame,
   type Collaborator,
 } from '../store'
-import { planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
-import type { LogoTrace, Pt } from '../trace'
+import { PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
+import { breakIn, type LogoTrace, type Pt, type WordBreak } from '../trace'
 import type { Scene } from '../types'
 import { project, releasePlane, setPlane, stageRect, viewMatrix, type Affine, type Rect, type TileLook } from './canvas-plane'
 import type { Box } from './together/parts'
@@ -617,6 +617,29 @@ export function penAt(strokes: Stroke[], s: number): Pt {
   return at
 }
 
+/**
+ * How fast a pen may draw on the tile ahead, in CSS px of the page per second. The picture shows the page through the
+ * view: zoomed in (a 9:16 picture zooms in on a tall or compact logo), the pen's speed in the picture is its speed on
+ * the page times the zoom, and while the camera still glides the page's own motion adds to it. Both are taken from the
+ * limit, so the pen stays under the cap in the picture. `seen` is where the picture shows a point of the drawing, the
+ * logo on the tile ahead moved by `off`, for `planStrokes` to measure the pen in the picture.
+ */
+export function penBounds(site: Site, from: number, to: number, off: Pt = { x: 0, y: 0 }): { limit: number; seen: (s: number, p: Pt) => Pt } {
+  let zoom = 1
+  let glide = 0
+  const step = 1 / 30
+  let before = project(site.view(from), site.next)
+  for (let q = from; q <= to; q += step) {
+    const m = site.view(q)
+    zoom = Math.max(zoom, Math.hypot(m.a, m.b), Math.hypot(m.c, m.d))
+    const at = project(m, site.next)
+    glide = Math.max(glide, Math.hypot(at.x - before.x, at.y - before.y) / step)
+    before = at
+  }
+  const limit = Math.max(PEN_LIMIT * 0.5, Math.min(PEN_LIMIT, SPEED.cap * 0.97 - glide)) / zoom
+  return { limit, seen: (s, p) => project(site.view(s), { x: site.next.x + off.x + p.x, y: site.next.y + off.y + p.y }) }
+}
+
 /** A job for a pen: the strokes of a plan, on the logo at `origin`. */
 export function penJob(strokes: Stroke[], origin: (s: number) => Pt, from: number, to: number): Job {
   return {
@@ -658,7 +681,7 @@ export function sketchBuild(site: Site): Build {
   const plans = groups.map((contours, k) => {
     const from = k === lead ? plan.drawFrom : plan.drawFrom + STAGGER * rank[k]
     const to = k === lead ? plan.drawTo : plan.drawTo - 0.12 * rank[k]
-    return { from, to, strokes: planStrokes(fitted, settings, { from, to, indices: contours }) }
+    return { from, to, strokes: planStrokes(fitted, settings, { from, to, indices: contours, seen: penBounds(site, from, to).seen }) }
   })
   const fadeAt = (s: number) => resolveFade(span(s, plan.drawTo, plan.drawTo + RESOLVE))
   return {
@@ -715,6 +738,8 @@ const BALANCED = 0.2
 /** A gap narrower than this (trace pixels, or this share of the long side) is kerning or a touch, never a cut. */
 const MIN_CUT_GAP = 3
 const MIN_CUT_GAP_SHARE = 0.003
+/** A cut where text recognition read a word break may leave the smaller part this little of the ink: Linked · In. */
+const WORD_BALANCED = 0.15
 /** Antialiasing reaches about a pixel past the traced edge. */
 const CUT_FRINGE = 1.5
 
@@ -759,7 +784,7 @@ export function halves(trace: LogoTrace): Half[] {
   const minGap = Math.max(MIN_CUT_GAP, Math.max(trace.width, trace.height) * MIN_CUT_GAP_SHARE)
 
   // Every cut along an empty column or row, with its gap and how evenly it shares the ink.
-  type Cut = { a: typeof shapes; b: typeof shapes; gap: number; axis: 0 | 1; least: number }
+  type Cut = { a: typeof shapes; b: typeof shapes; gap: number; axis: 0 | 1; least: number; word: WordBreak | null }
   const cuts: Cut[] = []
   for (const axis of [0, 1] as const) {
     const sorted = [...shapes].sort((p, q) => p.b[axis] - q.b[axis])
@@ -769,7 +794,7 @@ export function halves(trace: LogoTrace): Half[] {
       if (gap >= minGap) {
         const a = sorted.slice(0, i)
         const share = a.reduce((sum, shape) => sum + shape.ink, 0) / total
-        cuts.push({ a, b: sorted.slice(i), gap, axis, least: Math.min(share, 1 - share) })
+        cuts.push({ a, b: sorted.slice(i), gap, axis, least: Math.min(share, 1 - share), word: axis === 0 ? breakIn(trace, reach, sorted[i].b[0]) : null })
       }
       reach = Math.max(reach, sorted[i].b[axis + 2])
     }
@@ -780,8 +805,15 @@ export function halves(trace: LogoTrace): Half[] {
   const usual = gaps.length ? gaps[gaps.length >> 1] : 0
   const natural = (cut: Cut) => cut.axis === 1 || cut.gap >= Math.max(minGap, usual * NATURAL_GAP)
   const evenest = (list: Cut[]) => list.sort((p, q) => q.least - p.least)[0]
+  // Text recognition, where it read the logo: a word space first, a mark beside its wordmark next, then a
+  // change from lower to upper case (Black · Rock). Without a reading, the gaps alone decide.
+  const read = (kind: WordBreak['kind']) => cuts.filter((c) => c.word?.kind === kind && c.least >= WORD_BALANCED)
   const cut =
-    evenest(cuts.filter((c) => natural(c) && c.least >= BALANCED)) ?? evenest(cuts.filter((c) => c.least >= BALANCED)) ?? evenest(cuts.filter((c) => c.least >= 0.12))
+    evenest(read('space')) ??
+    evenest(cuts.filter((c) => natural(c) && c.least >= BALANCED)) ??
+    evenest(read('case')) ??
+    evenest(cuts.filter((c) => c.least >= BALANCED)) ??
+    evenest(cuts.filter((c) => c.least >= 0.12))
 
   const half = (group: typeof shapes): Half => {
     const x0 = Math.max(0, Math.min(...group.map((s) => s.b[0])) - CUT_FRINGE)

@@ -7,6 +7,10 @@
  * /harness.html?logo=google&format=landscape&t=0.25&capture=hybrid&settings={"fill":"none"}
  */
 import { prepareLogo, type PreparedLogo } from '../lib/logo'
+import { withBreaks } from '../lib/wordBreaks'
+import { cutLogo } from './scenes/together/parts'
+import { halves } from './scenes/canvas'
+import type { LogoTrace } from './trace'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings'
 import { getFormat } from '../lib/types'
@@ -54,7 +58,11 @@ async function loadFixture(name: string): Promise<Blob | null> {
 }
 
 const file = sample ? await loadSampleLogo(sample) : await loadFixture(logoName)
-const logo = file ? await prepareLogo(file) : null
+const plain = file ? await prepareLogo(file) : null
+// `ocr=1`: read the logo's words first, as the app does before an export, so the cuts follow them (src/lib/wordBreaks.ts),
+// and report what was read. Nothing is stored: the harness has no project.
+const ocr = params.get('ocr') === '1' && plain ? await readWords(plain) : null
+const logo = ocr?.logo ?? plain
 const stage = await mountStage(host, { format, scene, logo, settings, capture: (params.get('capture') as CaptureMode | null) ?? undefined })
 
 const harness: Harness = {
@@ -84,4 +92,28 @@ const harness: Harness = {
 
 await harness.png(Number(params.get('t') ?? scene.posterT))
 window.__engine = harness
+if (ocr && plain && logo) (window as { __ocr?: unknown }).__ocr = { ...ocr.report, before: cutsOf(plain.trace), after: cutsOf(logo.trace) }
 document.documentElement.dataset.ready = '1'
+
+async function readWords(prepared: PreparedLogo) {
+  const started = performance.now()
+  const { canRead, readLogo } = await import('../lib/ocr')
+  const reading = canRead() ? await readLogo(prepared.image, prepared.trace).catch((e: unknown) => ({ error: String(e) })) : null
+  const total = performance.now() - started
+  const logo = reading && 'breaks' in reading ? withBreaks(prepared, reading.breaks) : prepared
+  return { logo, report: { reading, total, width: prepared.trace.width, height: prepared.trace.height } }
+}
+
+/** Where `halves` and `cutLogo` cut, as x ranges of each part in trace pixels. */
+function cutsOf(trace: LogoTrace) {
+  const span = (contours: number[]) => {
+    let min = Infinity
+    let max = -Infinity
+    for (const i of contours) for (const p of trace.contours[i].points) {
+      min = Math.min(min, p.x)
+      max = Math.max(max, p.x)
+    }
+    return [Math.round(min), Math.round(max)]
+  }
+  return { halves: halves(trace).map((h) => span(h.contours)), parts: cutLogo(trace).map((p) => span(p.contours)) }
+}

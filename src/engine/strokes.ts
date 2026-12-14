@@ -105,6 +105,12 @@ export interface StrokeWindow {
    * moving plane gives less.
    */
   limit?: number
+  /**
+   * Where the picture shows a point of the drawing at a second, in CSS px of the picture. Where an order that cuts the
+   * counters out sooner needs a faster pen, its speed is measured in the picture through this, against the cap on any
+   * cursor. Defaults to the drawing as it is, in the same proportion to `limit` as to `PEN_LIMIT`.
+   */
+  seen?: (s: number, p: Pt) => Pt
 }
 
 /**
@@ -124,8 +130,12 @@ const PEN_UP = 1.4
  * it the counters are drawn before the outline (see `planStrokes`).
  */
 const COVER_MOST = 1
-/** A plan drawn in that order keeps the pen at least this much under its limit (the share of time its strokes get). */
-const REORDER_STRETCH = 1.05
+/**
+ * Drawing the counters first may use the pen's margin up to the cap on any cursor, 60 px per frame of a 1080p export
+ * (`SPEED.cap`), less 3 % for the frame-by-frame measure.
+ */
+const PEN_CAP = SPEED.cap * 0.97
+const FRAME = 1 / 30
 /** No way between two contours is shorter than a frame of the video. */
 const SHORTEST_WAY = 1 / 30
 /**
@@ -145,6 +155,11 @@ const reduced = new WeakSet<Stroke[]>()
  * as whole; at a pen's width the line is the shape.
  */
 export const drawsWhole = (strokes: Stroke[]) => !reduced.has(strokes)
+/** The plans whose window is too short for the pen at its limit: they draw faster than `limit`. */
+const rushed = new WeakSet<Stroke[]>()
+
+/** Whether a plan keeps the pen at or under the limit it was given. */
+export const drawsInTime = (strokes: Stroke[]) => !rushed.has(strokes)
 
 /**
  * Give contours a style and a time slot. A stroke's time follows its number
@@ -163,6 +178,7 @@ export const drawsWhole = (strokes: Stroke[]) => !reduced.has(strokes)
 export function planStrokes(fitted: FittedLogo, settings: Settings, window: StrokeWindow): Stroke[] {
   const { from, to, approach } = window
   const limit = window.limit ?? PEN_LIMIT
+  const seen = window.seen ?? ((_: number, p: Pt) => ({ x: (p.x * PEN_LIMIT) / limit, y: (p.y * PEN_LIMIT) / limit }))
   const wanted = window.indices ?? fitted.contours.map((_, index) => index)
   const key = [from, to, approach, limit, wanted.join('.'), settings.strokeSize, settings.fill, settings.dash, settings.colorSource, settings.paletteColor, settings.speed].join()
   let cached = plans.get(fitted)
@@ -280,14 +296,14 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   // A thin shape drawn as a line has no fill; a thin ring drawn without its counter neither.
   for (const item of drawnList) if (item.open || (option.lines && thin(item.index) && holesOf(item.index).length)) fills[item.index] = 'none'
   // Mostly even, with a soft start and stop; how soft is the hand's character, and how much of it the window leaves.
-  const pace = (k: number) => k * (1 - option.swing) + hand(k) * option.swing
+  const paceOf = (swing: number) => (k: number) => k * (1 - swing) + hand(k) * swing
 
   // ── Times: a stroke takes time by its length, a way at least what a cursor needs for it ──
-  const timing = (list: Drawn) => {
+  const timing = (list: Drawn, swing = option.swing) => {
     const contours = list.map((item) => item.contour)
     const gaps = Math.max(0, contours.length - 1)
     const lift = liftOf(contours.length, option.lift)
-    const draws = contours.map((contour) => drawTime(contour.length, option.swing))
+    const draws = contours.map((contour) => drawTime(contour.length, swing))
     const across = list.map((item, i) => (i ? distance(endOf(list[i - 1]), item.contour.points[0]) : 0))
     const least = list.map((item, i) => (i ? wayTime(endOf(list[i - 1]), item.contour.points[0]) : 0))
     const drawn = draws.reduce((sum, d) => sum + d, 0)
@@ -315,34 +331,13 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   const planned = timing(drawnList)
   let slots = planned.slots
   const stretch = planned.stretch
+  let finalStretch = stretch
+  let chosenSwing = option.swing
 
-  // A filled shape takes its fill as it closes and covers its counters until the pen cuts them out, one after the
-  // other. Where the last of them would wait longer than a hand plausibly needs to get there (a disc with three long
-  // bars, drawn slowly), the counters are drawn first and the outline closes around them: each stroke is its own
-  // layer and a counter's lies above its outline's, so the fill goes in under the holes and never over them.
-  const late = new Set<number>()
-  drawnList.forEach((item, i) => {
-    if (shapeOf(item.index) !== item.index || fills[item.index] === 'none') return
-    const waits = drawnList.flatMap((other, j) => (shapeOf(other.index) === item.index && j > i ? [slots[j].drawFrom - slots[i].drawTo] : []))
-    if (waits.length && Math.max(...waits) > COVER_MOST) late.add(item.index)
-  })
-  if (late.size) {
-    const order = indices.filter((index) => !(shapeOf(index) !== index && late.has(shapeOf(index))))
-    for (const outline of late) order.splice(order.indexOf(outline), 0, ...indices.filter((index) => index !== outline && shapeOf(index) === outline))
-    // Only where the pen stays at least 5 % under its limit, or no faster than it was: the ways from one contour to the
-    // next differ in the new order, and a scene may move the drawing under the pen, which adds to its speed.
-    const reordered = shape(order, option)
-    const timed = timing(reordered)
-    if (timed.stretch >= Math.min(REORDER_STRETCH, stretch)) {
-      drawnList = reordered
-      slots = timed.slots
-    }
-  }
-  indices = drawnList.map((item) => item.index)
-
-  const strokes = drawnList.map((item, i): Stroke => {
+  const build = (list: Drawn, times: typeof slots, swing = option.swing) => list.map((item, i): Stroke => {
+    const pace = paceOf(swing)
     const { index, contour, open } = item
-    const { travelFrom, setOut, drawFrom, drawTo } = slots[i]
+    const { travelFrom, setOut, drawFrom, drawTo } = times[i]
     const style: StrokeStyle = { color: strokeColor(settings, contour.color), fill: fills[index], dash: settings.dash, size: settings.strokeSize }
     // The pen goes along the contour by distance, not by point: its points lie closer in curves.
     const byLength = open ? arcToPath(contour.points) : arcToPoints(contour.points)
@@ -354,7 +349,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
       styleAt: () => style,
       closed: !open,
       end: endOf(item),
-      from: i ? endOf(drawnList[i - 1]) : null,
+      from: i ? endOf(list[i - 1]) : null,
       travelFrom,
       drawFrom,
       drawTo,
@@ -366,7 +361,75 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     }
   })
 
+  /** The pen's top speed in the picture while it draws, in CSS px a second, sampled a frame apart. */
+  const fastest = (plan: Stroke[]) => {
+    let top = 0
+    for (const stroke of plan) {
+      let before = seen(stroke.drawFrom, stroke.penAt(stroke.drawFrom))
+      for (let t = stroke.drawFrom + FRAME; t <= stroke.drawTo + 1e-9; t += FRAME) {
+        const at = seen(t, stroke.penAt(t))
+        top = Math.max(top, distance(before, at) / FRAME)
+        before = at
+      }
+    }
+    return top
+  }
+
+  // A filled shape takes its fill as it closes and covers its counters until the pen cuts them out, one after the
+  // other. Where the last of them would wait longer than a hand plausibly needs to get there (a disc with three long
+  // bars, drawn slowly), counters are drawn first and the outline closes around them: each stroke is its own layer and
+  // a counter's lies above its outline's, so the fill goes in under the holes and never over them.
+  /** The longest a counter waits under its outline's fill, and the outlines that make it wait too long. */
+  const coverOf = (list: Drawn, times: typeof slots) => {
+    let longest = 0
+    const late = new Set<number>()
+    list.forEach((item, i) => {
+      if (shapeOf(item.index) !== item.index || fills[item.index] === 'none') return
+      for (let j = i + 1; j < list.length; j++) {
+        if (shapeOf(list[j].index) !== item.index) continue
+        const wait = times[j].drawFrom - times[i].drawTo
+        longest = Math.max(longest, wait)
+        if (wait > COVER_MOST) late.add(item.index)
+      }
+    })
+    return { longest, late }
+  }
+  const before = coverOf(drawnList, slots)
+  if (before.late.size) {
+    // The last `k` counters of each such outline go before it; of these orders the one whose longest wait is shortest.
+    // The ways from one contour to the next differ in each, and so does the pen. Only an order whose pen stays under the
+    // cap in the picture (`seen`), or is no faster than before, is taken: quality first, within the cap.
+    const countersOf = (outline: number) => indices.filter((index) => index !== outline && shapeOf(index) === outline)
+    const most = Math.max(...[...before.late].map((outline) => countersOf(outline).length))
+    let best: { list: Drawn; timed: ReturnType<typeof timing>; longest: number; swing: number } | null = null
+    const allowed = Math.max(PEN_CAP, fastest(build(drawnList, slots)))
+    for (let k = 1; k <= most; k++) {
+      const first = new Set([...before.late].flatMap((outline) => countersOf(outline).slice(-k)))
+      const order = indices.filter((index) => !first.has(index))
+      for (const outline of before.late) order.splice(order.indexOf(outline), 0, ...countersOf(outline).slice(-k))
+      const list = shape(order, option)
+      // The hand as it is first; where that is too fast in the picture, more even (its peak comes down to its mean).
+      for (const even of [0, 0.5, 1]) {
+        const swing = option.swing * (1 - even)
+        const timed = timing(list, swing)
+        if (fastest(build(list, timed.slots, swing)) > allowed) continue
+        const { longest } = coverOf(list, timed.slots)
+        if (longest < (best?.longest ?? before.longest)) best = { list, timed, longest, swing }
+        break
+      }
+    }
+    if (best) {
+      drawnList = best.list
+      slots = best.timed.slots
+      chosenSwing = best.swing
+      finalStretch = best.timed.stretch
+    }
+  }
+  indices = drawnList.map((item) => item.index)
+
+  const strokes = build(drawnList, slots, chosenSwing)
   if (option.outlines || drawnList.length < shape(wanted, option).length) reduced.add(strokes)
+  if (finalStretch < 1) rushed.add(strokes)
   // A preview and an export stage plan for two sizes at once; older plans are not needed again.
   if (cached.size >= 12) cached.delete(cached.keys().next().value!)
   cached.set(key, strokes)

@@ -8,8 +8,8 @@ import { getFrame, type Frame } from '../frame'
 import { along, clearSpace, distance, entering, hand, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
 import { NAME_TAG } from '../nametag'
 import { drawProps, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
-import { drawsEveryShape, PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
-import type { LogoTrace, Pt } from '../trace'
+import { drawsEveryShape, drawsInTime, PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
+import { breakIn, type LogoTrace, type Pt } from '../trace'
 import type { Scene } from '../types'
 import { halves, type Half } from './canvas'
 import { ARROW_ID, arrowShape, BEATS, between, boundEnd, CAPTION_ID, LABEL, layoutOf, MARK_ID, markShape, middleOf, MIN_DRAG, RATE, setBindings, SNAP, startOf, TEAM, toward, type Layout } from './connect'
@@ -192,7 +192,7 @@ interface Plan {
 const plans = new Map<string, Plan>()
 
 function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: FittedLogo, names: string[], settings: Settings): Plan {
-  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, logo.src.length, logo.trace.width, logo.trace.contours.length, names, settings.speed, settings.strokeSize, settings.fill, settings.dash, settings.colorSource, settings.paletteColor, settings.caption.trim()])
+  const key = JSON.stringify([frame.width, frame.height, frame.safe, layout, logo.src.length, logo.trace.width, logo.trace.contours.length, logo.trace.breaks, names, settings.speed, settings.strokeSize, settings.fill, settings.dash, settings.colorSource, settings.paletteColor, settings.caption.trim()])
   const known = plans.get(key)
   if (known) return known
   if (plans.size > 40) plans.clear()
@@ -201,7 +201,12 @@ function planOf(frame: Frame, layout: Layout, logo: PreparedLogo, fitted: Fitted
   // under 60 px per frame); only then does the cut move left, to the next gap between shapes, and never below the share.
   const halved = halves(logo.trace)
   const drawnShare = (candidate: Half[]) => (candidate.length === 2 ? inkShare(logo.trace, candidate[1].contours) : 1)
-  const smaller = halved.length === 2 ? cutsFromRight(logo.trace).filter((candidate) => drawnShare(candidate) < drawnShare(halved) && drawnShare(candidate) >= MIN_DRAWN) : []
+  // Of the smaller cuts, those where text recognition read a word break come first (Google · Play before Go · ogle Play).
+  const atWord = (candidate: Half[]) => {
+    const [a, b] = candidate.map((part) => part.box!)
+    return breakIn(logo.trace, (a.x + a.w) * logo.trace.width, b.x * logo.trace.width) ? 0 : 1
+  }
+  const smaller = halved.length === 2 ? cutsFromRight(logo.trace).filter((candidate) => drawnShare(candidate) < drawnShare(halved) && drawnShare(candidate) >= MIN_DRAWN).sort((p, q) => atWord(p) - atWord(q)) : []
   const ways = [
     { pen: PEN_LIMIT, extra: 0 },
     { pen: FAST_PEN, extra: 0 },
@@ -564,7 +569,7 @@ function schedule(
   return {
     penWindow: penTo - penFrom,
     staggered,
-    complete: drawsEveryShape(fitted, strokes, drawnContours),
+    complete: drawsEveryShape(fitted, strokes, drawnContours) && drawsInTime(strokes),
     clear,
     merge,
     strokes,

@@ -89,6 +89,8 @@ server {
 }
 ```
 
+Text recognition, which cuts a wordmark where its words meet, is served by the site itself: the build copies Tesseract's worker, its WebAssembly core and the English model into `dist/ocr/` (about 4 MB, loaded the first time a logo is read, never from a CDN). The model is `eng.traineddata.gz`, gzip by its own bytes; Tesseract checks for the gzip header itself, so it reads right whether the server sends the file as it is or compresses it once more (nginx with `gzip_types *` does). Nothing needs configuring. Where the files cannot load, the logo is cut by its gaps.
+
 On Forge that is a site with the web directory `/dist` and the build line above in its deploy script; the key goes into the deploy script's environment, not into the repository. Videos are stored in the browser (IndexedDB) per origin, so every host and every preview URL starts empty.
 
 ### Checking the output

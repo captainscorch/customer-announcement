@@ -1,4 +1,4 @@
-import type { LogoTrace } from '../../trace'
+import { breakIn, type LogoTrace } from '../../trace'
 
 export interface Box {
   x: number
@@ -24,6 +24,8 @@ const MIN_GAP_SHARE = 0.003
 const MIN_SHARE = 0.12
 /** Antialiasing reaches about a pixel past the traced edge. Half the smallest gap, so parts never overlap. */
 const FRINGE = 1.5
+/** A gap this many times the logo's usual gap between letters is a word space or a mark beside its wordmark. */
+const WIDE_GAP = 1.6
 
 interface Component {
   contours: number[]
@@ -53,20 +55,32 @@ export function cutLogo(trace: LogoTrace): LogoPart[] {
 
   let best: Component[][] = [components]
   let bestScore = Infinity
-  const consider = (groups: Component[][]) => {
+  let bestWords = 0
+  const consider = (groups: Component[][], words: number) => {
     const shares = groups.map((group) => inkOf(group) / total)
     if (Math.min(...shares) < MIN_SHARE) return
-    // More parts win; between equals, the more even split.
+    // More parts win; between equals, the one with more cuts where text recognition read a word break
+    // (BlackRock: Bla · ck · Rock, never Blac · kRo · ck); then the more even split.
     const score = shares.reduce((sum, share) => sum + (share - 1 / groups.length) ** 2, 0)
-    if (groups.length > best.length || (groups.length === best.length && score < bestScore)) {
+    const better =
+      groups.length !== best.length ? groups.length > best.length : words !== bestWords ? words > bestWords : score < bestScore
+    if (better) {
       best = groups
       bestScore = score
+      bestWords = words
     }
   }
-  for (const [before, after] of splits(components, minGap)) {
-    consider([before, after])
-    for (const [a, b] of splits(before, minGap)) consider([a, b, after])
-    for (const [a, b] of splits(after, minGap)) consider([before, a, b])
+  // With a reading, a wide gap (a mark beside its wordmark, a row between a mark and its name) counts as a word
+  // break too, so a case break never wins over it: DuckDuckGo stays mark · wordmark. Without one, nothing counts.
+  const row = [...components].sort((a, b) => a.bounds[0] - b.bounds[0])
+  const gaps = row.slice(1).map((c, i) => c.bounds[0] - row[i].bounds[2]).filter((gap) => gap > 0).sort((a, b) => a - b)
+  const wide = Math.max(minGap, (gaps[gaps.length >> 1] ?? 0) * WIDE_GAP)
+  const word = (axis: 0 | 1, from: number, to: number) =>
+    trace.breaks?.length ? (axis === 1 || to - from >= wide || breakIn(trace, from, to) ? 1 : 0) : 0
+  for (const [before, after, w0] of splits(components, minGap, word)) {
+    consider([before, after], w0)
+    for (const [a, b, w] of splits(before, minGap, word)) consider([a, b, after], w0 + w)
+    for (const [a, b, w] of splits(after, minGap, word)) consider([before, a, b], w0 + w)
   }
 
   // Nothing traced (a logo of specks): one part, the whole image.
@@ -111,15 +125,18 @@ function inkComponents(trace: LogoTrace): Component[] {
   return [...byOutline.values()]
 }
 
-/** Every way to divide the components in two along an empty column (left | right) or row (top | bottom). */
-function splits(components: Component[], minGap: number): [Component[], Component[]][] {
-  const out: [Component[], Component[]][] = []
+/**
+ * Every way to divide the components in two along an empty column (left | right) or row (top | bottom), with what
+ * `word` says of the gap: 1 at a word break, else 0.
+ */
+function splits(components: Component[], minGap: number, word: (axis: 0 | 1, from: number, to: number) => number): [Component[], Component[], number][] {
+  const out: [Component[], Component[], number][] = []
   for (const axis of [0, 1] as const) {
     const sorted = [...components].sort((a, b) => a.bounds[axis] - b.bounds[axis])
     if (sorted.length < 2) continue
     let reach = sorted[0].bounds[axis + 2]
     for (let i = 1; i < sorted.length; i++) {
-      if (sorted[i].bounds[axis] - reach >= minGap) out.push([sorted.slice(0, i), sorted.slice(i)])
+      if (sorted[i].bounds[axis] - reach >= minGap) out.push([sorted.slice(0, i), sorted.slice(i), word(axis, reach, sorted[i].bounds[axis])])
       reach = Math.max(reach, sorted[i].bounds[axis + 2])
     }
   }

@@ -6,6 +6,7 @@ import { isAcceptedFile, prepareLogo } from '../lib/logo'
 import { loadSampleLogo, type SampleLogo } from '../lib/samples'
 import { nameFromLogoFile, UNTITLED, type SceneId } from '../lib/settings'
 import { getFormat } from '../lib/types'
+import { readBreaks } from '../lib/wordBreaks'
 import { useDeletions } from './deletions'
 import { renderPoster } from './engineAdapter'
 import type { ProjectRecord } from '../lib/types'
@@ -44,6 +45,8 @@ export function useProjectActions() {
       async createFromSample(sample: SampleLogo, sceneId: SceneId) {
         const file = await loadSampleLogo(sample)
         const logo = await prepareLogo(file)
+        // Its words are read while the video is made; the editor picks the reading up (src/lib/wordBreaks.ts).
+        void readBreaks(logo)
         const project = await createProject(sample.name)
         const settings = { ...project.settings, sceneId }
         await putLogo(project.id, file)
@@ -65,6 +68,7 @@ export function useProjectActions() {
       async createFromFile(file: File) {
         if (!isAcceptedFile(file)) throw new Error('Please choose an SVG or PNG file.')
         const logo = await prepareLogo(file)
+        void readBreaks(logo)
         const project = await createProject(nameFromLogoFile(file.name) || UNTITLED)
         await putLogo(project.id, file)
         const thumbnail = await renderPoster({

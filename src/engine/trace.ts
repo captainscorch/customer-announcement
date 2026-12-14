@@ -32,6 +32,32 @@ export interface LogoTrace {
   contours: Contour[]
   /** The logo's exact ink colours, most used first. */
   colors: string[]
+  /** Where words meet, as text recognition read the logo (`src/lib/ocr.ts`). Absent when nothing was read. */
+  breaks?: WordBreak[]
+}
+
+/** A place between two words, or between a lower and an upper case letter, in trace pixels along x. */
+export interface WordBreak {
+  /** Middle of the space between the two letters. */
+  x: number
+  /** Right edge of the letter before, left edge of the letter after. */
+  from: number
+  to: number
+  kind: 'space' | 'case'
+}
+
+/**
+ * The strongest word break inside the empty columns from `from` to `to`, or null. A gap matches a break whose
+ * space between the letters overlaps it: the recognizer's boxes are a pixel or two off the traced ink.
+ */
+export function breakIn(trace: LogoTrace, from: number, to: number): WordBreak | null {
+  const slack = Math.max(2, trace.width * 0.004)
+  let best: WordBreak | null = null
+  for (const b of trace.breaks ?? []) {
+    if (Math.min(b.to, to) + slack < Math.max(b.from, from) && !(b.x >= from - slack && b.x <= to + slack)) continue
+    if (!best || (b.kind === 'space' && best.kind === 'case')) best = b
+  }
+  return best
 }
 
 /** Longest side of the mask. About one mask pixel per output pixel at the largest logo size. */
