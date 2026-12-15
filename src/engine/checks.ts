@@ -18,8 +18,8 @@ import { isLightLogo } from './palette'
  *   half wide in the video and do not survive its compression, while the
  *   sketch of them is drawn in a pen of normal width.
  * - `intricate`: hundreds of separate parts. The pen cannot draw them one
- *   after the other in the time there is, so the build is a surface that
- *   fills up, not a drawing.
+ *   after the other in the time there is: it draws the largest it has time
+ *   for, and the rest come with the finished logo (`planStrokes`).
  * - `lowRes`: fewer pixels than the video shows it with, so it is blurred.
  */
 export type LogoWarning = 'light' | 'tile' | 'faint' | 'intricate' | 'lowRes'

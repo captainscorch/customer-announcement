@@ -56,6 +56,21 @@ describe('a wordmark with word breaks read by text recognition', () => {
     expect(hasCleanCut(trace)).toBe(true)
   })
 
+  test('prefers a case change over a gap under 3× the letter spacing elsewhere', () => {
+    // Nine letters, a 2× gap after the sixth and a case change after the fourth: the gap would cut inside a word.
+    const line = letters(9, { gaps: { 5: 12 } })
+    const trace = makeTrace(line, [breakAfter(line, 3, 'case')])
+    expect(halves(trace)[0].contours).toEqual(range(0, 4))
+    expect(hasCleanCut(trace)).toBe(true)
+  })
+
+  test('still prefers a mark beside its wordmark over a case change', () => {
+    const line = letters(9, { gaps: { 5: 18 } })
+    const trace = makeTrace(line, [breakAfter(line, 3, 'case')])
+    expect(halves(trace)[0].contours).toEqual(range(0, 6))
+    expect(hasCleanCut(trace)).toBe(true)
+  })
+
   test('ignores a word break that leaves a part under 15 % of the ink', () => {
     const line = letters(8)
     const trace = makeTrace(line, [breakAfter(line, 0, 'space')])

@@ -198,15 +198,24 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   // shapes left to the real logo, an outline always with its counters. The largest outline is always drawn.
   const strokeWidth = STROKE_WIDTH[settings.strokeSize]
   const shapeOf = (index: number) => (fitted.contours[index].depth % 2 === 1 && fitted.contours[index].parent >= 0 ? fitted.contours[index].parent : index)
-  const holesOf = (index: number) => fitted.contours.flatMap((other, i) => (other.parent === index && other.depth % 2 === 1 ? [i] : []))
+  // Looked up for every contour on every try below: indexed once, not searched for each time (a logo may have thousands).
+  const holes = new Map<number, number[]>()
+  fitted.contours.forEach((other, i) => {
+    if (other.depth % 2 === 1) holes.set(other.parent, [...(holes.get(other.parent) ?? []), i])
+  })
+  const holesOf = (index: number) => holes.get(index) ?? []
+  const thinness = new Map<number, boolean>()
   /** A shape no thicker than the pen: its outline would draw the same line twice. */
   const thin = (index: number) => {
     const contour = fitted.contours[index]
     if (shapeOf(index) !== index) return false
-    const holes = holesOf(index)
-    const inkArea = contour.area - holes.reduce((sum, hole) => sum + fitted.contours[hole].area, 0)
-    const edge = contour.length + holes.reduce((sum, hole) => sum + fitted.contours[hole].length, 0)
-    return (2 * inkArea) / edge <= strokeWidth + 1
+    let known = thinness.get(index)
+    if (known === undefined) {
+      const inkArea = contour.area - holesOf(index).reduce((sum, hole) => sum + fitted.contours[hole].area, 0)
+      const edge = contour.length + holesOf(index).reduce((sum, hole) => sum + fitted.contours[hole].length, 0)
+      thinness.set(index, (known = (2 * inkArea) / edge <= strokeWidth + 1))
+    }
+    return known
   }
 
   interface Option {
@@ -234,7 +243,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
       const own = option.loose ? loosened(contour.points) : contour.points
       const points = open ? alongLine(own, at) : startNear(own, at)
       at = open ? points[points.length - 1] : points[0]
-      return { index, open, contour: { ...contour, points, length: open ? openLength(points) : option.loose ? pathLength(points) : contour.length } }
+      return { index, open, contour: { ...contour, points, length: open ? lineLength(points) : option.loose ? pathLength(points) : contour.length } }
     })
   }
   const peakOf = (swing: number) => 1 - swing + swing * PEAK.hand
@@ -249,6 +258,29 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   let option: Option = { lines: false, loose: false, outlines: false, without: new Set(), swing: tempo.swing, lift: tempo.lift }
   let drawnList = shape(wanted, option)
   const fits = () => need(drawnList, option) <= length
+  /**
+   * Give up the fewest of `count` things, in their order, for the plan to fit: `giveUp(k)` gives up the first `k`. One
+   * at a time while they are few, as a hand would; past eight in doubling steps and back by halves, since every try
+   * plans the whole logo again and one of thousands of shapes would take minutes.
+   */
+  const fewest = (count: number, giveUp: (k: number) => void) => {
+    let fails = 0
+    let k = 0
+    while (!fits() && k < count) {
+      fails = k
+      k = Math.min(count, k < 8 ? k + 1 : k * 2)
+      giveUp(k)
+    }
+    if (k - fails <= 1 || !fits()) return
+    let enough = k
+    while (enough - fails > 1) {
+      const mid = (fails + enough) >> 1
+      giveUp(mid)
+      if (fits()) enough = mid
+      else fails = mid
+    }
+    giveUp(enough)
+  }
   if (!fits()) {
     // An even hand that does not rest: as little of the hand's character given up as the window asks for.
     const at = (k: number): Option => ({ ...option, swing: tempo.swing * (1 - k), lift: tempo.lift * (1 - k) })
@@ -270,11 +302,11 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
       }
       // Counters go, smallest first and only as many as the window asks for; the whole logo is drawn as outlines then.
       const counters = drawnList.filter((item) => shapeOf(item.index) !== item.index).sort((a, b) => a.contour.area - b.contour.area)
-      for (const counter of counters) {
-        if (fits()) break
-        option = { ...option, outlines: true, without: new Set([...option.without, counter.index]) }
+      const kept = option
+      fewest(counters.length, (k) => {
+        option = { ...kept, outlines: true, without: new Set([...kept.without, ...counters.slice(0, k).map((counter) => counter.index)]) }
         drawnList = shape(wanted, option)
-      }
+      })
     }
   }
   let indices = drawnList.map((item) => item.index)
@@ -283,11 +315,12 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     const size = (index: number) => fitted.contours[index].area
     const largest = shapes.reduce((a, b) => (size(b) > size(a) ? b : a), shapes[0])
     const byArea = shapes.filter((index) => index !== largest).sort((a, b) => size(a) - size(b))
-    for (const left of byArea) {
-      if (fits()) break
-      indices = indices.filter((index) => shapeOf(index) !== left)
+    const all = indices
+    fewest(byArea.length, (k) => {
+      const left = new Set(byArea.slice(0, k))
+      indices = all.filter((index) => !left.has(shapeOf(index)))
       drawnList = shape(indices, option)
-    }
+    })
   }
 
   const fills = contourFills(fitted.contours, settings)
@@ -480,6 +513,18 @@ function startNear(points: Pt[], near: Pt | null): Pt[] {
  * nearer to `near`. Its ends are the two points of the outline farthest apart.
  */
 function alongLine(points: Pt[], near: Pt | null): Pt[] {
+  let side = sides.get(points)
+  if (!side) sides.set(points, (side = lineOf(points)))
+  if (!near) return side.forward
+  const first = side.forward[0]
+  const last = side.forward[side.forward.length - 1]
+  return (first.x - near.x) ** 2 + (first.y - near.y) ** 2 <= (last.x - near.x) ** 2 + (last.y - near.y) ** 2 ? side.forward : side.backward
+}
+
+/** The line along a thin shape, both ways: it only depends on the shape, and a plan is tried many times over. */
+const sides = new WeakMap<Pt[], { forward: Pt[]; backward: Pt[] }>()
+
+function lineOf(points: Pt[]): { forward: Pt[]; backward: Pt[] } {
   const farthestFrom = (q: Pt) => points.reduce((best, p, i) => ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 > (points[best].x - q.x) ** 2 + (points[best].y - q.y) ** 2 ? i : best), 0)
   const a = farthestFrom(points[0])
   const b = farthestFrom(points[a])
@@ -488,10 +533,15 @@ function alongLine(points: Pt[], near: Pt | null): Pt[] {
   const one = points.slice(i, j + 1)
   const other = [...points.slice(j), ...points.slice(0, i + 1)]
   const side = openLength(one) <= openLength(other) ? one : other
-  if (!near) return side
-  const first = side[0]
-  const last = side[side.length - 1]
-  return (first.x - near.x) ** 2 + (first.y - near.y) ** 2 <= (last.x - near.x) ** 2 + (last.y - near.y) ** 2 ? side : [...side].reverse()
+  return { forward: side, backward: [...side].reverse() }
+}
+
+const lineLengths = new WeakMap<Pt[], number>()
+/** `openLength` of a line `alongLine` gave, which hands out the same arrays again. */
+function lineLength(points: Pt[]): number {
+  let length = lineLengths.get(points)
+  if (length === undefined) lineLengths.set(points, (length = openLength(points)))
+  return length
 }
 
 function openLength(points: Pt[]): number {

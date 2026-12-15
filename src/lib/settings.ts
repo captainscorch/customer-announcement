@@ -102,7 +102,8 @@ export function clampLogoScale(value: number): number {
  * dragging further leaves the mark again.
  */
 export function magneticLogoScale(position: number): number {
-  const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - position) <= LOGO_SCALE_SNAP)
+  // The epsilon keeps a position exactly `LOGO_SCALE_SNAP` away on the mark: 1.03 - 1 is 0.030000000000000027.
+  const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - position) <= LOGO_SCALE_SNAP + 1e-9)
   return mark ? mark.value : clampLogoScale(position)
 }
 

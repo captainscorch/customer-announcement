@@ -182,11 +182,21 @@ export function startOf(logo: PreparedLogo, box: Box, target: Pt): Pt {
   }
   const from = middleOf(box)
   const far = Math.hypot(box.w, box.h) / 2 + GAP + 2
-  const clear = (p: Pt) => points.every((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 >= GAP * GAP)
+  // Only the outline near the way can be too close to a point on it; a logo of thousands of shapes has a lot elsewhere.
+  const end = toward(from, target, far)
+  const near = points.filter((q) => segmentDistance(q, from, end) < GAP + 1)
+  const clear = (p: Pt) => near.every((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 >= GAP * GAP)
   // From outside the box inwards, a pixel at a time, to the last point that is still clear of the outline.
   let d = far
   while (d > 0 && clear(toward(from, target, d - 1))) d -= 1
   return toward(from, target, Math.min(d, distance(from, target) - 40))
+}
+
+function segmentDistance(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const k = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0
+  return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k)
 }
 
 /**

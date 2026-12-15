@@ -67,7 +67,8 @@ test('a new video from a sample logo, in another style, exports an 8 s MP4 of 24
   await (await byText(page, '[role="menuitemradio"]', 'MP4')).click()
   await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
   await page.waitForFunction(() => /Exported 1 of 1/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''), { timeout: 4 * 60_000 })
-  await (await byText(page, '[role="dialog"] button', 'Download all')).click()
+  // The video's own button: "Download all" zips the video with its poster.
+  await page.click('[role="dialog"] button[title^="Download "][title$=".mp4"]')
 
   const deadline = Date.now() + 30_000
   let video: string | undefined

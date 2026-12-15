@@ -859,14 +859,20 @@ export function halves(trace: LogoTrace): Half[] {
   // the mark, as through Walter P Moore's triangles, so only column cuts count. A row cut is for a mark above its name.
   if (cuts.some((c) => c.axis === 0 && c.gap >= Math.max(minGap, usual * SYMBOL_GAP))) cuts.splice(0, cuts.length, ...cuts.filter((c) => c.axis === 0))
   const natural = (cut: Cut) => cut.axis === 1 || cut.gap >= Math.max(minGap, usual * NATURAL_GAP)
+  // A row, or a gap wide enough for a mark beside its wordmark: clean without a reading (`isCleanColumn`).
+  const apart = (cut: Cut) => cut.axis === 1 || cut.gap >= Math.max(minGap, usual * SYMBOL_GAP)
   const evenest = (list: Cut[]) => list.sort((p, q) => q.least - p.least)[0]
-  // Text recognition, where it read the logo: a word space first, a mark beside its wordmark next, then a
-  // change from lower to upper case (Black · Rock). Without a reading, the gaps alone decide.
+  // Text recognition, where it read the logo: a word space first, a natural gap next, then a change from lower to
+  // upper case (Black · Rock). Where the reading found a case change, only a natural gap that is clean on its own (a
+  // mark beside its wordmark or above its name) goes before it: one merely wider than the letter spacing may run inside
+  // a word ("ru · nway"), and the logo would be drawn whole. Without a reading, the gaps alone decide.
   const read = (kind: WordBreak['kind']) => cuts.filter((c) => c.word?.kind === kind && c.least >= WORD_BALANCED)
+  const naturals = cuts.filter((c) => natural(c) && c.least >= BALANCED)
+  const cases = read('case')
   const cut =
     evenest(read('space')) ??
-    evenest(cuts.filter((c) => natural(c) && c.least >= BALANCED)) ??
-    evenest(read('case')) ??
+    evenest(cases.length ? naturals.filter(apart) : naturals) ??
+    evenest(cases) ??
     evenest(cuts.filter((c) => c.least >= BALANCED)) ??
     evenest(cuts.filter((c) => c.least >= 0.12))
 

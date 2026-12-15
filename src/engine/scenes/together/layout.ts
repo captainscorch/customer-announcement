@@ -108,7 +108,7 @@ function parkingSpots(frame: Frame, logo: Box, bottom: number, reach: number[], 
   const outer = clear + 2 + Math.max(...reach) + 10
 
   const point: Record<Slot, (who: number) => Pt> = {
-    above: () => ({ x: logo.x + logo.w * 0.56, y: logo.y - clear - TAG.bottom - 2 }),
+    above: () => ({ x: logo.x + logo.w * 0.24, y: logo.y - clear - TAG.bottom - 2 }),
     belowLeft: () => ({ x: logo.x + logo.w * 0.14, y: bottom + clear + 2 }),
     belowRight: () => ({ x: logo.x + logo.w * 0.6, y: bottom + clear + 8 }),
     rightUpper: () => ({ x: right + clear + 2, y: logo.y + logo.h * 0.16 }),

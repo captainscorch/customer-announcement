@@ -27,7 +27,3 @@ These start their own Vite dev server on port 5190 (`--strictPort --bypass-lock`
 - `export.test.ts`: the app itself: a new video from a sample logo, another style, one MP4 export. With `ffprobe` on the path, the file is checked to be 1920 × 1080, 30 fps, 240 frames and 8 s.
 
 `E2E_QUICK=1` runs the motion checks in 16:9 and 9:16 only and the fixture logos in the Canvas style only.
-
-### Known failures
-
-`huge-paths` (over two thousand paths) is skipped in Sketch and Connect: both block the page for more than three minutes before the first frame. See `HANGS` in `logos.test.ts`.

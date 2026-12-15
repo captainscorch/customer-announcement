@@ -23,11 +23,6 @@ const WARNINGS: Record<string, string[]> = {
   'huge-paths': ['intricate'],
   'low-res': ['lowRes'],
 }
-/**
- * Known failures, skipped so the rest of the run stays useful: with over two thousand paths, Sketch and Connect block
- * the page for more than three minutes before the first frame (Canvas takes about 30 s, Together about 10 s).
- */
-const HANGS: Record<string, string[]> = { 'huge-paths': ['sketch', 'connect'] }
 /** Positions in the loop the scene is applied at, besides the poster frame the harness renders on load. */
 const SAMPLES = 8
 const scenes = QUICK ? ['canvas'] : SCENE_IDS
@@ -35,8 +30,7 @@ const scenes = QUICK ? ['canvas'] : SCENE_IDS
 const browser = useBrowser()
 
 describe.each(logos)('%s', (logo) => {
-  test.for(scenes)('prepares and plays in %s', async (scene, { skip }) => {
-    skip(HANGS[logo]?.includes(scene) ?? false, 'known to hang, see HANGS')
+  test.each(scenes)('prepares and plays in %s', async (scene) => {
     const errors: string[] = []
     const page = await openHarness(browser(), { logo, format: 'landscape', scene, settings: JSON.stringify({ sceneId: scene }) }, { errors })
     // A string, not a function: Vitest would rewrite the dynamic import inside a function for Node.

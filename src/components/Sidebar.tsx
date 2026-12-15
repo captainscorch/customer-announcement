@@ -496,7 +496,7 @@ const NOTICE_COPY: Record<Exclude<LogoNotice, 'light' | 'dark'>, string> = {
   tile: 'This image has a background. Upload a transparent PNG or an SVG to see the logo drawn exactly.',
   lowRes: 'This image is small and will look soft. Upload an SVG or a larger PNG.',
   liveText: 'This SVG has text that is not converted to outlines. Fonts may differ.',
-  intricate: 'This logo has very many parts. The drawing will be a blur; a simpler version works better.',
+  intricate: 'This logo has very many parts. Only a few are drawn; the rest appear with the finished logo. A simpler version draws better.',
   faint: 'The lines of this logo are very thin and may vanish in the video.',
 }
 

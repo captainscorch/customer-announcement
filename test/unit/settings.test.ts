@@ -81,7 +81,7 @@ describe('logo size setting', () => {
   })
 
   test('magneticLogoScale pulls a position within 3 % onto a mark', () => {
-    expect(magneticLogoScale(1.025)).toBe(1)
+    expect(magneticLogoScale(1.03)).toBe(1)
     expect(magneticLogoScale(0.78)).toBe(0.8)
     expect(magneticLogoScale(1.042)).toBe(1.04)
   })
