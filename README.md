@@ -95,6 +95,8 @@ On Forge that is a site with the web directory `/dist` and the build line above 
 
 ### Checking the output
 
+`npm test` runs the unit tests and `npm run test:e2e` the browser tests, which start their own dev server; see [test/README.md](test/README.md). The scripts below are for looking at the output by hand.
+
 The scripts drive a local Chrome through `puppeteer-core` and need `npm run dev` running (`ENGINE_URL`, `CHROME_PATH` and `CHROME_PROFILE` override the defaults). `export-check.mjs` also reports whether ticking a format switches the preview to it and whether the live preview advances over one loop, and fails if the page logs an error:
 
 ```sh

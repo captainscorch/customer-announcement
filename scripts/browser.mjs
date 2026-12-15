@@ -25,14 +25,32 @@ export async function launch({ width = 1920, height = 1080 } = {}) {
   })
 }
 
-/** Open the harness for one logo and format and wait until its first frame is rendered. */
-export async function openHarness(browser, query) {
+/**
+ * Open the harness for one logo and format and wait until its first frame is rendered.
+ *
+ * With `errors`, every uncaught exception, console error and failed request of the page is pushed to that array, and
+ * an exception before the first frame rejects at once: the harness has died then, and would never become ready.
+ */
+export async function openHarness(browser, query, { errors } = {}) {
   const page = await browser.newPage()
+  let died
+  const dead = new Promise((_, reject) => (died = reject))
+  dead.catch(() => {})
   page.on('console', (message) => {
     const text = message.text()
     if (!text.includes('[vite]') && !text.includes('React DevTools')) console.log('  [page]', text.slice(0, 300))
+    // A failed request is reported with its URL below.
+    if (errors && message.type() === 'error' && !text.startsWith('Failed to load resource')) errors.push(text)
   })
-  page.on('pageerror', (error) => console.log('  [pageerror]', error.message))
+  page.on('pageerror', (error) => {
+    console.log('  [pageerror]', error.message)
+    errors?.push(error.message)
+    if (errors) died(error)
+  })
+  // The harness page has no icon; Chrome asks for one anyway.
+  page.on('response', (response) => {
+    if (errors && response.status() >= 400 && !response.url().endsWith('/favicon.ico')) errors.push(`${response.status()} ${response.url()}`)
+  })
   const LOGO_DIR = logoDir()
   if (LOGO_DIR) {
     await page.setRequestInterception(true)
@@ -44,6 +62,6 @@ export async function openHarness(browser, query) {
     })
   }
   await page.goto(`${BASE}/harness.html?${new URLSearchParams(query)}`, { waitUntil: 'domcontentloaded' })
-  await page.waitForFunction(() => document.documentElement.dataset.ready === '1', { timeout: 60_000 })
+  await Promise.race([page.waitForFunction(() => document.documentElement.dataset.ready === '1', { timeout: 60_000 }), dead])
   return page
 }
