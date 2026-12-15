@@ -1,10 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { DEFAULT_SETTINGS, UNTITLED, normalizeSettings, type Settings } from './settings'
 import type { WordBreak } from '../engine/trace'
+import { DEFAULT_EXPORT_CHOICES, normalizeExportChoices, type ExportChoices } from './export'
 import type { ProjectRecord } from './types'
 
-/** A project as it sits in the database: its settings are read through `normalizeSettings`. */
-type StoredProject = Omit<ProjectRecord, 'settings'> & { settings: unknown }
+/** A project as it sits in the database: its settings are read through `normalizeSettings`, its export choices likewise. */
+type StoredProject = Omit<ProjectRecord, 'settings' | 'exportChoices'> & { settings: unknown; exportChoices?: unknown }
 
 interface Schema extends DBSchema {
   projects: { key: string; value: StoredProject }
@@ -69,7 +70,7 @@ void dbPromise.then(
 )
 
 function fromStore(stored: StoredProject): ProjectRecord {
-  return { ...stored, settings: normalizeSettings(stored.settings) }
+  return { ...stored, settings: normalizeSettings(stored.settings), exportChoices: normalizeExportChoices(stored.exportChoices) }
 }
 
 export async function listProjects(): Promise<ProjectRecord[]> {
@@ -93,6 +94,7 @@ export async function createProject(name: string): Promise<ProjectRecord> {
     createdAt: now,
     updatedAt: now,
     settings: structuredClone(DEFAULT_SETTINGS),
+    exportChoices: { ...DEFAULT_EXPORT_CHOICES },
     logoName: null,
     thumbnail: null,
   }
@@ -106,7 +108,7 @@ export const PROJECT_CHANGED = 'ca:project-changed'
 
 export async function updateProject(
   id: string,
-  patch: Partial<Omit<ProjectRecord, 'id' | 'settings'>> & { settings?: Settings },
+  patch: Partial<Omit<ProjectRecord, 'id' | 'settings' | 'exportChoices'>> & { settings?: Settings; exportChoices?: ExportChoices },
 ): Promise<void> {
   const db = await dbPromise
   const tx = db.transaction('projects', 'readwrite')

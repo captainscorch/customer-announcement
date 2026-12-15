@@ -1,3 +1,4 @@
+import type { ExportChoices } from './export'
 import type { Settings as ProjectSettings } from './settings'
 
 export const LOOP_SECONDS = 8
@@ -52,6 +53,8 @@ export interface ProjectRecord {
   createdAt: number
   updatedAt: number
   settings: ProjectSettings
+  /** What the editor's Export section is set to: the dashboard exports the project with the same. */
+  exportChoices: ExportChoices
   logoName: string | null
   /** The sample the logo is, by file name. Null or missing for an uploaded logo. */
   logoSample?: string | null

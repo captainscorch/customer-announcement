@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -10,9 +10,10 @@ import {
   TldrawUiDropdownMenuRoot,
   TldrawUiDropdownMenuTrigger,
   TldrawUiIcon,
+  useDialogs,
 } from 'tldraw'
 import { useDeletions } from '../app/deletions'
-import { getScene, renderPoster, ScenePreview, scenes } from '../app/engineAdapter'
+import { canExport, getScene, renderPoster, ScenePreview, scenes } from '../app/engineAdapter'
 import { useAppToasts } from '../app/toasts'
 import { COMPACT_NOTE, useCompact } from '../app/useCompact'
 import { useProjectActions } from '../app/useProjectActions'
@@ -26,6 +27,8 @@ import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { EMPTY_STILL, stillOf } from '../lib/styleStills'
 import { DEFAULT_SETTINGS, type SceneId, type Settings } from '../lib/settings'
 import { getFormat, type ProjectRecord } from '../lib/types'
+
+const BatchExportDialog = lazy(() => import('../components/ExportDialog').then((m) => ({ default: m.BatchExportDialog })))
 
 export function Dashboard() {
   const [projects, setProjects] = useState<ProjectRecord[] | null>(null)
@@ -55,6 +58,41 @@ export function Dashboard() {
     return projects.filter((p) => p.name.toLowerCase().includes(q))
   }, [projects, query])
 
+  // Selecting videos to export together, like shapes on tldraw's canvas: "Select" in the bar, or a shift- or
+  // cmd-click on a card, starts it. A narrow window only lists the videos and offers none of it.
+  const [selection, setSelection] = useState<Set<string> | null>(null)
+  const selecting = selection !== null && !compact
+  const toggle = useCallback((id: string) => {
+    setSelection((current) => {
+      const next = new Set(current)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }, [])
+  // Ids of videos that are gone meanwhile do not count.
+  const selected = useMemo(() => (projects ?? []).filter((p) => selection?.has(p.id)), [projects, selection])
+  const allSelected = !!filtered?.length && filtered.every((p) => selection?.has(p.id))
+  useEffect(() => {
+    if (!selecting) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.tlui-dialog__overlay, [role="menu"]')) setSelection(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selecting])
+
+  const { addDialog } = useDialogs()
+  const exportSelected = () => {
+    addDialog({
+      preventBackgroundClose: true,
+      component: ({ onClose }) => (
+        <Suspense fallback={null}>
+          <BatchExportDialog projects={selected} onClose={onClose} />
+        </Suspense>
+      ),
+    })
+  }
+
   return (
     <div className="ca-dashboard">
       {/* tldraw.com's order: the name in the corner with the menu behind three dots after it, the actions at the trailing edge. */}
@@ -83,6 +121,11 @@ export function Dashboard() {
               trailing={<TldrawUiIcon icon="search" label="" small />}
             />
           )}
+          {!compact && projects && projects.length > 0 && (
+            <TldrawUiButton type="normal" aria-pressed={selecting} onClick={() => setSelection(selecting ? null : new Set())}>
+              <TldrawUiButtonLabel>{selecting ? 'Done' : 'Select'}</TldrawUiButtonLabel>
+            </TldrawUiButton>
+          )}
           {!compact && (
             <SolidButton onClick={() => actions.create()}>
               <TldrawUiButtonIcon icon="plus" small />
@@ -92,7 +135,7 @@ export function Dashboard() {
         </div>
       </header>
 
-      <main className="ca-dashboard__main">
+      <main className="ca-dashboard__main" data-selecting={selecting || undefined}>
         {compact && <p className="ca-compact-note">{COMPACT_NOTE}</p>}
         {projects === null ? null : projects.length === 0 ? (
           compact ? (
@@ -112,13 +155,38 @@ export function Dashboard() {
         ) : (
           <ul className="ca-grid">
             {/* Not among the results of a search: those are the videos that match. */}
-            {!query.trim() && !compact && <NewVideoCard />}
+            {!query.trim() && !compact && !selecting && <NewVideoCard />}
             {filtered!.map((project) => (
-              <ProjectCard key={project.id} project={project} onChange={refresh} readOnly={compact} />
+              <ProjectCard
+                key={project.id}
+                project={project}
+                onChange={refresh}
+                readOnly={compact}
+                selected={selecting ? selection.has(project.id) : null}
+                onSelect={compact ? undefined : (id) => (selecting ? toggle(id) : setSelection(new Set([id])))}
+              />
             ))}
           </ul>
         )}
       </main>
+      {selecting && (
+        <div className="ca-selection-bar" role="toolbar" aria-label="Selected videos">
+          <span className="ca-selection-bar__count" role="status">
+            {selected.length ? `${selected.length} selected` : 'Select videos to export'}
+          </span>
+          <TldrawUiButton
+            type="normal"
+            disabled={!filtered?.length}
+            onClick={() => setSelection(allSelected ? new Set() : new Set([...selection, ...filtered!.map((p) => p.id)]))}
+          >
+            <TldrawUiButtonLabel>{allSelected ? 'Select none' : 'Select all'}</TldrawUiButtonLabel>
+          </TldrawUiButton>
+          <SolidButton disabled={!selected.length || !canExport()} onClick={exportSelected}>
+            <TldrawUiButtonIcon icon="download" small />
+            <TldrawUiButtonLabel>{selected.length === 1 ? 'Export 1 video' : `Export ${selected.length} videos`}</TldrawUiButtonLabel>
+          </SolidButton>
+        </div>
+      )}
       {(drop.over || drop.busy) && (
         <div
           className="ca-drop"
@@ -486,7 +554,21 @@ function useNearView<T extends Element>(margin = '600px'): [RefObject<T | null>,
   return [ref, near]
 }
 
-function ProjectCard({ project, onChange, readOnly }: { project: ProjectRecord; onChange: () => void; readOnly: boolean }) {
+function ProjectCard({
+  project,
+  onChange,
+  readOnly,
+  selected,
+  onSelect,
+}: {
+  project: ProjectRecord
+  onChange: () => void
+  readOnly: boolean
+  /** In or out of the selection while videos are being selected; null otherwise. */
+  selected: boolean | null
+  /** A click while selecting, or a shift- or cmd-click before, which starts it. */
+  onSelect?: (id: string) => void
+}) {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null)
   const [cardRef, near] = useNearView<HTMLLIElement>()
 
@@ -503,26 +585,51 @@ function ProjectCard({ project, onChange, readOnly }: { project: ProjectRecord; 
 
   const ratios = [...new Set(project.settings.formats.map((id) => getFormat(id).ratio))]
   const details = [getScene(project.settings.sceneId).name, ...ratios, formatDate(project.updatedAt)]
+  const selecting = selected !== null
+
+  const content = (
+    <>
+      <span className={`ca-card__thumb ca-card__thumb--${project.settings.theme}`}>
+        {thumbUrl ? (
+          <img src={thumbUrl} alt="" draggable={false} decoding="async" />
+        ) : near && !project.thumbnail ? (
+          <span className="ca-muted">No logo yet</span>
+        ) : null}
+        {selecting && (
+          <span className="ca-card__check" aria-hidden="true">
+            {selected && <TldrawUiIcon icon="check" label="" small />}
+          </span>
+        )}
+      </span>
+      <span className="ca-card__meta">
+        <span className="ca-card__title" title={project.name}>
+          {project.name}
+        </span>
+        <span className="ca-card__sub">{details.join(' · ')}</span>
+      </span>
+    </>
+  )
+
+  // tldraw adds a shape to the selection with shift; cmd and ctrl do the same here.
+  const onLinkClick = (e: MouseEvent) => {
+    if (!onSelect || !(e.shiftKey || e.metaKey || e.ctrlKey)) return
+    e.preventDefault()
+    onSelect(project.id)
+  }
 
   return (
-    <li ref={cardRef} className={readOnly ? 'ca-card ca-card--plain' : 'ca-card'}>
-      <Link to={`/p/${project.id}`} className="ca-card__link" draggable={false}>
-        <span className={`ca-card__thumb ca-card__thumb--${project.settings.theme}`}>
-          {thumbUrl ? (
-            <img src={thumbUrl} alt="" draggable={false} decoding="async" />
-          ) : near && !project.thumbnail ? (
-            <span className="ca-muted">No logo yet</span>
-          ) : null}
-        </span>
-        <span className="ca-card__meta">
-          <span className="ca-card__title" title={project.name}>
-            {project.name}
-          </span>
-          <span className="ca-card__sub">{details.join(' · ')}</span>
-        </span>
-      </Link>
-      {/* Rename, duplicate and delete change things; a narrow window only shows them. */}
-      {!readOnly && <CardMenu project={project} onChange={onChange} />}
+    <li ref={cardRef} className={readOnly ? 'ca-card ca-card--plain' : 'ca-card'} data-selected={selected || undefined}>
+      {selecting ? (
+        <button type="button" role="checkbox" aria-checked={selected} className="ca-card__link ca-card__button" onClick={() => onSelect?.(project.id)}>
+          {content}
+        </button>
+      ) : (
+        <Link to={`/p/${project.id}`} className="ca-card__link" draggable={false} onClick={onLinkClick}>
+          {content}
+        </Link>
+      )}
+      {/* Rename, duplicate and delete change things; a narrow window only shows them, and selecting puts them away. */}
+      {!readOnly && !selecting && <CardMenu project={project} onChange={onChange} />}
     </li>
   )
 }

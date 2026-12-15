@@ -1,5 +1,5 @@
 /** The app's dialogs, opened through tldraw's own dialog stack (`useDialogs`). */
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   TldrawUiButton,
   TldrawUiButtonLabel,
@@ -30,6 +30,12 @@ function NameDialog({ options, onClose }: { options: NameDialogOptions; onClose:
   const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const valid = name.trim().length > 0
+
+  // A name to change is selected, so typing replaces it. At once, not as tldraw's `autoSelect` does it: that selects a
+  // frame after the focus, and the letters typed in that frame were selected with it and lost to the next one.
+  useEffect(() => {
+    if (options.initialName) input.current?.select()
+  }, [options.initialName])
 
   // tldraw's input leaves the field on Enter. Where the dialog stays open, the focus goes back into it.
   const refocus = () => requestAnimationFrame(() => input.current?.focus())
@@ -67,7 +73,6 @@ function NameDialog({ options, onClose }: { options: NameDialogOptions; onClose:
             label="Name"
             aria-label="Name"
             autoFocus
-            autoSelect
             maxLength={MAX_NAME_LENGTH}
             placeholder={options.placeholder}
             value={name}

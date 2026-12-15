@@ -29,6 +29,7 @@ import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
 import { SolidButton } from '../components/ui'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
+import type { ExportChoices } from '../lib/export'
 import { isAcceptedFile, LogoError, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import {
@@ -131,6 +132,9 @@ export function Editor() {
       setName(p.name)
       setLogoName(p.logoName)
       setLogoSample(p.logoSample ?? null)
+      setWithPoster(p.exportChoices.poster)
+      setVideoType(p.exportChoices.video)
+      setImageType(p.exportChoices.image)
       // The first ticked format in the order of the format table: 16:9 for a new video.
       setActiveFormatId(FORMATS.find((f) => p.settings.formats.includes(f.id))?.id ?? null)
     })()
@@ -149,7 +153,16 @@ export function Editor() {
   // another: a slow write can never land after a newer one. The thumbnail follows on its own; it
   // takes a stage to draw, and "Saved" does not wait for it.
   const [logoVersion, setLogoVersion] = useState(0)
-  const latest = useRef<{ key: string; look: string; settings: Settings; name: string; logo: PreparedLogo | null; logoName: string | null; logoSample: string | null } | null>(null)
+  const latest = useRef<{
+    key: string
+    look: string
+    settings: Settings
+    exportChoices: ExportChoices
+    name: string
+    logo: PreparedLogo | null
+    logoName: string | null
+    logoSample: string | null
+  } | null>(null)
   const lastSaved = useRef<string | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const writes = useRef<Promise<void>>(Promise.resolve())
@@ -207,7 +220,13 @@ export function Editor() {
         // The newest state when the write runs, not the one that asked for it.
         const now = latest.current ?? state
         try {
-          await updateProject(id, { settings: now.settings, name: now.name.trim() || UNTITLED, logoName: now.logoName, logoSample: now.logoSample })
+          await updateProject(id, {
+            settings: now.settings,
+            exportChoices: now.exportChoices,
+            name: now.name.trim() || UNTITLED,
+            logoName: now.logoName,
+            logoSample: now.logoSample,
+          })
           failed.current = false
         } catch {
           failed.current = true
@@ -222,10 +241,11 @@ export function Editor() {
 
   useEffect(() => {
     if (!id || !settings) return
-    const key = JSON.stringify([settings, name, logoName, logoSample, logoVersion])
+    const exportChoices: ExportChoices = { poster: withPoster, video: videoType, image: imageType }
+    const key = JSON.stringify([settings, exportChoices, name, logoName, logoSample, logoVersion])
     // What the thumbnail shows: the name is not in it.
     const look = JSON.stringify([settings, logoVersion])
-    latest.current = { key, look, settings, name, logo, logoName, logoSample }
+    latest.current = { key, look, settings, exportChoices, name, logo, logoName, logoSample }
     if (lastSaved.current === null) {
       // What was loaded is what is stored, thumbnail included.
       lastSaved.current = key
@@ -238,7 +258,7 @@ export function Editor() {
     if (lastSaved.current === key) return settleState()
     setSaveState('saving')
     saveTimer.current = setTimeout(writeNow, 300)
-  }, [id, settings, name, logo, logoName, logoSample, logoVersion, writeNow, settleState])
+  }, [id, settings, withPoster, videoType, imageType, name, logo, logoName, logoSample, logoVersion, writeNow, settleState])
 
   /** Write an unsaved change now, and wait for it: before the video is copied, and when the editor goes. */
   const flushSave = useCallback(() => writeNow(), [writeNow])
@@ -496,6 +516,14 @@ export function Editor() {
             video={videoType}
             image={imageType}
             onClose={onClose}
+            // Only where the video can be changed: the narrow window's player shows it as it is.
+            onChange={
+              compact
+                ? undefined
+                : (patch) => {
+                    for (const [key, value] of Object.entries(patch)) update(key as keyof Settings, value as Settings[keyof Settings])
+                  }
+            }
           />
         </Suspense>
       ),

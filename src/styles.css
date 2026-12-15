@@ -617,6 +617,69 @@ body {
   height: calc(2 * 1.6em + 2 * var(--tl-space-3));
 }
 
+/*
+ * Selecting videos to export together. A selected card has tldraw's selection outline, and every card a check in
+ * its corner, as a list of files has: empty until the card is in the selection.
+ */
+.ca-card[data-selected] {
+  box-shadow:
+    0 0 0 2px var(--tl-color-selected),
+    var(--tl-shadow-1);
+}
+
+.ca-card__check {
+  position: absolute;
+  top: var(--tl-space-3);
+  inset-inline-start: var(--tl-space-3);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--tl-color-text-3);
+  border-radius: 50%;
+  background: var(--tl-color-panel);
+  color: var(--tl-color-selected-contrast);
+}
+
+.ca-card[data-selected] .ca-card__check {
+  border-color: var(--tl-color-selected);
+  background: var(--tl-color-selected);
+}
+
+.ca-card__check .tlui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Room below the last row for the bar. */
+.ca-dashboard__main[data-selecting] {
+  padding-bottom: 96px;
+}
+
+/* What can be done with the selection: one floating panel at the bottom, where tldraw has its toolbar. */
+.ca-selection-bar {
+  position: fixed;
+  bottom: var(--tl-space-5);
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-2);
+  padding: var(--tl-space-2);
+  padding-inline-start: var(--tl-space-5);
+  transform: translateX(-50%);
+  border-radius: var(--tl-radius-4);
+  background: var(--tl-color-panel);
+  box-shadow: var(--tl-shadow-2);
+  white-space: nowrap;
+}
+
+.ca-selection-bar__count {
+  min-width: 120px;
+  color: var(--tl-color-text-1);
+}
+
 .ca-empty {
   display: flex;
   flex-direction: column;
@@ -1989,6 +2052,51 @@ body {
 
 .ca-export__status > span {
   padding-right: var(--tl-space-3);
+}
+
+/* A project's card picture in the dashboard's export, at the size of a line. */
+.ca-export__thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 48px;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--tl-color-divider);
+  border-radius: var(--tl-radius-1);
+  overflow: hidden;
+  background: hsl(210, 20%, 98%);
+}
+
+.ca-export__thumb.ca-card__thumb--dark {
+  background: hsl(240, 5%, 6.5%);
+}
+
+.ca-export__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ca-export__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A logo that is hard to see on its canvas: over the rows in the editor's export, a line in a row of the dashboard's. */
+.ca-app .ca-export__notice {
+  padding-bottom: var(--tl-space-3);
+}
+
+.ca-export__warning {
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-2);
+  color: var(--tl-color-text-1);
+}
+
+.ca-export__warning > .tlui-icon {
+  color: var(--tl-color-warning);
 }
 
 .ca-progress {

@@ -15,12 +15,13 @@ import {
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
-import { canInk, createLoopClock, logoNotice, renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
+import { createLoopClock, renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
 import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
 import { LOGO_SCALE_MAX, LOGO_SCALE_MIN, logoScaleLabel, magneticLogoScale, type Settings } from '../lib/settings'
 import { isRead } from '../lib/wordBreaks'
 import { FRAME_COUNT, LOOP_SECONDS, type Format } from '../lib/types'
+import { contrastProblem } from './contrast'
 import { FormatIcon, Notice, QuietSlider } from './ui'
 
 /** Room around the frames, in CSS pixels. */
@@ -1054,17 +1055,18 @@ function ContrastNotice({
   settings: Settings
   onChange: <K extends keyof Settings>(key: K, value: Settings[K]) => void
 }) {
-  const about = logoNotice(logo, settings)
-  if (about !== 'light' && about !== 'dark') return null
-  const light = about === 'light'
-  const ink = { label: light ? 'Draw it in black' : 'Draw it in white', onClick: () => onChange('logoInk', 'ink') }
-  const canvas = { label: light ? 'Use dark canvas' : 'Use light canvas', onClick: () => onChange('theme', light ? 'dark' : 'light') }
-  // Drawn in one color keeps the canvas that was chosen, so it is the one suggested.
-  const actions = canInk(logo) ? [ink, canvas] : [canvas]
+  const problem = contrastProblem(logo, settings)
+  if (!problem) return null
+  const actions = problem.fixes.map(({ label, patch }) => ({
+    label,
+    onClick: () => {
+      for (const [key, value] of Object.entries(patch)) onChange(key as keyof Settings, value as Settings[keyof Settings])
+    },
+  }))
   return (
     <div className="ca-stage__notice">
       <Notice tone="warning" actions={actions}>
-        {light ? 'This logo is light and hard to see on the light canvas.' : 'This logo is dark and hard to see on the dark canvas.'}
+        {problem.message}
       </Notice>
     </div>
   )

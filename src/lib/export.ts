@@ -55,6 +55,27 @@ export const IMAGE_TYPES: Record<ImageType, ImageTypeSpec> = {
 
 export const DEFAULT_IMAGE_TYPE: ImageType = 'png'
 
+/** What a project is exported as, kept with it so an export from the dashboard writes what the editor shows. */
+export interface ExportChoices {
+  /** A poster per video, and the 3:4 cover where 4:5 or 9:16 is ticked. */
+  poster: boolean
+  video: VideoType
+  image: ImageType
+}
+
+export const DEFAULT_EXPORT_CHOICES: ExportChoices = { poster: true, video: DEFAULT_VIDEO_TYPE, image: DEFAULT_IMAGE_TYPE }
+
+/** Stored choices as they can be used: a project saved before there were any gets the defaults. */
+export function normalizeExportChoices(raw: unknown): ExportChoices {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const d = DEFAULT_EXPORT_CHOICES
+  return {
+    poster: typeof r.poster === 'boolean' ? r.poster : d.poster,
+    video: typeof r.video === 'string' && r.video in VIDEO_TYPES ? (r.video as VideoType) : d.video,
+    image: typeof r.image === 'string' && r.image in IMAGE_TYPES ? (r.image as ImageType) : d.image,
+  }
+}
+
 /** The type an encoded image really has, whatever was asked for. */
 export function imageTypeOf(blob: Blob): ImageType {
   return blob.type === IMAGE_TYPES.webp.mime ? 'webp' : 'png'
@@ -80,7 +101,7 @@ function baseNameFor(projectName: string, format: Format): string {
   return `${projectSlug(projectName)}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}`
 }
 
-/** A project's name as the start of a file name. */
+/** A project's name as the start of a file name, and as its folder in a zip of several projects. */
 function projectSlug(projectName: string): string {
   return (
     projectName
@@ -92,9 +113,31 @@ function projectSlug(projectName: string): string {
   )
 }
 
-/** The archive that holds every file of one export. */
-export function zipNameFor(projectName: string): string {
-  return `${projectSlug(projectName)}.zip`
+/** A day as it goes into an archive's name: `2026-12-15`, in local time. */
+function dayOf(date: Date): string {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+}
+
+/** The archive that holds every file of one export, by the day it is made: `acme-2026-12-15.zip`. */
+export function zipNameFor(projectName: string, date = new Date()): string {
+  return `${projectSlug(projectName)}-${dayOf(date)}.zip`
+}
+
+/** The archive of an export of several projects from the dashboard, by the day it is made: `announcements-2026-12-15.zip`. */
+export function batchZipNameFor(date = new Date()): string {
+  return `announcements-${dayOf(date)}.zip`
+}
+
+/** A folder per project in that archive, by its slug. Two projects of the same name get "acme" and "acme-2". */
+export function folderNamesFor(projectNames: string[]): string[] {
+  const taken = new Set<string>()
+  return projectNames.map((name) => {
+    const slug = projectSlug(name)
+    let folder = slug
+    for (let n = 2; taken.has(folder); n++) folder = `${slug}-${n}`
+    taken.add(folder)
+    return folder
+  })
 }
 
 export function fileNameFor(projectName: string, format: Format, type: VideoType = DEFAULT_VIDEO_TYPE): string {

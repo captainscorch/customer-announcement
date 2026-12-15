@@ -154,8 +154,9 @@ try {
   console.log(`exported in ${Math.round((Date.now() - started) / 1000)} s`)
   await page.screenshot({ path: path.join(outDir, 'export-dialog.png') })
 
-  // Several files come as one zip, named after the video.
-  const zipName = `${logo.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-')}.zip`
+  // Several files come as one zip, named after the video and the day.
+  const day = new Date()
+  const zipName = `${logo.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-')}-${[day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, '0')).join('-')}.zip`
   const zipPath = path.join(outDir, zipName)
   fs.rmSync(zipPath, { force: true })
   await clickText('[role="dialog"] button', 'Download all')
