@@ -30,43 +30,22 @@ import { compose, type Layout } from './layout'
 import { cutLogo, type Box } from './parts'
 
 /**
- * Together: three collaborators build the logo on a tldraw canvas, each with
- * a different real action. One drags a part in, one draws a part with the
- * draw tool, one pastes a part and pulls it to size. A selection over
- * everything groups it into one crisp image, which holds while the three
- * stand beside it. Then one of them goes over, selects it and deletes it,
- * and the next round begins.
+ * Together: three collaborators build the logo, each with a different real action: one drags a part in, one draws
+ * a part, one pastes a part and pulls it to size. A selection over everything groups it into one crisp image, which
+ * holds while the three stand beside it; then one of them selects it and deletes it, and the next round begins.
  *
- * Everything on screen is tldraw. The three are presence records, as a sync
- * client delivers them, so arrow, name tag, selection outline and brush are
- * the SDK's. The parts are crops of one image asset, the strokes are draw
- * shapes, resizing writes what tldraw's resize writes. The viewer is a fourth
- * person who only watches.
+ * Everything is tldraw: the three are presence records as a sync client delivers them, parts are crops of one
+ * image asset, strokes are draw shapes, resizing writes what tldraw's resize writes. The viewer only watches.
+ * Grouping stands for tldraw's Group (Cmd+G): tldraw has no flatten, and a group of the crops is the same picture.
  *
- * Nobody leaves the room, and the canvas is never without a cursor: after the
- * logo is cleared, two of the three go straight to where they will work.
- * Only the one who fetches a part crosses the edge of the picture, on the
- * side the part comes from, and is back with it at once. tldraw's hint at the
- * edge for a collaborator outside the picture is switched off (`chrome.ts`).
+ * The canvas is never without a cursor: only the one who fetches a part crosses the picture's edge, on the side the
+ * part comes from (tldraw's off-screen hint is off, `chrome.ts`). Every action starts at least 0.4 s after the one
+ * before, so each is seen alone first; no cursor goes faster than 60 px per frame of a 1080p export (`travelTime`),
+ * and the round is as long as its longest chain of moves. Whoever is done steps back to their place.
  *
- * Every action starts at least 0.4 s after the one before, so each is seen
- * alone first. No cursor is faster than 60 px per frame of a 1080p export: a
- * move takes the time its length needs (`travelTime`), and the round is as
- * long as the longest chain of moves in it. Nobody moves without a reason:
- * whoever is done steps back to their place and stands there.
- *
- * The logo is cut where it has gaps (see `cutLogo`). A single mark is not
- * sliced: one draws it small, one moves it into place, one pulls it to size.
- *
- * The step that makes one image of the parts stands for tldraw's Group
- * (Cmd+G): tldraw has no flatten, and a group of the three crops is the same
- * picture with the same selection box.
- *
- * tldraw hangs a name tag to the right of its cursor. Where a logo leaves
- * less room than that beside it, which is every wide logo in 9:16 and 1:1,
- * nobody works at its right end: the part is pulled to size by its bottom left
- * corner instead and the selection stops short, so arrows and tags stay in
- * the picture.
+ * The logo is cut where it has gaps (`cutLogo`); a single mark is drawn small, moved and pulled to size instead.
+ * tldraw hangs a name tag right of its cursor, so where a logo leaves less room than that (every wide logo in 9:16
+ * and 1:1), nobody works at its right end: the part is pulled by its bottom left corner and the selection stops short.
  */
 
 /** The cast, in the order of `settings.collaborators`. Colours from tldraw's own user colours. */
@@ -81,28 +60,18 @@ const MOVES = 1
 const RESIZES = 2
 
 /**
- * The beats of the video, by speed setting, in seconds. Second 0 is the
- * poster frame: the finished logo with the three beside it. The logo stands
- * from `merge` across the loop's seam to Delete: 2.6 s in a calm video,
- * 2.3 s in a normal and 2.0 s in a lively one. The build is the rest of the
- * loop.
+ * The beats by speed setting, in seconds. Second 0 is the poster frame, the finished logo with the three beside
+ * it. The logo stands from `merge` across the seam to Delete: 2.6 s calm, 2.3 s normal, 2.0 s lively.
  *
- * - `reset`: one of the three, who went over to the logo in the lead-in,
- *   clicks it. Delete follows `SELECT_HOLD` later.
- * - `merge`: the logo is one crisp image again. A round is never shorter
- *   than its moves need, so a round of long ways may merge later.
- * - `draw`: how much of the time there is the pen takes. A calm hand draws
- *   to the end; a lively one is done early.
- * - `pull`: seconds a part takes to be pulled to size, at least. `pulls`: in
- *   one go, or in two with a look in between.
- * - `aside`: whoever brought a part in steps back to their place until the
- *   parts are grouped, instead of waiting where the brush will start.
- * - `nudge`: the part is set down a little off its place, and whoever
- *   brought it comes back to push it home.
+ * - `reset`: one of the three clicks the logo; Delete follows `SELECT_HOLD` later.
+ * - `merge`: the logo is one image again; a round of long ways may merge later.
+ * - `draw`: the share of the time the pen takes. A calm hand draws to the end; a lively one is done early.
+ * - `pull`: the least seconds a pull to size takes; `pulls`: in one go, or two with a look in between.
+ * - `aside`: whoever brought a part steps back until the parts are grouped.
+ * - `nudge`: the part is set down a little off and pushed home later.
  *
- * So a calm round has the fewest moves and a lively one the most: the same
- * three actions, and around them the stepping back, the second look and the
- * correction that people at work make.
+ * So a calm round has the fewest moves and a lively one the most: the same three actions, with the stepping back,
+ * second look and correction people at work make.
  */
 interface Beats {
   reset: number
@@ -279,8 +248,8 @@ function cursorsOf(legs: Leg[][], parked: number[], park: Pt[], pen: (u: number)
 }
 
 /**
- * The way back to one's place for whoever is free first, by way of the caption if there is one: over to where its line
- * will stand, a click with the text tool, a step off the line, the keys, and then back. The others build on meanwhile.
+ * The way home for whoever is free first, by way of the caption if there is one: a click where its line will
+ * stand, a step off it, the keys, then back.
  *
  * @param from The second they are free, at `a`.
  * @param by The second the logo is whole: the caption stands by then, typed faster if it has to be.
@@ -321,11 +290,7 @@ function clearing(layout: Layout, from: Pt, reset: number, limit: number): { tar
   return { target, leg: { from: Math.max(SEAM, reset - travelTime(from, target, undefined, limit)), to: reset, a: from, b: target } }
 }
 
-/**
- * A logo with gaps: two or three parts.
- * Three: one is dragged in, one is drawn, one is pasted small and pulled to size.
- * Two: one is drawn, the other is dragged in small by one and pulled to size by another.
- */
+/** A logo with gaps. Three parts: dragged in, drawn, pasted small and pulled to size. Two: one drawn, the other dragged in small and pulled to size by someone else. */
 function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
   const { frame, park } = layout
   // The speed's manners, as far as the round has time for them: see "The round's length" below.
@@ -362,8 +327,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const smallCorner = cornerOf(small)
   const fullCorner = cornerOf(pull)
 
-  // ── The carried part: fetched from the nearer side, held by the cursor ──
-  // With two parts it comes in small and is set down where pulling it to size will finish it.
+  // ── The carried part: fetched from the nearer side; with two parts it comes in small, for the pull to finish ──
   const carry = three ? parts[carried].page : small
   const side = layout.fetchSide
   const grab = { x: carry.w * 0.6, y: carry.h * 0.55 }
@@ -382,16 +346,15 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   // Where the cursor crosses the edge on its way to fetch: just far enough that its tag is gone.
   const outPoint = { x: side < 0 ? -(layout.reach[MOVES] + 8) : frame.width + 8, y: lerp(park[MOVES].y, pickUp.y, 0.6) }
 
-  // ── The selection that groups the parts: a brush from a top corner to the bottom corner across from it ──
-  // It ends on the side whoever drags it has their place on, so the way back there is short. tldraw's brush takes what
-  // it touches, so in a narrow frame it may stop short of the edge to keep the name tag in the picture.
+  // ── The selection that groups the parts: a brush from a top corner to the bottom corner across ──
+  // It ends on its owner's side, so the way home is short; in a narrow frame it may stop short of the edge to keep
+  // the name tag in the picture (tldraw's brush takes what it touches).
   const brushLeft = Math.max(6, layout.logo.x - 18)
   const brushRight = Math.min(frame.width - layout.reach[MOVES] - EDGE, layout.logo.x + layout.logo.w + 16)
   const brushFrom = { x: side < 0 ? brushRight : brushLeft, y: Math.max(6, layout.logo.y - 18) }
   const brushTo = { x: side < 0 ? brushLeft : brushRight, y: layout.logo.y + layout.logo.h + 14 }
 
-  // ── The fetcher: out across the edge, in with the part, aside, back to push it home, over to the brush ──
-  // What is dragged over the canvas may go a little faster than a cursor alone, up to the limit for everything.
+  // ── The fetcher: out across the edge, in with the part (a little faster than a bare cursor), aside, push, brush ──
   const dragLimit = SPEED.cap * 0.97 * tempo.haste
   const centre = { x: layout.logo.x + layout.logo.w / 2, y: layout.logo.y + layout.logo.h / 2 }
   const out: Leg = { from: clear, to: clear + go(park[MOVES], outPoint), a: park[MOVES], b: outPoint, pace: leaving }
@@ -427,10 +390,9 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
     return { legs, at, free, nudgeFrom, nudgeTo, toBrush: go(at, brushFrom) }
   }
 
-  // ── The round's length: the longest chain of moves is the fetcher's, and the last one is back in place before the loop's seam ──
-  // A lively hand steps aside and comes back to push the part home. Where a wide part's long ways leave no time for
-  // that before the merge the speed asks for, the push is left out, then the step aside: the hold keeps its length and
-  // everybody is back in place before the seam. Such a round is no busier than a normal one.
+  // ── The round's length: the fetcher's chain is the longest; the last one is home before the seam ──
+  // Where a wide part's long ways leave no time, the push home goes first, then the step aside: the hold keeps its
+  // length and such a round is no busier than a normal one.
   const latest = Math.min(BEATS[settings.speed].merge, LOOP_SECONDS - SEAM - SETTLE - go(brushTo, park[MOVES]))
   const chainOf = () => {
     const soonest = between(0.3)
@@ -493,8 +455,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const pulling = pullOf(pullFrom, pullTime, beats.pulls)
   const pullTo = pulling.to
   const midCorner = lerpPt(smallCorner, fullCorner, FIRST_PULL)
-  // Whoever pulled a part to size is done in the middle of the round, and writes the caption. Where the pull comes
-  // late (a part that is pushed home first, a lively hand), whoever drew is free sooner and writes it instead.
+  // Whoever pulled a part writes the caption; where the pull comes late, whoever drew is free sooner and writes it.
   const afterPull = writing(layout, settings, pullTo + 0.2, merge, fullCorner, park[RESIZES], go, bowAround(fullCorner, park[RESIZES], centre))
   const afterDraw = writing(layout, settings, drawTo + 0.1, merge, lastPoint, park[DRAWS], go)
   const unhurried = (typing: Typing | null) => !typing || typing.to - typing.from >= [...settings.caption.trim()].length / 12
@@ -563,12 +524,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   }
 }
 
-/**
- * A logo without a gap is not sliced, and nobody has to fetch anything, so
- * all three stay in the picture. One draws the whole mark, small and a
- * little off its place; one selects the drawing and moves it; one pulls it to
- * size by its corner. Then the strokes resolve into the image.
- */
+/** A logo without a gap is not sliced and nobody fetches: one draws the whole mark small and a little off, one moves it, one pulls it to size; then the strokes resolve into the image. */
 function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings): Build {
   const { park } = layout
   const box = layout.logo
@@ -607,8 +563,7 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
   const short = beats.nudge ? lerpPt(placed, draft, 0.3) : placed
   const shortPoint = { x: short.x + grab.x, y: short.y + grab.y }
 
-  // ── Beats, counted back from the merge: resolve, pull to size, hand over, move, grip, draw ──
-  // Whoever pulls it to size is the last one back in place, before the loop's seam.
+  // ── Beats, counted back from the merge: resolve, pull, hand over, move, grip, draw; the puller is home before the seam ──
   const merge = Math.min(beats.merge, LOOP_SECONDS - SEAM - SETTLE - go(fullCorner, park[RESIZES]))
   const pullTime = Math.max(go(smallCorner, fullCorner, 0.35), beats.pull)
   const pull = pullOf(merge - RESOLVE - 0.03 - pullLength(pullTime, beats.pulls), pullTime, beats.pulls)
@@ -623,8 +578,7 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
     const from = clear + 0.1 + go(park[DRAWS], start)
     return { from, to: Math.max(from + 0.6, lerp(from, latestMove - 0.18, beats.draw)) }
   }
-  // The plan may start with a counter rather than the first outline (see `planStrokes`): the way there is timed for
-  // the farther of the two, and the pen goes to where the plan starts.
+  // The plan may start with a counter (`planStrokes`): the way is timed for the farther of the two starts.
   const guessed = planStrokes(fitted, settings, windowFrom(firstGuess))
   const planStart = guessed[0] ? onDraft(guessed[0].contour.points[0]) : firstGuess
   const window = windowFrom(go(park[DRAWS], planStart) > go(park[DRAWS], firstGuess) ? planStart : firstGuess)
@@ -702,11 +656,7 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
 
 // ─────────────────────────── Vocabulary ───────────────────────────
 
-/**
- * Add the strokes as they stand at second `s`. `origin` and `scale` place the
- * drawing: resizing a draw shape in tldraw scales its points and keeps its
- * stroke width.
- */
+/** Adds the strokes as they stand at second `s`, placed by `origin` and `scale`: tldraw's resize of a draw shape scales its points and keeps its stroke width. */
 function strokeShapes(shapes: TLShapePartial[], strokes: Stroke[], s: number, opacity: number, origin: Pt, scale: number, count: number) {
   // Below 1 % a shape is left out: Chrome composites a near-zero layer differently afterwards.
   if (opacity < 0.01) return

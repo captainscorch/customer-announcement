@@ -1,20 +1,11 @@
 import { luminance, saturation, type RGB } from './color'
 
 /**
- * Logos that come without transparency: a PNG saved on a white box, an SVG
- * with a background rectangle. Traced as they are, every one of them would be
- * drawn as a rectangle.
- *
- * - `removed`: the image sat on a plain white, black or gray backdrop. The
- *   backdrop is made transparent where it reaches the edge of the image,
- *   and the logo is traced like any other. The same color enclosed by the
- *   logo is part of it and stays: white lettering on a red badge keeps its
- *   white. A letter's closed counter stays too, which on the light canvas is
- *   as good as open; a version on transparency opens it.
- * - `tile`: anything else (a brand color to the edge, a photo, a gradient) is
- *   part of the logo. The image keeps its content and gets round corners, so
- *   it stands on the canvas as a tile.
- * - `none`: the image has transparency already and is left alone.
+ * Logos without transparency would be traced as rectangles.
+ * - `removed`: a plain white, black or gray backdrop goes where it reaches the edge; the same color
+ *   enclosed by the logo (lettering on a badge, closed counters) stays.
+ * - `tile`: anything else (brand color, photo, gradient) is part of the logo, shown with round corners.
+ * - `none`: the image has transparency already.
  */
 type Backdrop = 'none' | 'removed' | 'tile'
 
@@ -73,8 +64,7 @@ function removeBackdrop(data: Uint8ClampedArray, width: number, height: number, 
   const far = new Float32Array(count)
   for (let p = 0; p < count; p++) far[p] = distance(data, p * 4, backdrop)
 
-  // The backdrop is what has its color and is connected to the edge of the image. Filled from the
-  // border, four neighbours a pixel, so a diagonal gap in a line does not let it in.
+  // Filled from the border, four neighbors a pixel, so a diagonal gap in a line does not let it in.
   const outside = new Uint8Array(count)
   const queue = new Int32Array(count)
   let tail = 0
@@ -112,8 +102,7 @@ function removeBackdrop(data: Uint8ClampedArray, width: number, height: number, 
         continue
       }
       if (!isBackdrop(x - 1, y) && !isBackdrop(x + 1, y) && !isBackdrop(x, y - 1) && !isBackdrop(x, y + 1)) continue
-      // An edge pixel is ink blended into the backdrop: give it the color of the
-      // ink beside it and the share of ink as alpha, so no pale fringe is left.
+      // An edge pixel blends ink into backdrop: the ink's color, its share as alpha, so no pale fringe.
       let solid = p
       for (let dy = -2; dy <= 2; dy++) {
         for (let dx = -2; dx <= 2; dx++) {

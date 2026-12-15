@@ -1,10 +1,6 @@
 import { FORMATS } from './types'
 
-/**
- * The video styles, in the order the app shows them: on the empty dashboard, in the editor's style
- * picker. The first is the one a new video starts in. An id the engine has no scene for is left
- * out of every picker (`scenes` in `src/app/engineAdapter.ts`).
- */
+/** The styles in display order; the first is a new video's. Ids without an engine scene are left out of pickers. */
 export const SCENE_IDS = ['canvas', 'together', 'sketch', 'connect'] as const
 export type SceneId = (typeof SCENE_IDS)[number]
 
@@ -15,23 +11,17 @@ const SPEEDS = ['calm', 'normal', 'lively'] as const
 const STROKE_SIZES = ['s', 'm', 'l', 'xl'] as const
 const FILLS = ['none', 'semi', 'solid', 'pattern'] as const
 const DASHES = ['draw', 'solid', 'dashed', 'dotted'] as const
-/** On or off. A third, stronger shadow was a quarter more blur and reach, and nobody could tell it from soft. */
+/** On or off: a stronger third step could not be told apart from soft. */
 const TILE_SHADOWS = ['off', 'soft'] as const
 
-/**
- * What a user can dial in for one video. The engine reads these; a scene may ignore
- * the fields that do not apply to it.
- */
+/** What a user can dial in for one video; a scene ignores the fields that do not apply. */
 export interface Settings {
   /** Which scene from the engine's registry renders the video. */
   sceneId: SceneId
   /** 0.6 – 1.4. At 1 the logo is fitted automatically by its area. */
   logoScale: number
   theme: (typeof THEMES)[number]
-  /**
-   * The logo as it was uploaded, or in one color, tldraw's black. Only a logo of one color can
-   * be shown in ink; for any other the engine leaves it as it is. A new logo starts as `original`.
-   */
+  /** As uploaded, or in tldraw's black; only a one-color logo can be inked. */
   logoInk: (typeof LOGO_INKS)[number]
   speed: (typeof SPEEDS)[number]
   /** tldraw's own style values for the strokes. */
@@ -96,21 +86,14 @@ export function clampLogoScale(value: number): number {
   return Number(Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, stepped)).toFixed(2))
 }
 
-/**
- * The size for a position a handle was dragged to: a mark while the position is within
- * `LOGO_SCALE_SNAP` of it, the nearest step otherwise. The position itself moves on freely, so
- * dragging further leaves the mark again.
- */
+/** A dragged size: a mark within `LOGO_SCALE_SNAP`, else the nearest step. */
 export function magneticLogoScale(position: number): number {
   // The epsilon keeps a position exactly `LOGO_SCALE_SNAP` away on the mark: 1.03 - 1 is 0.030000000000000027.
   const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - position) <= LOGO_SCALE_SNAP + 1e-9)
   return mark ? mark.value : clampLogoScale(position)
 }
 
-/**
- * A size in words: its percent, after its mark where it is on one. `short` for a readout beside
- * the pointer ("M · 100%"), `long` for a screen reader ("Medium, 100%").
- */
+/** A size in words: `short` for the pointer readout ("M · 100%"), `long` for screen readers ("Medium, 100%"). */
 export function logoScaleLabel(value: number, style: 'short' | 'long'): string {
   const percent = `${Math.round(value * 100)}%`
   const mark = LOGO_SCALE_MARKS.find((mark) => Math.abs(mark.value - value) < 0.005)
@@ -167,10 +150,7 @@ const FILE_NAME_NOBODY = new Set(['logo', 'image', 'img', 'frame', 'group', 'vec
 /** A version, a size or a count: "2", "v3", "2x", "512x512", "400px". */
 const FILE_NAME_NUMBER = /^(v?\d+|@?\d+x|\d+x\d+|\d+px)$/i
 
-/**
- * The customer a logo file is named after: "blackrock.svg" gives "Blackrock", "luma-ai_logo.png"
- * gives "Luma AI". A word that has capitals keeps them. Empty if the file name names nobody.
- */
+/** The customer a file is named after: "luma-ai_logo.png" gives "Luma AI"; empty if it names nobody. */
 export function nameFromLogoFile(fileName: string | null | undefined): string {
   if (!fileName) return ''
   const words = fileName
@@ -184,10 +164,7 @@ export function nameFromLogoFile(fileName: string | null | undefined): string {
   return nameWithin(name)
 }
 
-/**
- * Turns whatever is stored into valid settings: fills in what is missing and drops what is out of
- * bounds or unknown, so a setting that was removed simply goes.
- */
+/** Turns whatever is stored into valid settings: defaults for the missing, unknown or out-of-bounds. */
 export function normalizeSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const d = DEFAULT_SETTINGS
@@ -199,14 +176,12 @@ export function normalizeSettings(raw: unknown): Settings {
   const logoScale = typeof r.logoScale === 'number' && Number.isFinite(r.logoScale) ? r.logoScale : d.logoScale
   const caption = r.caption
 
-  // A format id that is not known is dropped without a word.
   const known = new Set(FORMATS.map((f) => f.id))
   const formats = Array.isArray(r.formats)
     ? [...new Set(r.formats.filter((id): id is string => typeof id === 'string' && known.has(id)))]
     : d.formats
 
-  // One name per person, by position: an empty one stays empty. A list without any name is read
-  // as never set, so a project always comes back with people in it.
+  // A list without any name reads as never set, so a project always comes back with people.
   const stored = Array.isArray(r.collaborators)
     ? r.collaborators.slice(0, MAX_COLLABORATORS).map((name) => (typeof name === 'string' ? name.trim().slice(0, MAX_COLLABORATOR_NAME_LENGTH) : ''))
     : []

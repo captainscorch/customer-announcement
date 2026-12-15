@@ -7,11 +7,7 @@ import { clearSpace, distance, travelTime, type Leg } from '../motion'
 import { cursorReach, NAME_TAG } from '../nametag'
 import type { Pt } from '../trace'
 
-/**
- * Where the logo and its caption stand in a frame, for the scenes that keep
- * the logo in the middle: the same box Sketch and Together give it, so that
- * a change of style does not move the logo.
- */
+/** Where logo and caption stand for the scenes that keep the logo in the middle: the box Sketch and Together give it, so a change of style does not move it. */
 
 export interface Box {
   x: number
@@ -63,11 +59,7 @@ function pushedIn(frame: Frame, name: string, wish: Pt): Pt {
   }
 }
 
-/**
- * A resting place for a cursor with a name tag: the first of `wishes` at which arrow and tag are inside the picture's
- * safe area, outside every box of `keep` (each with its own air around it) and not on top of somebody who rests
- * already, else the free place nearest the first; null where none fits.
- */
+/** A resting place for a cursor with a name tag: the first of `wishes` with arrow and tag in the safe area, outside every box of `keep` (each with its own air) and off anybody resting already; else the free place nearest the first, or null. */
 function freePlace(frame: Frame, name: string, wishes: Pt[], keep: { box: Box; air: number }[], taken: { at: Pt; name: string }[]): Pt | null {
   const { safe } = frame
   const reach = cursorReach(name)
@@ -114,10 +106,7 @@ const LOCKUP_AIR_MIN = 32
 /** And as a share of the customer's logo's height, where that is more. */
 const LOCKUP_AIR_SHARE = 0.5
 
-/**
- * The room a resting cursor keeps from a logo and everything beside it: half the logo's height, 32 px at the least.
- * Twice the logo's clear space, which only says where no cursor may be on frame 0: at rest the team stands back.
- */
+/** The room a resting cursor keeps from a logo and everything beside it: half the logo's height, 32 px at least. Twice the clear space, which only rules frame 0: at rest the team stands back. */
 export const restAir = (logo: { h: number }) => Math.max(LOCKUP_AIR_MIN, Math.round(logo.h * LOCKUP_AIR_SHARE))
 
 /** The box around all parts of a lockup. */
@@ -128,27 +117,24 @@ function hullOf(boxes: Box[]): Box {
 }
 
 /**
- * Resting places around a lockup (customer's logo, arrow, label, tldraw's logo, caption) that give it air: every
- * cursor, arrow and name tag, keeps at least half the logo's height (32 px at the least) from the box around all of
- * it, and so from each of its parts, and none rests between them.
+ * Resting places around a lockup (customer's logo, arrow, label, tldraw's logo, caption) with air: every cursor and
+ * tag keeps `restAir` from the box around all of it, and nobody rests between its parts.
  *
- * A wish is a corner or a point. At a corner one rests beyond it, beside the lockup at its top or bottom edge, or
- * above or below it at its side edge, the first of those that is free. A point is taken straight out of the lockup's
- * air, to the nearest of its four sides: for a scene whose ways are too long from the corners, a place on the edge
- * nearest the work. Where none is in the safe area, the free place nearest the first (`freePlace`), so that
- * everybody stays on their side of the lockup; where there is none at all, the same with the tight air, which still
- * keeps the logo's clear space, then beside the lockup's other parts; with `close`, with the tight air at once. `others` rest already and are kept clear of.
+ * A wish is a corner, where one rests beyond it at the first free side, or a point, taken straight out of the air
+ * to the nearest side (for scenes whose ways from the corners are too long). Where none is free, the free place
+ * nearest the first (`freePlace`), so everybody stays on their side; failing that, the same with the tight air,
+ * which still keeps the clear space, then beside the lockup's other parts. `close` uses the tight air at once.
+ * `others` rest already and are kept clear of.
  */
 export function lockupRests(frame: Frame, names: string[], wishes: (Corner | Pt)[], parts: Box[], logo: Box, others: { at: Pt; name: string }[] = [], close = false): Pt[] {
   const hull = hullOf(parts)
   const taken = [...others]
-  // Where the lockup leaves no room for its full air (a square picture with a tall lockup), the tight air: the
-  // logo's clear space and a little more, and a little room from the rest of the lockup.
+  // No room for the full air (a square picture with a tall lockup): the tight air, the clear space and a little more.
   const roomy = { air: restAir(logo), keep: [{ box: hull, air: restAir(logo) }] }
   const logoAir = { box: logo, air: clearSpace(logo) + TIGHT_AIR }
   const tight = { air: TIGHT_AIR, keep: [{ box: hull, air: TIGHT_AIR }, logoAir] }
-  // Where even that leaves no room (a square picture with a caption, a tall logo whose clear space takes the middle),
-  // a place beside the arrow or the caption: never inside the logo's clear space, never on any part of the lockup.
+  // No room even so (a square picture with a caption, a tall logo): beside the arrow or the caption, never in the
+  // clear space or on any part of the lockup.
   const loose = [logoAir, ...parts.map((box) => ({ box, air: 4 }))]
   return names.map((name, who) => {
     const tightPlaces = placesFor(name, wishes[who], hull, tight.air)
@@ -191,10 +177,7 @@ function placesFor(name: string, wish: Corner | Pt, hull: Box, air: number): Pt[
   ].sort((p, q) => Math.hypot(p.x - wish.x, p.y - wish.y) - Math.hypot(q.x - wish.x, q.y - wish.y))
 }
 
-/**
- * Where somebody wishes to rest: a corner of the lockup, on the edge of its air nearest their work, or as close to
- * their work as the logo's clear space allows (`close`: the tight air, for a loop with no time for longer ways).
- */
+/** Where somebody wishes to rest: a corner, the edge of the air nearest their work, or (`close`, for a loop with no time for longer ways) as near as the clear space allows. */
 export type RestWish = Corner | 'near-work' | 'close'
 
 const CORNERS: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
@@ -207,8 +190,8 @@ export function cornerShares(own: Corner[]): Corner[][] {
 
 /**
  * How much faster than `limit` the quickest way between two actions would have to go; 1 or less is in time. A way
- * that ends before it starts, starts before the one before it ends, or ends after the loop, would jump: that is never
- * in time. Ways with a pace of their own (a drag, a brush) are timed by their scene and left out.
+ * that would jump (ends before it starts, overlaps the one before, or ends after the loop) is never in time. Drags
+ * and brushes are timed by their scene and left out.
  */
 export function rushOf(ways: Leg[][], limit: number): number {
   let rush = 0

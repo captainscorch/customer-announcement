@@ -20,10 +20,7 @@ interface VideoTypeSpec {
   bitsPerPixel: number
 }
 
-/**
- * MP4 with H.264 is what every platform takes as an upload. WebM with VP9 is for a website: about
- * a third smaller at the same sharpness, and played by every current browser.
- */
+/** MP4/H.264 every platform takes; WebM/VP9 for websites, about a third smaller at the same sharpness. */
 export const VIDEO_TYPES: Record<VideoType, VideoTypeSpec> = {
   mp4: { label: 'MP4', use: 'for social', codec: 'avc', extension: 'mp4', mime: 'video/mp4', bitsPerPixel: 0.15 },
   webm: { label: 'WebM', use: 'for websites', codec: 'vp9', extension: 'webm', mime: 'video/webm', bitsPerPixel: 0.1 },
@@ -43,10 +40,8 @@ interface ImageTypeSpec {
 }
 
 /**
- * PNG is lossless and opens everywhere. WebP is for a website: at this quality a poster is a
- * fraction of the PNG and shows no difference on flat logo artwork. The canvas writes the PNG; the
- * WebP is encoded from it by `toWebp` in `./webp`, the same in every browser. No AVIF: its encoder
- * is a download of megabytes, where WebP's is about 130 KB.
+ * PNG opens everywhere; WebP is a fraction of it with no visible loss on flat artwork, encoded by
+ * `./webp` the same in every browser. No AVIF: its encoder is megabytes, WebP's about 130 KB.
  */
 export const IMAGE_TYPES: Record<ImageType, ImageTypeSpec> = {
   png: { label: 'PNG', extension: 'png', mime: 'image/png' },
@@ -93,10 +88,7 @@ export async function encodeVideo(...args: Parameters<typeof import('./encode').
   return (await import('./encode')).encodeVideo(...args)
 }
 
-/**
- * What every file of one format is called, before its ending. Accents come off ("Café" gives
- * "cafe"), every other letter stays, in any script: "Größe" gives "große", "東京" stays "東京".
- */
+/** A format's file stem: accents come off ("Café" → "cafe"), other letters stay in any script ("東京"). */
 function baseNameFor(projectName: string, format: Format): string {
   return `${projectSlug(projectName)}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}`
 }
@@ -165,10 +157,7 @@ export function downloadBlob(blob: Blob, fileName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-/**
- * Several files as one zip, stored without compression: MP4, WebM, PNG and WebP are compressed
- * already, and deflating them again costs time for a percent or two.
- */
+/** Several files as one zip, stored: the media are compressed already, deflate saves a percent or two. */
 export async function zipFiles(files: { fileName: string; blob: Blob }[]): Promise<Blob> {
   const entries: Record<string, [Uint8Array, { level: 0 }]> = {}
   for (const file of files) entries[file.fileName] = [new Uint8Array(await file.blob.arrayBuffer()), { level: 0 }]

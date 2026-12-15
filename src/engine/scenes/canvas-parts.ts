@@ -10,30 +10,15 @@ import { cropShape } from './together'
 import type { Box } from './together/parts'
 
 /**
- * Canvas: the team erases the logo and builds it on the next tile while the
- * camera flies there. The stage, the flight, the eraser and the caption are
- * in `canvas.ts`; this file is how the logo gets onto the next tile.
+ * How Canvas gets the logo onto the next tile (stage, flight, eraser and caption are in `canvas.ts`).
  *
- * A logo that comes apart cleanly (`hasCleanCut`: a word break the reading
- * found, or a mark beside or above its wordmark) is built from two parts.
- * One of the team draws a part with the draw tool. The other fetches the
- * second part, finished, from where it lies ready on the tile above (the
- * real logo's piece, a crop of its image, as in Together), straight across
- * the gap between the two tiles, and sets it down beside the first. Then
- * they drag a selection over both, and the drawing becomes the real logo.
- * The ready part lies on that one tile and nowhere else: the flat view at
- * either end of the loop shows nothing of the tile above but its edge.
- *
- * A logo without a clean cut is never cut inside a word: the team draws it
- * whole (`sketchBuild`). So does every logo with "Draw the whole logo" on,
- * and every one with fewer than two free pairs of hands.
- *
- * The speed setting adds what it adds in Together: a calm hand sets the part
- * down and waits where the selection will start, a normal one steps aside in
- * between, a lively one sets the part down a little off and pushes it home.
- *
- * Selection outline and brush are tldraw's own, painted through the plane's
- * matrix so that they lie on the tilted page (`chrome.ts`).
+ * A logo that comes apart cleanly (`hasCleanCut`) is built from two parts: one of the team draws a part, the other
+ * fetches the second part, finished (a crop of the logo's image, as in Together), from the tile above, straight
+ * across the gap, and sets it down beside the first; a selection over both turns the drawing into the real logo. The
+ * ready part lies on that tile only: the flat view at either end of the loop shows nothing of it but its edge.
+ * Without a clean cut, with "Draw the whole logo" on, or with fewer than two free pairs of hands, the team draws it
+ * whole (`sketchBuild`). The speed setting adds Together's manners: calm waits, normal steps aside, lively nudges.
+ * Selection and brush are tldraw's, painted through the plane's matrix (`chrome.ts`).
  */
 export const canvas: Scene = canvasScene(
   'canvas',
@@ -47,8 +32,7 @@ function buildOf(site: Site): Build & { fetchedFrom?: 1 | -1 } {
   if (site.hands < 2 || site.settings.drawWholeLogo || !hasCleanCut(site.logo.trace)) return sketchBuild(site)
   const parts = halves(site.logo.trace)
   if (parts.length !== 2 || !parts[0].box || !parts[1].box) return sketchBuild(site)
-  // Every action alone first, if the flight has the time for that; a calm hand on a wide logo sets out with the pen.
-  // Ways too long even so: the logo is drawn, as in Canvas, not left half built when the picture settles.
+  // Every action alone first if the flight has time; ways too long even so: the logo is drawn, not left half built.
   return fromParts(site, parts[0] as Part, parts[1] as Part, ALONE) ?? fromParts(site, parts[0] as Part, parts[1] as Part, 0.1) ?? sketchBuild(site)
 }
 
@@ -73,10 +57,7 @@ const FETCHED_LAYER = 19000
 /** Whoever fetched stands still at most this long before the selection; the fetch is later where it would be longer. */
 const STAND = 0.8
 
-/**
- * Two parts: the right one is drawn, by two pens where there are three pairs of hands, the left one is fetched and set
- * down, a selection over both makes them one.
- */
+/** Two parts: the right one drawn (by two pens with three pairs of hands), the left one fetched; a selection over both makes them one. */
 function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0): (Build & { fetchedFrom: 1 | -1 }) | null {
   const { settings, plan, next, fitted, view } = site
   const manner = MANNER[settings.speed]
@@ -88,8 +69,7 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
   const carried = boxOf(left)
   const drawn = boxOf(right)
 
-  // ── The fetched part: it lies finished on the tile above or below the one ahead, in its own place there, and is
-  // dragged straight across the gap between the two tiles, over nothing else ──
+  // ── The fetched part: it lies finished on the tile above the one ahead and is dragged straight across the gap ──
   const dragFrom = plan.drawFrom + alone + delay
   const grab = { x: carried.w * 0.6, y: carried.h * 0.55 }
   const seenAt = view(dragFrom)
@@ -105,8 +85,7 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
   const pickUp = { x: lying.x + grab.x, y: lying.y + grab.y }
   const dragTo = dragFrom + Math.max(0.75, moveTime(Math.hypot(project(seenAt, home).x - project(seenAt, pickUp).x, project(seenAt, home).y - project(seenAt, pickUp).y), 0, dragLimit, PEAK.entering))
 
-  // ── The selection over both parts: from the bottom right corner up to the top left one ──
-  // It ends on the side whoever drags it has their place on, so the way back there is short.
+  // ── The selection over both parts: bottom right up to top left, ending on its owner's side for a short way home ──
   const brushFrom = { x: next.x + next.w + 16, y: next.y + next.h + 14 }
   const brushTo = { x: next.x - 18, y: next.y - 18 }
   const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
@@ -172,8 +151,7 @@ function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0
     const to = penTo - k * 0.12
     return { indices, from, to, ...penBounds(site, from, to) }
   })
-  // A mark too long to be drawn by then, the pen at its limit all the way, is drawn in its place, as in Canvas: the
-  // select and move would leave the pen too little time.
+  // A mark too long to draw in time even at the pen's limit is drawn in place: select and move would cost pen time.
   const length = (indices: number[]) => indices.reduce((sum, index) => sum + fitted.contours[index].length, 0)
   if (windows.some((pen) => length(pen.indices) / pen.limit > pen.to - pen.from)) return null
   const penPlans = windows.map(({ indices, from, to, limit, seen }) => ({ from, strokes: planStrokes(fitted, settings, { from, to, indices, limit, seen }) }))

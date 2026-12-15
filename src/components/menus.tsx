@@ -1,7 +1,4 @@
-/**
- * Menu content built from the items tldraw's own main menu is built from. They take their labels
- * from tldraw's translations and ask the menu context what kind of menu they are in.
- */
+/** Menu content from tldraw's own main-menu items, with tldraw's translations. */
 import { TldrawUiMenuCheckboxItem, TldrawUiMenuContextProvider, TldrawUiMenuGroup, TldrawUiMenuSubmenu, type TLUiTranslationKey } from 'tldraw'
 import { useAppTheme, type ColorScheme } from '../app/AppShell'
 
@@ -11,12 +8,7 @@ const COLOR_SCHEMES: { scheme: ColorScheme; label: TLUiTranslationKey }[] = [
   { scheme: 'system', label: 'theme.system' },
 ]
 
-/**
- * tldraw's own theme menu: "Theme" with Light, Dark and System, a check on the one in use. tldraw's
- * `ColorSchemeMenu` reads the choice from an editor, which these pages do not have, so this is the
- * same menu on the app's own preference. One of the three is always ticked, so the check's column is
- * never an empty gap, which a lone "Dark mode" checkbox left while it was off.
- */
+/** tldraw's theme menu on the app's own preference: `ColorSchemeMenu` reads an editor, which these pages lack. */
 function ColorSchemeMenu() {
   const { colorScheme, setColorScheme } = useAppTheme()
   return (
@@ -37,12 +29,7 @@ function ColorSchemeMenu() {
   )
 }
 
-/**
- * The app's preferences, the same in every menu of the app. There is one, "Theme".
- *
- * It is an entry of the menu itself. tldraw keeps it one level down, under "Preferences", next to a
- * dozen other preferences; a submenu that holds little but another submenu is a level too many.
- */
+/** The app's one preference, "Theme", at the menu's top level: a "Preferences" submenu around one item is a level too many. */
 export function PreferenceItems() {
   return (
     <TldrawUiMenuContextProvider type="menu" sourceId="main-menu">

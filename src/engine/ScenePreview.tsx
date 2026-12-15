@@ -5,11 +5,7 @@ import { LOOP_SECONDS, type Format } from '../lib/types'
 import { getScene } from './scenes'
 import { mountStage, stageKey, type CaptureMode, type Stage } from './stage'
 
-/**
- * One loop position for several previews, so they show the same frame. A preview paints every
- * position the clock is set to, from the moment its stage is mounted; it then ignores its own `t`,
- * `playing` and `restart`.
- */
+/** One loop position for several previews; a preview on a clock ignores its own `t`, `playing` and `restart`. */
 export interface LoopClock {
   readonly t: number
   /** How many previews have a stage and paint along. */
@@ -51,20 +47,13 @@ export interface ScenePreviewProps {
   logo: PreparedLogo | null
   settings: Settings
   format: Format
-  /**
-   * Position in the loop, 0 – 1, counted from the scene's poster frame: 0 is
-   * the first frame of the exported video. Read while paused (to scrub) and
-   * when playback starts.
-   */
+  /** Loop position 0 – 1 from the poster frame (the export's first frame); read while paused and when play starts. */
   t?: number
   /** Run the loop in real time. Defaults to true. */
   playing?: boolean
   /** Called on every frame while playing, with the loop position. */
   onTime?: (t: number) => void
-  /**
-   * Whenever this value changes, the loop starts over at the poster frame. The
-   * app passes what the viewer just switched: the style and the format.
-   */
+  /** A change restarts the loop at the poster frame. */
   restart?: unknown
   /** A clock shared with other previews. Set, it alone says which frame is shown. */
   clock?: LoopClock
@@ -89,11 +78,8 @@ function pixelWidthOf(host: HTMLElement): number {
 }
 
 /**
- * A live preview of one scene in one format. It shows the engine's output
- * canvas, painted by the same stage an export uses, at the size the preview
- * has on screen: one picture pixel per device pixel, so it is sharp at "Fit"
- * and at 100 % alike, where a canvas at export size would be scaled by the
- * browser. It fills its parent, which should have the format's aspect ratio.
+ * A live preview of one scene in one format, painted by the export's stage at one pixel per device pixel, so it is
+ * sharp at any zoom. It fills its parent, which should have the format's aspect ratio.
  */
 export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, clock, capture, label, onLogoBox, onLogoLimit }: ScenePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -126,7 +112,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       }
       mounted = stage
       stageRef.current = stage
-      // A style or a setting chosen while the stage was mounting reached no stage: the new one takes the latest of both.
+      // Changes made while it mounted reached no stage.
       stage.update({ scene: live.current.scene, settings: live.current.settings })
       stage.resize(pixelWidthOf(host))
       show()

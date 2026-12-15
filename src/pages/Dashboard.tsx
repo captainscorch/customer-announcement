@@ -48,8 +48,7 @@ export function Dashboard() {
 
   // Read again when a deleted video is brought back.
   useEffect(refresh, [refresh, restored])
-  // And when a video is written while the dashboard is on show: the editor that was just left
-  // writes its last change and then its new thumbnail, which can take a moment longer.
+  // And on any write: the editor just left saves its last change and thumbnail a moment later.
   useEffect(() => {
     window.addEventListener(PROJECT_CHANGED, refresh)
     return () => window.removeEventListener(PROJECT_CHANGED, refresh)
@@ -61,12 +60,10 @@ export function Dashboard() {
     return projects.filter((p) => p.name.toLowerCase().includes(q))
   }, [projects, query])
 
-  // Selecting videos to export together, as files in a file browser or shapes on tldraw's canvas: "Select" in the
-  // bar or in a card's menu, a shift- or cmd-click on a card, or a drag on the empty page starts it. A narrow window
-  // only lists the videos and offers none of it.
+  // Selecting videos to export together, as in a file browser. Not in a narrow window.
   const [selection, setSelection] = useState<Set<string> | null>(null)
   const selecting = selection !== null && !compact
-  // The card clicked last, where a shift-click's range starts. The range runs in the order the grid shows.
+  // Where a shift-click's range starts; the range follows the grid's order.
   const anchor = useRef<string | null>(null)
   const shown = useRef(filtered)
   shown.current = filtered
@@ -108,8 +105,7 @@ export function Dashboard() {
     })
   }
 
-  // A drag that starts on the empty page draws tldraw's selection box and selects every card it touches; with shift,
-  // those come on top of the selection there is. A click there without a drag clears the selection.
+  // A drag on the empty page selects every card it touches (shift adds); a click there clears.
   const root = useRef<HTMLDivElement>(null)
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const startMarquee = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -281,11 +277,8 @@ interface LogoDrop {
 }
 
 /**
- * A logo file dropped anywhere on the dashboard becomes a video, named after the file, and opens
- * in the editor: on the empty dashboard and on the one with videos alike. While a file is held
- * over the window the dashboard says so, see `.ca-drop`. Where nothing can be made, in a narrow
- * window, and while a dialog is open, a file is refused; either way the browser never opens it
- * in place of the app.
+ * A logo file dropped anywhere becomes a video and opens. Refused in a narrow window or under a
+ * dialog; either way the browser never opens the file in place of the app.
  */
 function useLogoDrop(enabled: boolean): LogoDrop {
   const actions = useProjectActions()
@@ -300,7 +293,6 @@ function useLogoDrop(enabled: boolean): LogoDrop {
       working.current = true
       setBusy(true)
       try {
-        // Leaves the dashboard for the editor.
         await actions.createFromFile(file)
       } catch (reason) {
         toasts.show({ id: 'logo-refused', title: (reason as Error).message, tone: 'danger' })
@@ -354,26 +346,14 @@ const STYLE_LINES: Record<SceneId, string> = {
 const SAMPLE = SAMPLE_LOGOS.find((sample) => sample.fileName === 'google.svg') ?? SAMPLE_LOGOS[0]
 const POSTER_FORMAT = getFormat('landscape')
 
-// The stills (src/lib/styleStills.ts) stand in until the engine has drawn its own frames, which
-// takes a second or two: it loads and traces the sample and mounts an editor per style.
+// The stills (src/lib/styleStills.ts) stand in for the second or two the engine needs for its own frames.
 
-/**
- * The frames the engine rendered in this visit, kept for the next time the dashboard is empty:
- * they are always of the same sample and settings. Never revoked; there are three, of a few
- * kilobytes each.
- */
+/** The engine's frames from this visit, reused: same sample and settings. Never revoked (three, a few kB each). */
 const renderedPosters: Partial<Record<SceneId, string>> = {}
 
 /**
- * The dashboard before the first video, built around the "New video" card: one large place to drop
- * a logo, drawn like a canvas, with the plus a collaborator's cursor draws. "Choose file" opens the
- * file dialog, as a click anywhere on it does, and "Try with a sample logo" opens a finished video
- * of the sample. Either way the video is named after the logo and opens in the editor.
- *
- * Below it, smaller, the three styles as real frames of the engine with a sample logo, each
- * playing while it is pointed at. A card shows a picture from the first moment: the still that
- * ships with the app, then the frame the engine renders, then, pointed at, the running loop over
- * it. A click on one starts a new video in that style.
+ * The dashboard before the first video: a large drop place, and under it the styles as real engine
+ * frames. A style card shows the shipped still, then the engine's frame, then on hover the loop.
  */
 function EmptyDashboard({ drop }: { drop: LogoDrop }) {
   const actions = useProjectActions()
@@ -513,11 +493,7 @@ function EmptyDashboard({ drop }: { drop: LogoDrop }) {
 /** The part of the canvas the plus and its cursor move in, for where the plus stands alone. */
 const PLUS_BOX = '116 50 88 72'
 
-/**
- * The plus of a new video, in the units of a 320 × 180 canvas: two strokes of a hand, neither
- * quite straight nor quite centered, and tldraw's cursor for a collaborator, who draws them.
- * styles.css says when.
- */
+/** The plus in 320 × 180 units: two hand strokes, not quite straight, and a collaborator's cursor (timing in styles.css). */
 function DrawnPlus({ viewBox = '0 0 320 180' }: { viewBox?: string }) {
   return (
     <svg className="ca-plus" viewBox={viewBox} aria-hidden="true">
@@ -543,15 +519,8 @@ function DrawnPlus({ viewBox = '0 0 320 180' }: { viewBox?: string }) {
 }
 
 /**
- * The first card of the grid: a new video, as an empty canvas with tldraw's dots and a plus, the
- * motif of the empty dashboard. A click asks for the name, like "New video" in the header. Pointed
- * at or focused, a cursor like a collaborator's draws the plus once more; for people who asked for
- * less motion, and where nothing can point, the plus only stands there. A logo file is dropped anywhere on the dashboard, see `useLogoDrop`, and the card
- * says so.
- *
- * The canvas is the engine's stage without a logo, as `scripts/style-stills.mjs` renders it, so
- * its color and its toolbar are the ones on the cards beside it. A new video is light, whatever
- * theme the app is in.
+ * The grid's first card: a click asks for the name. Its canvas is the engine's empty stage (rendered
+ * by `scripts/style-stills.mjs`), so color and toolbar match the cards beside it.
  */
 function NewVideoCard({ disabled = false }: { disabled?: boolean }) {
   const actions = useProjectActions()
@@ -572,10 +541,7 @@ function NewVideoCard({ disabled = false }: { disabled?: boolean }) {
   )
 }
 
-/**
- * A style's first frame: the shipped still, and over it the engine's own frame once that is
- * decoded, so the picture is never taken away to be replaced.
- */
+/** The shipped still, and the engine's frame over it once decoded, so nothing blinks. */
 function StylePoster({ still, rendered }: { still?: string; rendered?: string }) {
   return (
     <>
@@ -585,11 +551,7 @@ function StylePoster({ still, rendered }: { still?: string; rendered?: string })
   )
 }
 
-/**
- * Whether an element has come near the visible part of the page, and so is worth drawing. Once
- * near, it stays so: scrolling back up does not take a picture away. 200 videos stay one list
- * without pages; only the cards in reach decode their thumbnails.
- */
+/** Whether an element has come near the viewport, and stays so: 200 videos stay one list, only cards in reach decode. */
 function useNearView<T extends Element>(margin = '600px'): [RefObject<T | null>, boolean] {
   const ref = useRef<T>(null)
   const [near, setNear] = useState(false)

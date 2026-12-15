@@ -6,10 +6,7 @@ import { launch } from '../../scripts/browser.mjs'
 
 type Browser = Awaited<ReturnType<typeof launch>>
 
-/**
- * One headless Chrome for the tests of a file, on a profile of its own: Chrome locks the profile it runs on, and a
- * dev session's check scripts may be using the default one.
- */
+/** One headless Chrome per test file, on its own profile: Chrome locks its profile, and check scripts may hold one. */
 export function useBrowser(size?: { width: number; height: number }): () => Browser {
   let browser: Browser | undefined
   let profile = ''

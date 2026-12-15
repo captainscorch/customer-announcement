@@ -6,8 +6,7 @@ import { SCENE_IDS } from '../../src/lib/settings'
 import { useBrowser } from './browser'
 import { QUICK } from './env'
 
-// The awkward uploads in test/fixtures/logos (see make.mjs there): each prepares, gets the notice it should, and plays
-// in every style without an error.
+// Each awkward upload in test/fixtures/logos prepares, gets its notice, and plays in every style without an error.
 const FIXTURES = path.resolve('test/fixtures/logos')
 const logos = fs
   .readdirSync(FIXTURES)

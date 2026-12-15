@@ -8,11 +8,7 @@ interface CursorImage {
 
 const images = new WeakMap<Editor, Map<string, CursorImage | null>>()
 
-/**
- * tldraw's own image for the cursor the editor currently asks for, read from
- * the same CSS the browser would use (`--tl-cursor-cross` and friends).
- * Null for cursors tldraw leaves to the operating system, such as the arrow.
- */
+/** tldraw's image for the current cursor, from the CSS the browser would use; null where tldraw leaves it to the OS. */
 function cursorImage(editor: Editor): CursorImage | null {
   const { type, rotation } = editor.getInstanceState().cursor
   const key = `${type}:${rotation}:${editor.getColorMode()}`
@@ -33,11 +29,7 @@ function cursorImage(editor: Editor): CursorImage | null {
   return image
 }
 
-/**
- * Put the local cursor where the store's pointer record says it is. The real
- * cursor belongs to the operating system and is in no capture, so the stage
- * shows the image tldraw would have asked the browser for.
- */
+/** Draw the local cursor at the store's pointer, since the OS cursor is in no capture. */
 export function syncLocalCursor(editor: Editor, el: HTMLImageElement, visible: boolean) {
   const pointer = editor.store.get(TLPOINTER_ID)
   const image = visible && pointer ? cursorImage(editor) : null

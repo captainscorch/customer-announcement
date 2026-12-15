@@ -1,6 +1,5 @@
-// Drives "All formats" in headless Chrome: stills first, then all formats playing on one clock.
-// Measures frame pacing while they play: the page's animation frames, and how often each
-// preview's canvas is painted. Exits with 1 if the page logged an error or a check failed.
+// "All formats" in headless Chrome: stills, then all formats on one clock, with frame pacing (animation frames and
+// paints per preview). Exits with 1 on a page error or a failed check.
 //
 //   node scripts/overview-check.mjs <out-dir> [--formats=landscape,portrait,square] [--seconds=6] [--logo=Google] [--style=Sketch]
 import fs from 'node:fs'
@@ -193,7 +192,6 @@ try {
   check(atStart.startsWith('0.0'), `scrubbed to ${atStart}`)
   await page.screenshot({ path: path.join(outDir, `overview-paused-start-${tag}.png`) })
 
-  // A click on a frame still opens its format.
   const target = Math.min(1, formats.length - 1)
   await page.click(`.ca-frames__cell:nth-child(${target + 1}) .ca-frames__item`)
   await page.waitForFunction(() => !document.querySelector('.ca-frames__item'))

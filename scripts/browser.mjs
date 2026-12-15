@@ -7,9 +7,8 @@ import puppeteer from 'puppeteer-core'
 
 export const BASE = process.env.ENGINE_URL ?? 'http://localhost:5173'
 /**
- * A folder of logos that are not in the repository, for a check with a real mark: `LOGO_DIR=/path`. A file in it is
- * served to the harness as if it lay in test/fixtures/logos, so `--logos=<file name without ending>` finds it. Read
- * when a page opens, so a script can set it from its own arguments.
+ * `LOGO_DIR=/path`: logos outside the repository, served as if in test/fixtures/logos (`--logos=<name>` finds them).
+ * Read when a page opens, so a script can set it from its arguments.
  */
 const logoDir = () => process.env.LOGO_DIR ?? ''
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -26,10 +25,8 @@ export async function launch({ width = 1920, height = 1080 } = {}) {
 }
 
 /**
- * Open the harness for one logo and format and wait until its first frame is rendered.
- *
- * With `errors`, every uncaught exception, console error and failed request of the page is pushed to that array, and
- * an exception before the first frame rejects at once: the harness has died then, and would never become ready.
+ * Open the harness for one logo and format and wait for its first frame. With `errors`, page errors are collected,
+ * and one before the first frame rejects at once: the harness would never become ready.
  */
 export async function openHarness(browser, query, { errors } = {}) {
   const page = await browser.newPage()
@@ -39,7 +36,6 @@ export async function openHarness(browser, query, { errors } = {}) {
   page.on('console', (message) => {
     const text = message.text()
     if (!text.includes('[vite]') && !text.includes('React DevTools')) console.log('  [page]', text.slice(0, 300))
-    // A failed request is reported with its URL below.
     if (errors && message.type() === 'error' && !text.startsWith('Failed to load resource')) errors.push(text)
   })
   page.on('pageerror', (error) => {

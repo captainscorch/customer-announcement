@@ -3,35 +3,18 @@ import { getFrame } from '../frame'
 import type { Pt } from '../trace'
 
 /**
- * The tilt of the Canvas scene.
+ * The tilt of the Canvas scene. tldraw's camera knows pan and zoom, not rotation or perspective, so the scene's
+ * camera is one affine matrix (an orthographic look at a tilted plane) set as the CSS transform of tldraw's shapes
+ * layer. tldraw still renders every shape; its own camera stays at 100 % and never moves, so the flat frames are
+ * exactly what tldraw would show.
  *
- * tldraw's camera knows pan and zoom, not rotation or perspective. So the
- * scene's camera is one affine matrix (rotate, squash, scale, move: an
- * orthographic look at a tilted plane), set as the CSS transform of tldraw's
- * own shapes layer. tldraw still renders every shape; the matrix only says
- * where its layer sits. tldraw's camera stays at 100 % and never moves, so the
- * flat frames are exactly what tldraw would show on its own.
+ * The tiles under the shapes are the set: slabs with a thin edge and a short soft shadow, as in tldraw's hero,
+ * painted through the same matrix into a canvas under the editor. tldraw's toolbar lies flat on one tile (`at`) and
+ * moves with it; at rest it stands where tldraw puts it.
  *
- * The tiles under the shapes are the set, not content: slabs with a thin
- * edge and a short soft shadow, as in tldraw's hero, painted through the
- * same matrix into a canvas that lies under the editor. Everything on them is
- * tldraw.
- *
- * Every tile is a screen of the app, and tldraw's interface belongs to one
- * of them: the toolbar lies on its tile, flat on it, and goes where the
- * camera takes the tile, with a shadow that falls straight down the picture
- * like the tiles'. There is one toolbar: the scene says which tile it is on
- * (`at`, where that tile's middle is in the picture) and how much of it shows.
- * At rest the tile fills the view, and the toolbar stands where tldraw puts it.
- *
- * Both capture paths show it: Chrome's HTML-in-canvas paints the transformed
- * layer as it is; the hybrid fallback draws tldraw's SVG export through the
- * same matrix (`capturePlane`).
- *
- * Decided against: one editor per tile (nine or more editors per frame, and
- * the engine's stage, settle check and scenes are built around one), and CSS
- * 3D (`perspective`, `rotateX`), which adds a vanishing point the website's
- * look does not have and is not needed for an orthographic tilt.
+ * Both capture paths show it: HTML-in-canvas paints the transformed layer, the hybrid fallback draws tldraw's SVG
+ * export through the same matrix (`capturePlane`). Not one editor per tile (nine or more per frame), and not CSS 3D,
+ * whose vanishing point the website's look does not have.
  */
 
 /** Page → screen: `x' = a·x + c·y + e`, `y' = b·x + d·y + f`. The order of a CSS `matrix()`. */
@@ -99,11 +82,7 @@ export interface TileLook {
   radius: number
   /** Thickness of a tile in CSS pixels at full tilt. */
   depth: number
-  /**
-   * Null for no shadow. `blur` and `offset` are those of the flat picture;
-   * `lift` is how many times longer the shadow falls at full tilt, when the
-   * slabs are seen from the side and float visibly above the ground.
-   */
+  /** Null for no shadow. `blur` and `offset` are the flat picture's; `lift` is how many times longer it falls at full tilt, when the slabs float visibly. */
   shadow: { color: string; blur: number; offset: number; lift: number; contact: string } | null
 }
 
@@ -125,11 +104,8 @@ const planes = new WeakMap<Editor, Plane>()
 const matrices = new WeakMap<Editor, Atom<Affine | null>>()
 
 /**
- * The matrix the page is shown through, or null while tldraw's canvas is flat.
- * For what tldraw paints on the page outside its shapes layer: a
- * collaborator's selection outline and brush lie on the plane like the
- * shapes they belong to (`chrome.ts`). A signal, so tldraw's overlay canvas
- * repaints when the plane moves.
+ * The matrix the page is shown through, or null while the canvas is flat: for what tldraw paints outside its shapes
+ * layer, a collaborator's selection and brush (`chrome.ts`). A signal, so the overlay canvas repaints as the plane moves.
  */
 export function planeMatrix(editor: Editor): Affine | null {
   return matrixOf(editor).get()
@@ -196,8 +172,7 @@ function ensurePlane(editor: Editor): Plane {
     stage.prepend(style, tiles)
   }
   container.setAttribute('data-canvas-plane', '')
-  // The tilted view shows the page far past tldraw's viewport; the stage culls nothing (`keepEveryShapeLive`), so an image
-  // on a neighbouring tile loads like the logo does.
+  // The tilted view shows far past tldraw's viewport; nothing is culled (`keepEveryShapeLive`), so neighbours' images load.
 
   const plane: Plane = {
     container,
@@ -233,15 +208,14 @@ const UI_SHADOW = { offset: 16, blur: 22 }
  * Show the page through `matrix` and paint `tiles` (page rectangles) under it.
  *
  * @param tilt 0 – 1, how much of a tile's thickness and of the shadow's drop shows.
- * @param pivot The middle of the tile at rest, in the editor's coordinates: where the tile the interface is on stands flat.
- * @param bar Where the middle of the tile with the interface is now, and how much of the interface shows.
+ * @param pivot The middle of the resting tile in editor coordinates, where the interface's tile stands flat.
+ * @param bar Where the middle of the interface's tile is now, and how much of the interface shows.
  */
 export function setPlane(editor: Editor, matrix: Affine, tiles: Tile[], look: TileLook, tilt: number, pivot: Pt, bar: { at: Pt; opacity: number } = { at: pivot, opacity: 1 }) {
   const plane = ensurePlane(editor)
   plane.matrix = matrix
 
-  // The interface layer: the matrix's turn about the pivot, moved to where its tile is, and a shadow that falls down
-  // the picture, so in the layer's own turned coordinates it points where the turn puts "down".
+  // The interface layer: turned about the pivot, moved to its tile, its shadow pointing where the turn puts "down".
   const e = bar.at.x - pivot.x
   const f = bar.at.y - pivot.y
   const flat = tilt < 1e-4 && Math.abs(e) < 1e-3 && Math.abs(f) < 1e-3 && bar.opacity >= 1
@@ -291,11 +265,7 @@ export function releasePlane(editor: Editor) {
   planes.get(editor)?.release()
 }
 
-/**
- * For a painter that cannot capture the DOM (the hybrid fallback): the tiles
- * as a canvas over the whole stage, the matrix to draw tldraw's export of the
- * shapes through, and the part of the page that shows through it.
- */
+/** For the hybrid fallback, which cannot capture the DOM: the tiles as a canvas over the stage, the matrix for tldraw's shape export, and the part of the page that shows. */
 export function capturePlane(editor: Editor): { tiles: HTMLCanvasElement; stage: Rect; matrix: Affine; page: Rect } | null {
   const plane = planes.get(editor)
   if (!plane?.matrix) return null
@@ -349,8 +319,7 @@ function paintTiles(plane: Plane, m: Affine, tiles: Tile[], look: TileLook, tilt
     ctx.roundRect(tile.x, tile.y, tile.w, tile.h, look.radius)
   }
 
-  // Shadows first, so no tile is shaded by its neighbour. A canvas shadow is
-  // not transformed: it falls straight down the screen, whatever the tilt.
+  // Shadows first, so no tile shades its neighbour. A canvas shadow is not transformed: it falls straight down.
   if (look.shadow) {
     const { shadow } = look
     for (const tile of visible) {

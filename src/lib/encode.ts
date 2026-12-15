@@ -1,7 +1,4 @@
-/**
- * The video encoder: Mediabunny over the browser's WebCodecs. Its own chunk, loaded by
- * `export.ts` the first time a video is checked for or made, so the app starts without it.
- */
+/** Mediabunny over WebCodecs, in its own chunk so the app starts without it. */
 import {
   BufferTarget,
   canEncodeVideo,
@@ -25,14 +22,8 @@ export async function canEncodeVideoType(type: VideoType, width = 1920, height =
 }
 
 /**
- * Encode one loop as H.264 in MP4 or as VP9 in WebM. `frameAt` puts frame
- * `index` on a canvas and returns it; where the pixels come from is up to the
- * caller.
- *
- * Mediabunny drives the browser's WebCodecs encoder and writes the file. It
- * picks the profile and level that fit the size, and `add` resolves only when
- * encoder and writer are ready for the next frame. `onProgress` gets the share
- * of frames that are encoded, after each one.
+ * Encode one loop as H.264/MP4 or VP9/WebM from `frameAt(index)`. Mediabunny picks profile and
+ * level, and `add` resolves only when encoder and writer take the next frame (backpressure).
  */
 export async function encodeVideo(
   type: VideoType,
@@ -69,7 +60,7 @@ export async function encodeVideo(
       } finally {
         sample.close()
       }
-      // After every frame, counted once it is with the encoder: the first report above zero says that frames flow.
+      // The first report above zero says frames flow.
       onProgress((i + 1) / FRAME_COUNT)
     }
     await output.finalize()

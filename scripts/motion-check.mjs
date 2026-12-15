@@ -5,37 +5,16 @@
 //                                 [--logos=google] [--speeds=calm,normal,lively] [--settings='{"fill":"none"}']
 //                                 [--json=out.json] [--trace=together-2] [--logo-dir=/path/to/logos]
 //
-// A video has 240 frames; frame 0 is the scene's poster frame. For each frame the scene is applied
-// and the store is read.
-//
-// Cursors: the viewer's pointer (Sketch) and every collaborator's presence cursor, as long as it is
-// inside the picture. Distances are in pixels of the export per frame. "pen" is the cursor that
-// draws, while its line grows (it has to cover a contour in the time the stroke has); "travel" is
-// every other move of any cursor, the pen's way from one contour to the next included.
-//
-// Activity: "total" is the way all cursors go in one loop, in pixels of the export, and "moves"
-// how often a cursor sets off from rest. Both are what a speed setting is told apart by.
-//
-// Fills: a frame in which a filled outline covers one of its counters after the pen has gone past
-// it, because the counter is not drawn or not cut out. There must be none.
-//
-// Images: played frame by frame as the live preview plays them, no image shape shows in the picture
-// before its asset has loaded (an empty box). There must be none.
-//
-// Seam: the last frame and the first are rendered and compared pixel by pixel.
-//
-// Hold: the frames in which the logo is the finished image, at full opacity, flat, not under an
-// eraser, and where frame 0 has it. The run goes across the loop's seam, so it is given as the
-// second it ends (the reset) and the second it begins again.
-//
-// Clear space: on frame 0 no cursor's tip stands on the logo or within a quarter of its height
-// around it.
-//
+// 240 frames from the poster frame; distances in export pixels per frame, cursors only while inside the picture.
+// - Cursors: "pen" draws while its line grows, "travel" is every other move (the pen's hops included).
+// - Activity: "total" way and "moves" (sets off from rest) per loop, which tell the speeds apart.
+// - Fills: a filled outline covering a counter after the pen has passed it. Must be none.
+// - Images: an image shape in the picture before its asset loaded (an empty box). Must be none.
+// - Seam: last frame against first, pixel by pixel.
+// - Hold: frames with the finished logo where frame 0 has it, across the seam (reset second, return second).
+// - Clear space: on frame 0 no cursor tip on the logo or within a quarter of its height.
 // --trace prints one cursor's speed for every frame it moves more than 20 px.
-//
-// --logo-dir runs every SVG and PNG in a folder outside the repository as well, after the logos of --logos (none
-// unless given): a stress test with real-world marks that are never committed. The files are served to the harness
-// as fixtures (see LOGO_DIR in browser.mjs).
+// --logo-dir adds a folder's SVGs and PNGs, never committed (served via LOGO_DIR in browser.mjs).
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch, openHarness } from './browser.mjs'

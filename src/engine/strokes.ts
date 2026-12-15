@@ -6,32 +6,20 @@ import { strokeColor } from './palette'
 import type { StrokeStyle } from './store'
 import { pathLength, type Pt } from './trace'
 
-/**
- * How a logo is drawn by hand, for every scene that draws one: which fill a
- * contour takes and when the draw tool gets to it.
- */
+/** How a logo is drawn by hand: which fill a contour takes and when the draw tool gets to it. */
 
 /** tldraw's stroke widths in CSS pixels (theme stroke width 2 × size factor). */
 export const STROKE_WIDTH: Record<Settings['strokeSize'], number> = { s: 2, m: 3.5, l: 5, xl: 10 }
 
 /**
- * The fill for every contour. Ink (outlines, islands) takes the chosen fill,
- * the same for every shape; a pattern needs room, so a thin logo stays
- * outlines throughout. A counter inside a
- * filled shape takes tldraw's `semi` fill, which paints the canvas colour and
- * so cuts the hole back out, the way one would do it by hand.
- *
- * A stroke is one line that closes on its start. It carries the fill that is
- * set from its first point, as the draw tool gives it, and tldraw paints the
- * fill only once the line closes (`isClosed`), so a letter fills in the frame
- * its stroke closes. The outline of an "o" so is a hatched disc until its counter, drawn
- * right after it, closes on top and cuts the hole out.
+ * The fill for every contour. Ink takes the chosen fill; a counter inside a filled shape takes tldraw's `semi`,
+ * which paints the canvas color and so cuts the hole back out, as by hand. tldraw paints a draw shape's fill only
+ * once it closes (`isClosed`): an "o" is a filled disc until its counter closes on top.
  */
 function contourFills(contours: FittedContour[], settings: Pick<Settings, 'fill' | 'strokeSize'>): TLDefaultFillStyle[] {
   const strokeWidth = STROKE_WIDTH[settings.strokeSize]
   const ink = contours.flatMap((contour, i) => (contour.depth % 2 === 1 ? [] : [i]))
-  // One fill for every shape of the logo, as one fill style is set for the whole drawing. A pattern needs room: it is
-  // taken where the ink, weighted by its area, is thick enough for it, otherwise every shape stays an outline.
+  // One fill style for the whole drawing. A pattern only where the ink, weighted by area, is thick enough for it.
   let fill: TLDefaultFillStyle = settings.fill
   if (fill === 'pattern') {
     let area = 0
@@ -64,10 +52,7 @@ export interface Stroke {
   style: StrokeStyle
   /** The style at `t`: the same all along, since the draw tool sets the fill when the shape is created. */
   styleAt(t: number): StrokeStyle
-  /**
-   * Whether the stroke closes on its start. A thin shape (a hairline, a rule) is drawn as one open line
-   * along it instead of around both its edges: it takes half the time and looks the same at a pen's width.
-   */
+  /** False for a thin shape drawn as one line along it: half the time, and the same look at a pen's width. */
   closed: boolean
   /** Where the pen lifts off: the start again for a closed stroke, the other end for an open one. */
   end: Pt
@@ -93,67 +78,34 @@ interface StrokeWindow {
   to: number
   /** Draw only these contours, in this order. Defaults to all of them. */
   indices?: number[]
-  /**
-   * When the pen sets out for the first stroke; it starts to draw when the
-   * window opens. Without it the pen is at the first point by then, and how it
-   * got there is the scene's business.
-   */
+  /** When the pen sets out for the first stroke. Without it, getting there is the scene's business. */
   approach?: number
-  /**
-   * The pen's top speed along a stroke, in CSS px of the drawing per second.
-   * Defaults to `PEN_LIMIT`. A scene whose drawing is shown larger or on a
-   * moving plane gives less.
-   */
+  /** The pen's top speed, CSS px of the drawing per second. Lower where the drawing is shown larger or moves. */
   limit?: number
-  /**
-   * Where the picture shows a point of the drawing at a second, in CSS px of the picture. Where an order that cuts the
-   * counters out sooner needs a faster pen, its speed is measured in the picture through this, against the cap on any
-   * cursor. Defaults to the drawing as it is, in the same proportion to `limit` as to `PEN_LIMIT`.
-   */
+  /** Where the picture shows a drawing point at a second: a reordered plan's pen speed is checked there against the cursor cap. */
   seen?: (s: number, p: Pt) => Pt
 }
 
-/**
- * The pen never draws faster than a cursor may travel: 1100 CSS px a second
- * at its peak, 55 px per frame of a 1080p export.
- */
+/** The pen's peak speed, as for any cursor: 1100 CSS px/s, 55 px per frame of a 1080p export. */
 export const PEN_LIMIT = 1100
 
-/**
- * Lifted off, the pen crosses to the next contour a little slower than it
- * draws: its way there is a move from rest to rest, which peaks higher than
- * the steady pace of a stroke. At 1.4 times the time the two peaks meet.
- */
+/** A way between contours peaks higher than a stroke's steady pace; at 1.4 times the time the peaks meet. */
 const PEN_UP = 1.4
-/**
- * The longest, in seconds, a filled shape may cover one of its counters before the pen starts to cut it out. Above
- * it the counters are drawn before the outline (see `planStrokes`).
- */
+/** Seconds a fill may cover a counter before the pen cuts it out; above it counters go first. */
 const COVER_MOST = 1
-/**
- * Drawing the counters first may use the pen's margin up to the cap on any cursor, 60 px per frame of a 1080p export
- * (`SPEED.cap`), less 3 % for the frame-by-frame measure.
- */
+/** Counters first may speed the pen up to the cursor cap (`SPEED.cap`), less 3 % for the per-frame measure. */
 const PEN_CAP = SPEED.cap * 0.97
 const FRAME = 1 / 30
 /** No way between two contours is shorter than a frame of the video. */
 const SHORTEST_WAY = 1 / 30
-/**
- * The most of its window the pen spends lifted off or waiting. A logo of forty
- * parts needs half its window for the ways alone if none of them is to be
- * faster than a cursor may go; above that the strokes would have no time left.
- */
+/** The most of its window the pen spends lifted off or waiting: forty parts need half of it for ways alone. */
 const MOST_UP = { ways: 0.55, lifts: 0.15 }
 
 const plans = new WeakMap<FittedLogo, Map<string, Stroke[]>>()
 /** The plans that gave up a counter or a shape for the time: drawn as outlines, or with shapes left to the real logo. */
 const reduced = new WeakSet<Stroke[]>()
 
-/**
- * Whether a plan draws the logo whole: every shape with its counters, none of
- * them left out for the time. A thin shape drawn as one line along it counts
- * as whole; at a pen's width the line is the shape.
- */
+/** Whether a plan draws every shape with its counters. A thin shape drawn as a line counts as whole. */
 export const drawsWhole = (strokes: Stroke[]) => !reduced.has(strokes)
 /** The plans whose window is too short for the pen at its limit: they draw faster than `limit`. */
 const rushed = new WeakSet<Stroke[]>()
@@ -162,18 +114,9 @@ const rushed = new WeakSet<Stroke[]>()
 export const drawsInTime = (strokes: Stroke[]) => !rushed.has(strokes)
 
 /**
- * Give contours a style and a time slot. A stroke's time follows its number
- * of points, so curves take longer, with a floor so a dot is not a single
- * frame. The way to a stroke takes time by its length, and at least what a
- * cursor needs for it under the speed limit: lifted off, the pen is a cursor
- * like any other and does not jump across the logo.
- *
- * The speed setting gives the hand its character, see `TEMPO`: how evenly it
- * draws and whether it rests between two contours. It does not set how long
- * the round takes; that is the window the scene gives.
- *
- * Cached: a plan only depends on the fitted logo, the window and a few
- * settings.
+ * Give contours a style and a time slot. A stroke's time follows its length, with a floor so a dot is not one
+ * frame; a way between strokes takes at least what a cursor needs under the speed limit, so the pen never jumps.
+ * The speed setting sets the hand's character (`TEMPO`), not the round's length, which is the scene's window. Cached.
  */
 export function planStrokes(fitted: FittedLogo, settings: Settings, window: StrokeWindow): Stroke[] {
   const { from, to, approach } = window
@@ -188,17 +131,15 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
 
   const tempo = TEMPO[settings.speed]
   const length = to - from
-  /** The least time a stroke takes, so a dot is not a single frame. */
   const shortest = 0.1
 
-  // ── What there is time for: the pen at its limit along every stroke and on every way between two ──
-  // Every shape of the logo is drawn. Where the window is short, the hand first draws more evenly and rests less
-  // between two contours, then draws thin shapes as one line along them, then leaves out the counters, drawing the
-  // whole logo as outlines so that no shape is filled over its hole. Only where even that does not fit are the smallest
-  // shapes left to the real logo, an outline always with its counters. The largest outline is always drawn.
+  // ── What there is time for ──
+  // A short window first makes the hand more even and restful, then draws thin shapes as lines, then drops counters
+  // (all outlines then, so no fill covers a hole), and only then leaves the smallest shapes to the real logo. The
+  // largest outline is always drawn.
   const strokeWidth = STROKE_WIDTH[settings.strokeSize]
   const shapeOf = (index: number) => (fitted.contours[index].depth % 2 === 1 && fitted.contours[index].parent >= 0 ? fitted.contours[index].parent : index)
-  // Looked up for every contour on every try below: indexed once, not searched for each time (a logo may have thousands).
+  // Indexed once: looked up on every try below, and a logo may have thousands of contours.
   const holes = new Map<number, number[]>()
   fitted.contours.forEach((other, i) => {
     if (other.depth % 2 === 1) holes.set(other.parent, [...(holes.get(other.parent) ?? []), i])
@@ -229,7 +170,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     swing: number
     lift: number
   }
-  /** The contours to draw and how: each as a path with its start where the pen comes from. */
+  /** Each contour as a path starting where the pen comes from. */
   const shape = (list: number[], option: Option) => {
     const kept = list.filter((index) => {
       if (shapeOf(index) === index) return true
@@ -259,9 +200,8 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   let drawnList = shape(wanted, option)
   const fits = () => need(drawnList, option) <= length
   /**
-   * Give up the fewest of `count` things, in their order, for the plan to fit: `giveUp(k)` gives up the first `k`. One
-   * at a time while they are few, as a hand would; past eight in doubling steps and back by halves, since every try
-   * plans the whole logo again and one of thousands of shapes would take minutes.
+   * Give up the fewest of `count` things for the plan to fit (`giveUp(k)` drops the first `k`): one at a time up to
+   * eight, then doubling and bisecting back, since every try replans the logo and one-by-one over thousands takes minutes.
    */
   const fewest = (count: number, giveUp: (k: number) => void) => {
     let fails = 0
@@ -300,7 +240,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
         option = { ...option, ...step }
         drawnList = shape(wanted, option)
       }
-      // Counters go, smallest first and only as many as the window asks for; the whole logo is drawn as outlines then.
+      // Counters go, smallest first, only as many as needed; everything is drawn as outlines then.
       const counters = drawnList.filter((item) => shapeOf(item.index) !== item.index).sort((a, b) => a.contour.area - b.contour.area)
       const kept = option
       fewest(counters.length, (k) => {
@@ -324,14 +264,13 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   }
 
   const fills = contourFills(fitted.contours, settings)
-  // Every shape an outline once a counter is left out: one fill for the whole drawing, and none over a hole.
+  // With a counter left out, no fill at all: a fill would cover the hole.
   if (option.outlines) for (let i = 0; i < fills.length; i++) fills[i] = 'none'
-  // A thin shape drawn as a line has no fill; a thin ring drawn without its counter neither.
   for (const item of drawnList) if (item.open || (option.lines && thin(item.index) && holesOf(item.index).length)) fills[item.index] = 'none'
-  // Mostly even, with a soft start and stop; how soft is the hand's character, and how much of it the window leaves.
+  // Mostly even with a soft start and stop; the softness is the hand's character.
   const paceOf = (swing: number) => (k: number) => k * (1 - swing) + hand(k) * swing
 
-  // ── Times: a stroke takes time by its length, a way at least what a cursor needs for it ──
+  // ── Times ──
   const timing = (list: Drawn, swing = option.swing) => {
     const contours = list.map((item) => item.contour)
     const gaps = Math.max(0, contours.length - 1)
@@ -340,15 +279,14 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     const across = list.map((item, i) => (i ? distance(endOf(list[i - 1]), item.contour.points[0]) : 0))
     const least = list.map((item, i) => (i ? wayTime(endOf(list[i - 1]), item.contour.points[0]) : 0))
     const drawn = draws.reduce((sum, d) => sum + d, 0)
-    // First as if a way were a stroke of its length; then no way shorter than a cursor needs, and the strokes keep their share.
+    // Ways first as strokes of their length, never shorter than a cursor needs; they get what is spare, up to that share.
     const meanSpeed = contours.reduce((sum, contour) => sum + contour.length, 0) / (drawn || 1)
     const spare = Math.max(0, length - lift * gaps - drawn - least.reduce((sum, w) => sum + w, 0))
     const even = across.map((way, i) => (i ? Math.max(least[i], (PEN_UP * way) / meanSpeed) : 0))
     const extra = even.reduce((sum, w, i) => sum + w - least[i], 0)
-    // The ways get what is spare, up to their even share; the strokes the rest.
     const k = extra > 0 ? Math.min(1, (spare * MOST_UP.ways) / extra) : 0
     const ways = even.map((w, i) => least[i] + (w - least[i]) * k)
-    // At least 1 wherever the window holds the largest outline at the limit; the strokes always end with the window.
+    // Below 1 the pen goes over its limit; the strokes always end with the window.
     const stretch = Math.max(0.05, (length - lift * gaps - ways.reduce((sum, w) => sum + w, 0)) / (drawn || 1))
     let cursor = from
     const slots = list.map((_, i) => {
@@ -372,7 +310,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     const { index, contour, open } = item
     const { travelFrom, setOut, drawFrom, drawTo } = times[i]
     const style: StrokeStyle = { color: strokeColor(contour.color), fill: fills[index], dash: settings.dash, size: settings.strokeSize }
-    // The pen goes along the contour by distance, not by point: its points lie closer in curves.
+    // By distance, not by point: points lie closer in curves.
     const byLength = open ? arcToPath(contour.points) : arcToPoints(contour.points)
     const progress = (t: number) => byLength(pace(clamp01((t - drawFrom) / (drawTo - drawFrom))))
     return {
@@ -389,7 +327,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
       progress,
       drawn: (t) => (t >= drawTo ? contour.points : open ? partialPath(contour.points, progress(t)) : partialLoop(contour.points, progress(t))),
       penAt: (t) => (open ? pointOnPathByPoints(contour.points, progress(t)) : pointOnLoop(contour.points, progress(t))),
-      // A hop, not a move from rest to rest: the pen comes out of a stroke and goes into the next, so it peaks lower.
+      // A hop from stroke to stroke, not rest to rest, so it peaks lower.
       way: (t) => steady(span(t, setOut, drawFrom)),
     }
   })
@@ -408,10 +346,8 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
     return top
   }
 
-  // A filled shape takes its fill as it closes and covers its counters until the pen cuts them out, one after the
-  // other. Where the last of them would wait longer than a hand plausibly needs to get there (a disc with three long
-  // bars, drawn slowly), counters are drawn first and the outline closes around them: each stroke is its own layer and
-  // a counter's lies above its outline's, so the fill goes in under the holes and never over them.
+  // A fill covers its counters until the pen cuts them out. Where one would wait longer than `COVER_MOST`, counters
+  // are drawn first: a counter's layer is above its outline's, so the fill goes in under the holes.
   /** The longest a counter waits under its outline's fill, and the outlines that make it wait too long. */
   const coverOf = (list: Drawn, times: typeof slots) => {
     let longest = 0
@@ -429,9 +365,8 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
   }
   const before = coverOf(drawnList, slots)
   if (before.late.size) {
-    // The last `k` counters of each such outline go before it; of these orders the one whose longest wait is shortest.
-    // The ways from one contour to the next differ in each, and so does the pen. Only an order whose pen stays under the
-    // cap in the picture (`seen`), or is no faster than before, is taken: quality first, within the cap.
+    // The last `k` counters of each such outline go before it; the order with the shortest wait wins, if its pen
+    // stays under the cap in the picture (`seen`) or is no faster than before.
     const countersOf = (outline: number) => indices.filter((index) => index !== outline && shapeOf(index) === outline)
     const most = Math.max(...[...before.late].map((outline) => countersOf(outline).length))
     let best: { list: Drawn; timed: ReturnType<typeof timing>; longest: number; swing: number } | null = null
@@ -441,7 +376,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
       const order = indices.filter((index) => !first.has(index))
       for (const outline of before.late) order.splice(order.indexOf(outline), 0, ...countersOf(outline).slice(-k))
       const list = shape(order, option)
-      // The hand as it is first; where that is too fast in the picture, more even (its peak comes down to its mean).
+      // Too fast in the picture: a more even hand, whose peak comes down to its mean.
       for (const even of [0, 0.5, 1]) {
         const swing = option.swing * (1 - even)
         const timed = timing(list, swing)
@@ -470,11 +405,7 @@ export function planStrokes(fitted: FittedLogo, settings: Settings, window: Stro
 }
 
 const loose = new WeakMap<Pt[], Pt[]>()
-/**
- * A closed loop a little looser: every point the mean of itself and its two neighbours on either side, a few pixels
- * each. Corners round off and small notches flatten, as in a quick sketch; the outline is some 5 % shorter. The real
- * logo takes its place at the resolve.
- */
+/** A loop smoothed over two neighbors each side, as a quick sketch rounds corners: some 5 % shorter. */
 function loosened(points: Pt[]): Pt[] {
   let hit = loose.get(points)
   if (hit) return hit
@@ -508,10 +439,7 @@ function startNear(points: Pt[], near: Pt | null): Pt[] {
   return best === 0 ? points : [...points.slice(best), ...points.slice(0, best)]
 }
 
-/**
- * A thin shape as the line it is: one of the two sides of its outline, from one end to the other, starting at the end
- * nearer to `near`. Its ends are the two points of the outline farthest apart.
- */
+/** A thin shape as a line: one side of its outline between its two farthest points, from the end nearer `near`. */
 function alongLine(points: Pt[], near: Pt | null): Pt[] {
   let side = sides.get(points)
   if (!side) sides.set(points, (side = lineOf(points)))
@@ -521,7 +449,7 @@ function alongLine(points: Pt[], near: Pt | null): Pt[] {
   return (first.x - near.x) ** 2 + (first.y - near.y) ** 2 <= (last.x - near.x) ** 2 + (last.y - near.y) ** 2 ? side.forward : side.backward
 }
 
-/** The line along a thin shape, both ways: it only depends on the shape, and a plan is tried many times over. */
+/** Cached: a plan is tried many times over. */
 const sides = new WeakMap<Pt[], { forward: Pt[]; backward: Pt[] }>()
 
 function lineOf(points: Pt[]): { forward: Pt[]; backward: Pt[] } {
@@ -529,7 +457,7 @@ function lineOf(points: Pt[]): { forward: Pt[]; backward: Pt[] } {
   const a = farthestFrom(points[0])
   const b = farthestFrom(points[a])
   const [i, j] = a < b ? [a, b] : [b, a]
-  // The shorter side is the one that keeps to the shape's middle least far from both edges; either reads as the line.
+  // The shorter side; either reads as the line.
   const one = points.slice(i, j + 1)
   const other = [...points.slice(j), ...points.slice(0, i + 1)]
   const side = openLength(one) <= openLength(other) ? one : other
@@ -590,10 +518,7 @@ function arcToPath(points: Pt[]): (share: number) => number {
   }
 }
 
-/**
- * For a closed loop, the share of its points (as `partialLoop` and
- * `pointOnLoop` read it) at a share of its length.
- */
+/** For a closed loop, the share of its points (as `partialLoop` reads it) at a share of its length. */
 function arcToPoints(points: Pt[]): (share: number) => number {
   const n = points.length
   const at = new Float64Array(n + 1)
@@ -627,11 +552,7 @@ interface RoundStep {
   strokes: Stroke[]
 }
 
-/**
- * A round of strokes as the steps a hand would have made it in: one per
- * contour, each with its fill. Undone, a counter comes off before its
- * outline, last drawn first.
- */
+/** One history step per contour, so undo takes a counter off before its outline, last drawn first. */
 export function roundSteps(strokes: Stroke[]): RoundStep[] {
   return strokes.map((stroke) => ({ strokes: [stroke] }))
 }

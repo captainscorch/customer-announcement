@@ -37,13 +37,9 @@ interface Component {
 const cache = new WeakMap<LogoTrace, LogoPart[]>()
 
 /**
- * Cut a logo into up to three parts, only where the logo itself has a gap:
- * an empty column or row between letters or shapes. The cuts are the ones
- * that share the ink most evenly (Google → Go · og · le). A second cut may
- * run the other way, so a mark above a wordmark comes apart as well.
- *
- * A logo without such a gap, a single mark, is never sliced: it comes back
- * as one part.
+ * Cut a logo into up to three parts, only at its own gaps (an empty column or row), the cuts that share the ink
+ * most evenly (Google → Go · og · le). A second cut may run the other way, so a mark above a wordmark comes apart
+ * too. A logo without such a gap is one part.
  */
 export function cutLogo(trace: LogoTrace): LogoPart[] {
   const hit = cache.get(trace)
@@ -59,8 +55,7 @@ export function cutLogo(trace: LogoTrace): LogoPart[] {
   const consider = (groups: Component[][], words: number) => {
     const shares = groups.map((group) => inkOf(group) / total)
     if (Math.min(...shares) < MIN_SHARE) return
-    // More parts win; between equals, the one with more cuts where text recognition read a word break
-    // (BlackRock: Bla · ck · Rock, never Blac · kRo · ck); then the more even split.
+    // More parts win; then more cuts at read word breaks (Bla · ck · Rock, never Blac · kRo · ck); then the evener split.
     const score = shares.reduce((sum, share) => sum + (share - 1 / groups.length) ** 2, 0)
     const better =
       groups.length !== best.length ? groups.length > best.length : words !== bestWords ? words > bestWords : score < bestScore
@@ -125,10 +120,7 @@ function inkComponents(trace: LogoTrace): Component[] {
   return [...byOutline.values()]
 }
 
-/**
- * Every way to divide the components in two along an empty column (left | right) or row (top | bottom), with what
- * `word` says of the gap: 1 at a word break, else 0.
- */
+/** Every split of the components along an empty column or row, with `word` 1 where the gap is a read word break. */
 function splits(components: Component[], minGap: number, word: (axis: 0 | 1, from: number, to: number) => number): [Component[], Component[], number][] {
   const out: [Component[], Component[], number][] = []
   for (const axis of [0, 1] as const) {

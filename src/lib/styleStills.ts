@@ -1,11 +1,6 @@
 import type { SceneId } from './settings'
 
-/**
- * Every style's poster frame with the Google sample, rendered ahead by `scripts/style-stills.mjs`.
- * They are inlined as data URLs (about 60 KB together), so a card or a picker tile has its picture
- * on the first paint instead of standing grey until the engine has drawn its own frame or the
- * file has come over the network.
- */
+/** Each style's poster with the Google sample (`scripts/style-stills.mjs`), inlined (about 60 KB) for the first paint. */
 const STILLS = import.meta.glob<string>('../assets/styles/*.webp', { query: '?inline', import: 'default', eager: true })
 
 /** The stage with no logo on it: the canvas and tldraw's toolbar. */

@@ -1,8 +1,6 @@
 /**
- * Development harness, served by `npm run dev` at /harness.html and not part of
- * the build. It mounts one stage at export size and exposes it on
- * `window.__engine`, so scripts can render stills and check determinism
- * through exactly the path the export uses.
+ * Dev-only harness at /harness.html: one stage at export size on `window.__engine`, so scripts render and check
+ * determinism through the export's own path.
  *
  * /harness.html?logo=google&format=landscape&t=0.25&capture=hybrid&settings={"fill":"none"}
  */
@@ -59,8 +57,7 @@ async function loadFixture(name: string): Promise<Blob | null> {
 
 const file = sample ? await loadSampleLogo(sample) : await loadFixture(logoName)
 const plain = file ? await prepareLogo(file) : null
-// `ocr=1`: read the logo's words first, as the app does before an export, so the cuts follow them (src/lib/wordBreaks.ts),
-// and report what was read. Nothing is stored: the harness has no project.
+// `ocr=1`: read the logo's words first, as the app does before an export, and report them; nothing is stored.
 const ocr = params.get('ocr') === '1' && plain ? await readWords(plain) : null
 const logo = ocr?.logo ?? plain
 const stage = await mountStage(host, { format, scene, logo, settings, capture: (params.get('capture') as CaptureMode | null) ?? undefined })

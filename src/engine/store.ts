@@ -26,11 +26,7 @@ import { round1 } from './motion'
 import { fitNameTag } from './nametag'
 import type { Pt } from './trace'
 
-/**
- * The vocabulary scenes write frames with. Every helper makes one part of the
- * store equal to what it is given, so calling it twice changes nothing and no
- * frame depends on the one before it.
- */
+/** How scenes write frames: every helper sets one part of the store, so no frame depends on the one before. */
 
 export const LOGO_ASSET_ID = 'asset:logo' as TLAssetId
 export const LOGO_SHAPE_ID = createShapeId('logo')
@@ -42,10 +38,7 @@ export function writeFrame(editor: Editor, write: () => void) {
 
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 
-/**
- * A z-order key for layer `i`. tldraw's own `getIndices()` adds jitter, which
- * would make the stacking depend on history.
- */
+/** A z-order key for layer `i`; tldraw's `getIndices()` adds jitter, which would tie stacking to history. */
 export function orderKey(i: number): IndexKey {
   const a = Math.floor(i / 3844) % 62
   const b = Math.floor(i / 62) % 62
@@ -90,11 +83,7 @@ export interface StrokeStyle {
 
 const closedPaths = new WeakMap<Pt[], string>()
 
-/**
- * Props of a real draw shape, as the draw tool writes them for mouse input.
- * `points` may be a whole loop (pass `closed`) or the part drawn so far. A
- * finished line that does not close is `complete` without being `closed`.
- */
+/** Props of a draw shape as the draw tool writes them for a mouse; an open finished line is `complete`, not `closed`. */
 export function drawProps(points: Pt[], style: StrokeStyle, closed: boolean, complete = closed) {
   let path = closed ? closedPaths.get(points) : undefined
   if (!path) {
@@ -165,10 +154,7 @@ export function captionShape(
   }
 }
 
-/**
- * A round of work as tldraw's history holds it, and how much of it has been undone.
- * `key` says what was recorded: the same parts, compared by identity.
- */
+/** A round of work in tldraw's history, and how much of it is undone. `key` compares the parts by identity. */
 interface Round {
   key: readonly unknown[]
   undone: number
@@ -181,24 +167,10 @@ function dropRound(editor: Editor) {
 }
 
 /**
- * Show a round of work with its last `undos` steps undone, by tldraw's own
- * undo: `editor.undo()`, once per step, on a history that holds the round.
- *
- * Frames are written past the history (`writeFrame`), because a frame is a
- * function of its time and must not depend on what was shown before. So the
- * history does not hold the round when the scene wants to take it back. It is
- * recorded then, the way tldraw would have recorded it while the work was
- * done: every entry is a stopping point followed by one step's changes to the
- * store, which is what the draw tool leaves behind for a stroke
- * (`markHistoryStoppingPoint('draw start')`, then the shape). From there every
- * frame of the rewind is the editor's answer to Cmd+Z, not a state the scene
- * made up: undo applies an entry's reverse in one go, without any animation,
- * and that is what the video shows.
- *
- * In a video that plays through, the round is recorded once and every step
- * back is one call of `editor.undo()`. A frame asked for out of order (a
- * scrubbed timeline) records the round anew and undoes up to its step, so the
- * same time still gives the same store.
+ * Show a round with its last `undos` steps undone by tldraw's own `editor.undo()`. Frames are written past the
+ * history, so the round is recorded here as the draw tool would have left it (a stopping point, then one step's
+ * changes); every rewind frame is then the editor's answer to Cmd+Z. Played through, it is recorded once; a frame
+ * out of order records it anew, so the same time gives the same store.
  *
  * @param key What the entries were built from. A round recorded for another key is recorded anew.
  * @param entries One function per step, oldest first. Each makes its changes through the editor, with the page as the entries before it left it; the first one finds it empty.
@@ -225,12 +197,7 @@ export function setTool(editor: Editor, id: 'select' | 'draw' | 'eraser' | 'hand
   if (editor.getCurrentToolId() !== id) editor.setCurrentTool(id)
 }
 
-/**
- * Where the camera stands: the page point in the editor's top left corner, at
- * 100 %. Every scene sets it with every frame, so a stage that changes its
- * scene never keeps the last one's view. The stage locks the camera against
- * input; a scene moves it the way a user's pan would, through the camera record.
- */
+/** The page point in the editor's top left corner at 100 %, set every frame so a new scene never keeps the old view. */
 export function setCamera(editor: Editor, origin: Pt) {
   const x = -round1(origin.x)
   const y = -round1(origin.y)
@@ -252,11 +219,7 @@ export function setNextStyles(editor: Editor, style: StrokeStyle) {
   if (editor.getStyleForNextShape(DefaultSizeStyle) !== style.size) editor.setStyleForNextShapes(DefaultSizeStyle, style.size)
 }
 
-/**
- * Where the local user's pointer is. tldraw keeps this in its pointer record;
- * the stage shows tldraw's own cursor image there, because the real one is the
- * operating system's and is in no capture.
- */
+/** The local pointer; the stage draws tldraw's cursor image there, since the OS cursor is in no capture. */
 export function setPointer(editor: Editor, point: Pt) {
   const x = round1(point.x)
   const y = round1(point.y)
@@ -267,10 +230,8 @@ export function setPointer(editor: Editor, point: Pt) {
 }
 
 /**
- * The scribbles on screen, for example an eraser's grey trail. tldraw's
- * scribble manager republishes its own sessions on every tick, so the scribbles
- * are handed to it as a session that it keeps as it is (nothing self-consumes,
- * nothing fades on the wall clock) instead of being written past it.
+ * The scribbles on screen, such as an eraser's trail. tldraw's scribble manager republishes its sessions every tick,
+ * so they go in as a session it keeps as is: nothing fades on the wall clock.
  */
 export function setScribbles(editor: Editor, scribbles: TLScribble[]) {
   const current = editor.getInstanceState().scribbles
@@ -286,11 +247,7 @@ export function setScribbles(editor: Editor, scribbles: TLScribble[]) {
   editor.updateInstanceState({ scribbles })
 }
 
-/**
- * The trail tldraw's eraser leaves behind the pointer, with the values its eraser
- * tool gives its scribble. Always `active`: a `stopping` scribble would be
- * shortened by the manager in real time.
- */
+/** The eraser's trail, with its tool's scribble values. Always `active`: a `stopping` one shrinks in real time. */
 export function eraserScribble(id: string, points: Pt[]): TLScribble {
   return {
     id,
@@ -323,13 +280,7 @@ export interface Collaborator {
 /** The name tldraw gives a user who has not picked one. Its cursor carries no name tag. */
 export const UNNAMED = 'New User'
 
-/**
- * Make the store hold exactly these collaborators. They arrive the way a sync
- * client delivers them, as presence records, and tldraw renders arrow, name
- * tag, chat bubble, selection outline and brush itself. Its
- * hint at the edge for somebody outside the picture is switched off, see
- * `chrome.ts`. The one writer of presence for every scene.
- */
+/** Make the store hold exactly these collaborators, as presence records: tldraw renders cursor, tag, selection and brush. */
 export function setCollaborators(editor: Editor, collaborators: Collaborator[]) {
   const { w, h } = editor.getViewportScreenBounds()
   const records = collaborators.map((person) =>

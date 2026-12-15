@@ -36,12 +36,7 @@ export function useProjectActions() {
         })
       },
 
-      /**
-       * A finished video to play with: named after the sample, with its logo, in the given style
-       * and with a new video's settings otherwise. That makes it light whatever theme the app is
-       * in: the app's theme is the interface's, a video's is its own. Opens in the editor, and has
-       * its card on the dashboard.
-       */
+      /** A sample video in the given style with a new video's settings (light, whatever the app's theme). */
       async createFromSample(sample: SampleLogo, sceneId: SceneId) {
         const file = await loadSampleLogo(sample)
         const logo = await prepareLogo(file)
@@ -60,11 +55,7 @@ export function useProjectActions() {
         navigate(`/p/${project.id}`)
       },
 
-      /**
-       * A new video from a logo file alone, as a drop on the dashboard gives it: named after the
-       * file, with a new video's settings. Opens in the editor. Throws, with a message for the
-       * user, if the file is no SVG or PNG or cannot be read; nothing is created then.
-       */
+      /** A new video from a dropped logo file, named after it. Throws a user-facing message if the file cannot be read. */
       async createFromFile(file: File) {
         if (!isAcceptedFile(file)) throw new Error('Please choose an SVG or PNG file.')
         const logo = await prepareLogo(file)
@@ -98,10 +89,7 @@ export function useProjectActions() {
         return duplicateProject(project.id)
       },
 
-      /**
-       * Deletes at once, with a toast that takes it back. The question is asked where this is
-       * called: the menu item has to be held.
-       */
+      /** Deletes at once with an undo toast; the confirmation is the held menu item. */
       async remove(project: ProjectRef, onDone: () => void) {
         await remove(project)
         onDone()

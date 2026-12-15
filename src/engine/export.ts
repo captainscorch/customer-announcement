@@ -45,10 +45,8 @@ interface ExportVideoOptions {
 }
 
 /**
- * Render one video and one poster per format, one format after the other.
- * Every video starts at the scene's poster frame, so frame 1 (what a feed shows
- * before playback) is the finished logo. A failed format is reported through
- * `onProgress` and does not stop the others; aborting the signal does.
+ * Render one video and poster per format, in turn. Every video starts at the poster frame, so what a feed shows
+ * before playback is the finished logo. A failed format is reported and the rest go on; aborting stops all.
  */
 export async function exportVideos(
   project: RenderProject,
@@ -82,11 +80,9 @@ async function exportVideo(
   signal?: AbortSignal,
 ): Promise<ExportedVideo> {
   const scene = getScene(project.settings.sceneId)
-  // The stage works out of sight; its output canvas does not need to be in the document.
   const stage = await mountStage(document.createElement('div'), { format, scene, logo: project.logo, settings: project.settings })
   try {
-    // The poster is the first frame. The browser copies the canvas when it is asked for the image and encodes the copy
-    // on its own, so the video does not wait for it: the first frames, and the first progress, come at once.
+    // The browser copies the canvas and encodes the poster on its own, so the video does not wait for it.
     let posterJob: Promise<Blob> | null = null
     let unsettled = 0
     const video = await encodeVideo(
@@ -127,11 +123,8 @@ export interface PosterOptions {
   quality?: number
 }
 
-// Posters are rendered one at a time, on stages that are kept for a moment: a
-// thumbnail after every edit, or stills of all formats side by side, should
-// not mount a new editor each time. One stage serves every size of one format.
-// Each is a live tldraw editor, so few are kept: the formats of the logo in use.
-// A stage of a logo that was replaced is not needed again and goes at once.
+// Posters render one at a time on stages kept for a moment, so thumbnails and stills do not mount an editor each.
+// Each is a live tldraw editor, so only the logo in use keeps stages, one per format.
 const POSTER_STAGES = 3
 const POSTER_STAGE_IDLE_MS = 10_000
 let posterQueue: Promise<unknown> = Promise.resolve()

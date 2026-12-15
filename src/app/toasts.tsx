@@ -30,10 +30,7 @@ interface AppToasts {
   show: (toast: AppToast) => void
   /** Takes a toast away without its action and without `onDismiss`. False if it had gone already. */
   close: (id: string) => boolean
-  /**
-   * For the row of panels at the bottom of a page, as a ref: toasts stand beside it, on its
-   * baseline, while there is room after its last panel, and above it otherwise.
-   */
+  /** The page's bottom row of panels: toasts share its baseline where there is room, else stand above it. */
   dock: (row: HTMLElement | null) => void
 }
 
@@ -47,20 +44,9 @@ export function useAppToasts() {
 }
 
 /**
- * The app's toasts, as a stack in the bottom right corner. Each is one row: a title, at most one
- * action as a text button, and a close button with tldraw's cross, where tldraw's toast with an
- * action has two rows, 16 px around them and a "Close" button as large as the action. They are
- * built from the same parts as tldraw's (Radix Toast, tldraw's buttons and its panel) and stand in
- * tldraw's toast viewport: a toast is announced through a live region, F8 moves the focus to the
- * stack, Escape closes the toast that has the focus.
- *
- * Several toasts lie on one another, the newest in front and two more showing behind it; pointing
- * at the stack or focusing it spreads it out, so every toast and its action can be reached. That
- * is the stack of the owner's other projects (Sonner's), in tldraw's look. Where nothing can
- * point, the stack is always spread out. See `.ca-toast` in styles.css.
- *
- * A toast stays for eight seconds and waits while the stack is pointed at or focused (WCAG 2.2.1).
- * A sticky one stays until it is closed or the state it tells of is over.
+ * The app's toasts: one row each (tldraw's toast with an action takes two), built from tldraw's
+ * parts in its toast viewport, so live region, F8 and Escape work as in tldraw. They stack, and
+ * hover or focus spreads them (see `.ca-toast`). Timers pause meanwhile (WCAG 2.2.1).
  */
 export function AppToastsProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<(AppToast & { closing?: boolean })[]>([])
@@ -113,9 +99,7 @@ export function AppToastsProvider({ children }: { children: ReactNode }) {
   )
 
   // ── Place ──
-  // In the corner, tldraw's 8 px from both edges. Where a page has a row of panels at the bottom,
-  // the editor's transport, that is the row's own baseline, after its last panel. Without room
-  // there, the toasts stand above the row, by as much as it is high.
+  // On the bottom row's baseline after its last panel, or lifted above the row without room.
   const [row, dock] = useState<HTMLElement | null>(null)
   const [lift, setLift] = useState(0)
   useLayoutEffect(() => {
@@ -151,7 +135,6 @@ export function AppToastsProvider({ children }: { children: ReactNode }) {
   return (
     <AppToastsContext.Provider value={value}>
       {children}
-      {/* The element the app asks whether the stack is pointed at or focused. It takes no room of its own. */}
       <div ref={region} className="ca-toasts" style={{ '--ca-toasts-lift': `${lift}px` } as CSSProperties}>
         {toasts.map((toast) => {
           // Counted from the front: the newest toast is 0.

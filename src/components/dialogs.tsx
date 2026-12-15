@@ -31,8 +31,7 @@ function NameDialog({ options, onClose }: { options: NameDialogOptions; onClose:
   const input = useRef<HTMLInputElement>(null)
   const valid = name.trim().length > 0
 
-  // A name to change is selected, so typing replaces it. At once, not as tldraw's `autoSelect` does it: that selects a
-  // frame after the focus, and the letters typed in that frame were selected with it and lost to the next one.
+  // Selected at once, not via tldraw's `autoSelect`: that selects a frame after focus and loses letters typed meanwhile.
   useEffect(() => {
     if (options.initialName) input.current?.select()
   }, [options.initialName])

@@ -2,11 +2,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { E2E_PORT } from './env'
 
-/**
- * Vitest's global setup: one Vite dev server for every end-to-end test, since the harness is a dev-only page. It
- * runs on a port of its own, so a dev server on the usual one can stay up, and without Vite's lock for the same
- * reason.
- */
+/** One Vite dev server for all e2e tests (the harness is dev-only), on its own port and without the lock, so a dev server can stay up. */
 export default async function startServer() {
   const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(E2E_PORT), '--strictPort', '--bypass-lock'], {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -22,7 +18,7 @@ export default async function startServer() {
   const ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Vite did not start within 30 s:\n${output}`)), 30_000)
     const check = () => {
-      // Vite colours the port where the terminal allows it: strip its ANSI escapes before reading it.
+      // Vite colours the port: strip the ANSI escapes.
       // oxlint-disable-next-line no-control-regex -- the escape character is what is being matched
       if (!output.replace(/\x1b\[[\d;]*m/g, '').includes(`localhost:${E2E_PORT}/`)) return
       clearTimeout(timer)

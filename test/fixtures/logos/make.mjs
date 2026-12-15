@@ -1,7 +1,5 @@
 // Writes the edge-case logos next to this file: node test/fixtures/logos/make.mjs
-//
-// Every mark here is made up for the test: plain geometry, no company's logo. Each file is one way
-// an upload can be awkward.
+// Made-up geometry, no company's logo; each file is one way an upload can be awkward.
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'

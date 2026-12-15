@@ -1,16 +1,11 @@
-// Drives the dashboard's export of several videos in headless Chrome. Needs an empty profile
-// (CHROME_PROFILE set to a new folder): it creates a video per --videos entry from a sample logo,
-// with one format each, two with a white logo that is hard to see on the light canvas, and one video
-// without a logo, which the export has to skip. The editor's export of the first white one has to warn
-// and offer "Draw it in black", which starts it over without the warning; the second one keeps its
-// white logo, and its row in the dashboard's export says "Logo hard to see". Then it
-// selects all of them on the dashboard, exports, downloads the zip into <out-dir> and checks its
-// folders and files. Screenshots of the selection and the dialog land in <out-dir> too. Exits with
-// 1 if the page logged an error or the zip is not as expected.
+// The dashboard's batch export in headless Chrome (empty CHROME_PROFILE). Creates a video per --videos entry, two with
+// a white logo (the first fixed via the editor export's "Draw it in black", the second must warn "Logo hard to see"
+// on its row) and one without a logo, which must be skipped. Exports all, checks the zip's folders and files.
+// Zip and screenshots land in <out-dir>; exits with 1 on a page error or an unexpected zip.
 //
 //   node scripts/batch-export-check.mjs <out-dir> [--videos=Google:landscape,Replit:square:noposter,Runway:portrait] [--cancel]
 //
-// With --cancel the export is canceled once the first video is done: that one has to stay in the zip, alone.
+// --cancel stops after the first video, which must then be alone in the zip.
 import fs from 'node:fs'
 import path from 'node:path'
 import { unzipSync } from 'fflate'

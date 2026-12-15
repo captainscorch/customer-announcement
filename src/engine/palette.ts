@@ -4,33 +4,19 @@ import { lowContrastShare, type PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { MAX_LOGO_COLORS } from './trace'
 
-/**
- * The logo's exact colours as real entries of tldraw's palette. Keys added to
- * the theme show up in the style panel and are valid `color` props, so strokes
- * are drawn in the brand's own hex values instead of the nearest tldraw colour.
- */
+/** The logo's exact colors as theme entries: valid `color` props, so strokes use the brand's hex values. */
 function logoColorKey(index: number): TLDefaultColorStyle {
   return `logo-${index + 1}` as TLDefaultColorStyle
 }
 
-/**
- * The `color` prop for a contour: always the logo's own colour. A brand's colours are never changed, and a logo drawn
- * in another colour that then turns into its real one looks wrong.
- */
+/** A contour's `color` prop: always the logo's own; a sketch in another color would visibly change at the resolve. */
 export function strokeColor(colorIndex: number): TLDefaultColorStyle {
   return logoColorKey(colorIndex)
 }
 
 /**
- * tldraw's theme with the logo's colours added as `logo-1` to `logo-12`.
- *
- * All twelve names are always there, with tldraw's black standing in where the
- * logo has fewer colours. tldraw keeps one list of valid colour names for
- * every editor on the page, and each editor that mounts replaces the list with
- * the names of its own theme. A stage for a logo with two colours, or for no
- * logo, would so take `logo-3` away from a stage that is still drawing with
- * it, and that editor fails its next write. With the same names in every
- * theme, no stage can do that to another.
+ * tldraw's theme plus `logo-1` to `logo-12`, all twelve always (black where unused): tldraw keeps one list of valid
+ * color names per page, replaced by each editor that mounts, so a stage with fewer names would break another's writes.
  */
 export function logoThemes(logo: PreparedLogo | null): Partial<TLThemes> {
   const light: Record<string, unknown> = { ...DEFAULT_THEME.colors.light }
@@ -78,29 +64,13 @@ export function canvasColor(theme: Settings['theme']): string {
 /** Above this share of hard-to-see pixels a logo counts as lost on a canvas. */
 const LOST = 0.2
 
-/**
- * Whether a logo would be lost on a theme's canvas: more than a fifth of it
- * is hard to tell from the canvas colour, a black wordmark on the dark canvas
- * or a white one on the light.
- *
- * A logo that came without transparency and is shown as a tile is never lost:
- * it stands on its own ground, whatever that is. A white PNG is a white tile
- * on the light canvas, not a white logo.
- */
+/** Whether over a fifth of a logo is hard to tell from the canvas. A tile never is: it stands on its own ground. */
 export function isLostOn(logo: PreparedLogo | null, theme: Settings['theme']): boolean {
   if (!logo || logo.isTile) return false
   return lowContrastShare(logo, hexToRgb(canvasColor(theme))) > LOST
 }
 
-/**
- * Whether a logo is a light one on transparency: lost on the light canvas,
- * and the dark canvas shows more of it.
- *
- * The engine only says so. A video is rendered in the theme that is set and
- * never in another one: tldraw's own posts are light, and a video that turns
- * dark by itself shows a canvas nobody chose. Whoever shows the settings can
- * warn by this and offer the dark canvas as a choice.
- */
+/** Whether a logo is light on transparency. The engine only says so; switching to the dark canvas is the user's choice. */
 export function isLightLogo(logo: PreparedLogo | null): boolean {
   if (!logo || !isLostOn(logo, 'light')) return false
   return lowContrastShare(logo, hexToRgb(canvasColor('dark'))) < lowContrastShare(logo, hexToRgb(canvasColor('light')))

@@ -189,9 +189,7 @@ export function Sidebar({
     return changed ? () => onReset(keys) : undefined
   }
 
-  // In sight: style, logo and its color, size, color source, fill, caption, motion, shadow, formats and
-  // export. Everything else waits behind "More options". One that a
-  // video already sets off its default stays in sight, so no setting is out of reach.
+  // The rest waits behind "More options"; a setting off its default stays in sight, so none is out of reach.
   const { moreOptions, setMoreOptions } = useMoreOptions()
   const offDefault = (...keys: (keyof Settings)[]) => keys.some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]))
   const more = (...keys: (keyof Settings)[]) => moreOptions || offDefault(...keys)
@@ -227,8 +225,7 @@ export function Sidebar({
         ? 'Choose at least one format.'
         : null
 
-  // Whether settings lie below the fold, for the shadow that says so. Measured after every render,
-  // since a setting can add or remove rows, and when the list is scrolled or resized.
+  // Whether settings lie below the fold; measured after every render, since rows come and go.
   const scroller = useRef<HTMLDivElement>(null)
   const [hasMore, setHasMore] = useState(false)
   const measure = () => {
@@ -242,8 +239,7 @@ export function Sidebar({
     return () => observer.disconnect()
   }, [])
 
-  // The switch shows rows above itself. The list is scrolled by as much as they take, so the
-  // switch stays under the pointer that pressed it.
+  // The switch adds rows above itself: scroll by as much, so it stays under the pointer.
   const moreRow = useRef<HTMLDivElement>(null)
   const moreRowTop = useRef<number | null>(null)
   const toggleMoreOptions = (on: boolean) => {
@@ -544,10 +540,8 @@ function LogoSection({
     if (file) onFile(file)
   }
 
-  // At most one notice. A file that was refused comes before anything about the logo in use; of
-  // what the engine says about that logo, the adapter picks the most pressing. A logo lost on its
-  // canvas, light on light or dark on dark, is said over the preview instead, where it is seen
-  // (`ContrastNotice` in Stage). The rows "Logo color" and "Theme" are there for the way back.
+  // At most one notice, a refused file first. A logo lost on its canvas is said over the preview
+  // instead (`ContrastNotice`).
   const inkable = canInk(logo)
   const about = logoError ? null : logoNotice(logo, settings)
   let notice: ReactNode = null
@@ -667,10 +661,7 @@ function LogoThumb({ logo }: { logo: PreparedLogo }) {
   return <canvas ref={ref} />
 }
 
-/**
- * Three names, one field each, always there. A field left empty takes that person's name off the
- * canvas; the list itself cannot be emptied, so the section never stands there without its fields.
- */
+/** Three name fields, always there; an empty one takes that person's name off the canvas. */
 function Collaborators({ names, onChange }: { names: string[]; onChange: (names: string[]) => void }) {
   const fields = Array.from({ length: MAX_COLLABORATORS }, (_, i) => names[i] ?? '')
   return (

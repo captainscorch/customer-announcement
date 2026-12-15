@@ -9,24 +9,13 @@ export interface Frame {
   height: number
   /** Export pixels per CSS pixel, for a scene that paints a bitmap of its own. */
   pixelRatio: number
-  /**
-   * Where a scene puts what must be seen: the part of the canvas that the
-   * picture's safe zone and tldraw's own UI (its toolbar, laid out inside
-   * the zone) leave free.
-   */
+  /** Where what must be seen goes: what the safe zone and tldraw's UI leave free. */
   safe: { x: number; y: number; w: number; h: number }
-  /**
-   * The picture's safe zone as margins from each edge: what a feed crops or
-   * a platform lays its own interface over. The same number of pixels on
-   * every side, and more at the top and bottom of a 9:16 clip.
-   */
+  /** The safe zone as margins: equal on every side, more at the top and bottom of 9:16. */
   inset: Margins
-  /**
-   * Where the sender's badge and the SDK's license notice stand. They lie
-   * over the canvas, so a scene keeps its own content out from under them.
-   */
+  /** The badge and the license notice, which lie over the canvas: scenes keep content out from under them. */
   reserved: { x: number; y: number; w: number; h: number }[]
-  /** Where tldraw's toolbar stands, or null if the video shows none. It is interface: it stays where it is whatever the canvas does. */
+  /** tldraw's toolbar, or null; interface, so it stays put whatever the canvas does. */
   toolbar: { x: number; y: number; w: number; h: number } | null
 }
 
@@ -52,8 +41,7 @@ export function offReserved(frame: Pick<Frame, 'reserved'>, box: { x: number; y:
 }
 
 /**
- * Measure where tldraw put its UI. Call while the draw tool is active, so the
- * style panel is on screen if this layout has one.
+ * Measure where tldraw put its UI, with the draw tool active so a style panel shows.
  *
  * @param pixelRatio Export pixels per CSS pixel of the stage.
  * @param inset The safe zone's margins in CSS pixels.
@@ -64,9 +52,8 @@ export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins 
   const box = container.getBoundingClientRect()
   const width = container.offsetWidth
   const height = container.offsetHeight
-  // The stage may be painted at another size than it is laid out at.
   const k = box.width ? width / box.width : 1
-  // A Canvas scene may have tldraw's interface tilted right now (`canvas-plane.ts`); it is measured where it stands flat.
+  // Canvas may have the interface tilted (`canvas-plane.ts`); it is measured flat.
   const tilted = container.style.getPropertyValue('--canvas-ui')
   if (tilted) container.style.setProperty('--canvas-ui', 'none')
   const rectOf = (selector: string) => {
@@ -100,7 +87,7 @@ export function measureFrame(editor: Editor, pixelRatio: number, inset: Margins 
 
   if (tilted) container.style.setProperty('--canvas-ui', tilted)
 
-  // Keep the logo centred in the picture: what the panel takes on the right is left free on the left too.
+  // Keep the logo centered: what the panel takes on the right stays free on the left.
   const side = width - right
   return { width, height, pixelRatio, inset, reserved: [...reserved, ...notices], toolbar: tools && { x: tools.left, y: tools.top, w: tools.right - tools.left, h: tools.bottom - tools.top }, safe: { x: side, y: top, w: Math.max(1, width - side * 2), h: Math.max(1, bottom - top) } }
 }
@@ -112,40 +99,20 @@ const LOGO_SIDE = 0.45
 export const isTall = (frame: Pick<Frame, 'width' | 'height'>) => frame.height / frame.width > 1.6
 /** The most of the free width and height a logo takes, however far it is scaled up. */
 const LOGO_MAX = { w: 0.9, h: 0.7 }
-/**
- * The same for a 9:16 picture, whose free width is the safe zone itself: a
- * wordmark that spans it stands on the lines a story or reel crops at.
- */
+/** The same for 9:16, whose free width is the safe zone itself: wider would touch the crop lines. */
 const LOGO_MAX_TALL = { w: 0.85, h: 0.7 }
-/**
- * What a cursor at rest needs outside a logo's clear space: beside the logo
- * the width of the longest name tag, above or below it the height of arrow
- * and tag, each with a little air.
- */
+/** What a resting cursor needs outside the clear space: the longest tag's width beside, arrow and tag's height above or below. */
 const REST = { beside: NAME_TAG.left + NAME_TAG.maxWidth + 4, below: NAME_TAG.top + NAME_TAG.height + 8 }
 
 /**
- * How large the logo stands in a frame. Sized by area, so a wordmark and a
- * square mark carry the same weight: a 3:1 to 4:1 wordmark comes to 44 to 50 %
- * of a 16:9 frame's width, a square mark to 45 % of its height. Fitted into
- * what tldraw's UI leaves free, so it is never cropped and stays inside the
- * safe zone of a 9:16 clip.
+ * How large the logo stands in a frame. Sized by area, so a wordmark and a square mark weigh the same (a 3:1 to 4:1
+ * wordmark takes 44 to 50 % of a 16:9 width, a square mark 45 % of its height), within what tldraw's UI leaves free.
+ * 9:16 has 1.78 times the area its short side stands for, so there the logo is a third larger per side, up to 85 % of
+ * the safe width.
  *
- * A 9:16 frame has 1.78 times the area its short side stands for, and a logo
- * sized by the short side alone leaves it empty. There the logo takes its
- * share of the whole picture: a third more per side, up to 85 % of the safe
- * zone's width, so a wordmark keeps clear air to both sides.
- *
- * Around the logo there is always room for whoever rests beside it. A logo
- * grows only as far as its clear space, a quarter of its height, and a
- * cursor with its name tag still fit above and below it, or beside it for a
- * tall mark. In every format: a wordmark never gets that far, and a square
- * mark does where the free part of the picture is narrow and not much higher
- * than wide. In 9:16 that is at 45 % of the picture's width, the size a square
- * mark has in every other format; in 1:1 at 43.5 %, so the size setting moves
- * such a logo up to 97 % and no further; in 4:5 at 60 % (134 % of the
- * setting). 16:9 and 4:3 have room at the sides and are capped by the share
- * of the height before that.
+ * It grows only while its clear space and a resting cursor with tag still fit above and below (or beside, for a
+ * tall mark). A square mark hits that at 45 % of the width in 9:16, 43.5 % in 1:1 (the setting stops at 97 %) and
+ * 60 % in 4:5 (134 %); 16:9 and 4:3 hit the height share first.
  *
  * @param scale The user's size setting, 0.6 to 1.4.
  * @param reserve Height kept free under the logo, for a caption.
@@ -162,8 +129,7 @@ export function logoSize(frame: Frame, logo: { width: number; height: number }, 
   const stacked = (frame.safe.h - reserve - 2 * REST.below) / (1 + 2 * CLEAR_SHARE)
   const flanked = (frame.safe.w / 2 - REST.beside) / (aspect / 2 + CLEAR_SHARE)
   const roomy = Math.min(h * fit, Math.max(1, stacked, flanked))
-  // The setting at which the caps stop the logo, for the size control to show: the uncapped height grows with the
-  // setting, every cap above does not.
+  // The setting where the caps take over, for the size control: only the uncapped height grows with the setting.
   const capped = Math.min((frame.safe.w * max.w) / aspect, frame.safe.h * max.h - reserve, Math.max(1, stacked, flanked))
   scaleLimits.set(frame, (capped / h) * scale)
   return { w: roomy * aspect, h: roomy }
@@ -171,10 +137,7 @@ export function logoSize(frame: Frame, logo: { width: number; height: number }, 
 
 const scaleLimits = new WeakMap<Frame, number>()
 
-/**
- * The largest size setting that still makes the logo larger in this frame, as the scene's last layout found it:
- * above it the logo stays as it is (`logoSize`). Undefined before a scene has laid the logo out.
- */
+/** The largest size setting that still grows the logo here, from the scene's last layout; undefined before one. */
 export function logoScaleLimit(frame: Frame): number | undefined {
   return scaleLimits.get(frame)
 }

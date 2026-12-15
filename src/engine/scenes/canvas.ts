@@ -29,71 +29,36 @@ import { project, releasePlane, setPlane, stageRect, viewMatrix, type Affine, ty
 import type { Box } from './together/parts'
 
 /**
- * Canvas: tldraw's website look. White canvas tiles float over a grey ground.
- * The loop rests flat on one tile with the finished logo, large and still,
- * and the team in the corners of the tile. No cursor carries the customer's
- * name: the logo says whose it is, and a cursor named after the company would
- * read as if the company had drawn it.
+ * Canvas: tldraw's website look, white canvas tiles over a grey ground. The loop rests flat on one tile with the
+ * finished logo and the team in its corners. No cursor carries the customer's name: one named after the company
+ * would read as if the company had drawn it.
  *
- * Then the team makes the next one. The first of them takes the eraser to
- * the logo while the camera tilts into the isometric view; as the eraser
- * lifts, the camera travels exactly one tile on. All three draw the logo onto
- * the blank tile ahead, each a part of it, at the same time, the one who
- * erased as well: nobody stands by. The sketch resolves into the real logo as
- * the camera settles flat on it. A caption is typed by whoever is done first.
+ * Then one of the team erases the logo while the camera tilts into the isometric view, and as the eraser lifts the
+ * camera travels exactly one tile on. All of them draw the logo onto the blank tile ahead, a part each, and the
+ * sketch resolves into the real logo as the camera settles; whoever is done first types the caption. Nobody carries
+ * or resizes anything: that is Together.
  *
- * What the scene is about is the flight and the pens. Nobody carries, places
- * or resizes anything here: that is Together, and Canvas Plus, which is this
- * scene with Together's build on the tile ahead (`canvas-plus.ts`).
+ * The camera's way is one move from rest to rest on the hand curve, with no jump in speed or acceleration; the
+ * plane is tilted for about five seconds and the logo drawn in three. Only one logo reads at a time: two side by
+ * side would be the customer's mark twice, one half drawn. While it stands, only the typist and the eraser's way
+ * to it move. Without a team the logo fades by itself. The tile the camera lands on is the start tile one period
+ * later, so `t → 1` shows `t = 0`.
  *
- * The camera's way is one move from rest to rest that sets off with the
- * tilt, on the hand curve: no jump in speed or acceleration anywhere, and
- * the tile holds still while the logo is drawn on it. The plane is tilted
- * for about five seconds, and the logo is drawn in three. The first stroke
- * waits until the camera is over the tile and its toolbar is there.
- *
- * While the logo stands, the team stands. The moves in that time are the
- * typist's, if there is a caption, and the way of the one who erases over to
- * the logo.
- *
- * Only one logo reads at a time. Two logos side by side would be the
- * customer's mark twice, one of them half drawn. Without a team there is
- * nobody to erase, and the logo fades by itself; with two, one erases and
- * one draws; one alone does both.
- *
- * The tile the camera lands on is the one it started from, one period later,
- * and `t → 1` shows what `t = 0` shows.
- *
- * Everything on the tiles is tldraw: draw shapes, an image shape, a line of
- * text, and collaborators that arrive as presence records. The tilt is not
- * tldraw: its camera pans and zooms and cannot turn. It is one matrix on
- * tldraw's shapes layer, see `canvas-plane.ts`, and the one film camera in
- * the styles.
- *
- * The tiles around the logo's are blank. A tile carries the customer's logo
- * or nothing: the one behind the camera had the logo that was erased, the
- * one ahead gets the new one.
+ * Everything on the tiles is tldraw; the tilt is not (its camera cannot turn): one matrix on tldraw's shapes
+ * layer, see `canvas-plane.ts`.
  */
 
 /**
- * The beats of the video, by speed setting, in seconds. Second 0 is the
- * poster frame: the finished logo, flat. The logo stands from `back` across
- * the loop's seam to `reset`: 2.6 s in a calm video, 2.3 s in a normal and
- * 2.0 s in a lively one.
+ * The beats by speed setting, in seconds. Second 0 is the poster frame, the finished logo flat; the logo stands
+ * from `back` across the seam to `reset`: 2.6 s calm, 2.3 s normal, 2.0 s lively.
  *
- * - `reset`: the eraser comes down, and is down for `erase` seconds. Pointer
- *   up removes what it touched, in one frame. A lively hand rubs twice,
- *   forth and back; the others take one stroke, a calm one a slower stroke.
- * - `tilt`: seconds the plane takes to tilt, and to come back flat, on
- *   the hand curve, as the way is. It begins a tenth of a second after the
- *   eraser came down, together with the way, so the logo is erased while the
- *   picture turns and sets off. The plane is flat again at `back`.
- * - `draw`: the first stroke and the end of the last. A calm hand has the
- *   longest time for the logo and is still drawing when the plane starts to
- *   come back; a lively one is done early and leaves the finished logo
- *   tilted for a moment, with the team around it.
- * - `watchers`: how many of those who are not drawing come over to watch the
- *   pens instead of only coming along with the camera.
+ * - `reset`: the eraser comes down for `erase` seconds; pointer up removes what it touched. A lively hand rubs
+ *   forth and back, the others take one stroke.
+ * - `tilt`: seconds to tilt and to come back flat, on the hand curve. It starts 0.1 s after the eraser, so the
+ *   logo is erased while the picture turns. Flat again at `back`.
+ * - `draw`: first stroke and end of the last. A calm hand still draws as the plane comes back; a lively one
+ *   leaves the finished logo tilted for a moment.
+ * - `watchers`: how many of those not drawing come over to watch.
  */
 interface Beats {
   reset: number
@@ -117,12 +82,9 @@ export interface Plan {
   erase: { from: number; to: number; sweeps: 1 | 2 }
   tilt: { in: [number, number]; out: [number, number] }
   /**
-   * The way to the next tile: one move from rest to rest on the hand curve,
-   * which starts and ends with no speed and no acceleration. It sets off with
-   * the tilt, so the two begin as one, and takes as long as content on the
-   * canvas needs to stay under 60 px per frame of a 1080p export (`Layout.move`).
-   * Then the tile stands still under the pens until the plane comes back flat
-   * at `to`.
+   * The way to the next tile: one move from rest to rest on the hand curve, set off with the tilt, as long as
+   * content needs to stay under 60 px per frame of a 1080p export (`Layout.move`). Then the tile stands still under
+   * the pens until the plane is flat at `to`.
    */
   travel: { from: number; to: number }
   drawFrom: number
@@ -158,12 +120,9 @@ export const RESOLVE = 0.4
 const SEAM = 0.1
 
 /**
- * While the eraser is over the logo, the logo is dimmed the way tldraw dims
- * shapes under the eraser (32 %). That is tldraw's picture for the one who
- * erases: for a collaborator's eraser it shows only the trail, in their
- * colour at 10 % opacity, and then the shape is gone. Kept on purpose:
- * without the dim the trail is a hairline and the logo disappears without a
- * visible cause.
+ * While the eraser is over the logo it is dimmed as tldraw dims shapes under the eraser (32 %). tldraw shows that
+ * only to the one who erases; for a collaborator's eraser there is just a 10 % trail, a hairline, and the logo
+ * would vanish without a visible cause.
  */
 const ERASE_DIM = true
 
@@ -180,7 +139,7 @@ const ON_PLANE = 0.7
 const ERASING = 0.8
 /** The second pen starts this long after the first, so the two are seen to set on one after the other. */
 export const STAGGER = 0.25
-/** With a caption to write, the typist clicks this long before the plane is flat: the logo is there, and the line is written while the picture settles. */
+/** With a caption, the typist clicks this long before the plane is flat, so the line is written while the picture settles. */
 const WRITE = 0.6
 
 /** One tick of tldraw's scribble manager, in seconds. */
@@ -188,12 +147,7 @@ const TICK = 1 / 60
 /** The eraser's trail keeps this many ticks of pointer positions. */
 const TRAIL = 8
 
-/**
- * The one logo of the scene: on the tile behind until it is erased, on the
- * tile ahead from the resolve on. One shape for both, so the picture at the
- * loop's seam is the same element in the same place and tldraw has nothing to
- * load there.
- */
+/** The one logo of the scene, on the tile behind and then ahead: one shape, so the seam shows the same element in the same place and tldraw loads nothing there. */
 export const LOGO_ID = createShapeId('canvas-logo')
 const CAPTION_ID = createShapeId('canvas-caption')
 
@@ -220,7 +174,7 @@ export interface Job {
   act?(s: number): Act | null
 }
 
-/** How the logo gets onto the tile ahead: the one thing Canvas and Canvas Plus differ in. */
+/** How the logo gets onto the tile ahead (`canvas-parts.ts`). */
 export interface Build {
   /** The shapes on the tile ahead at second `s`, as long as the logo is not whole: sketch and parts. */
   shapes(s: number): TLShapePartial[]
@@ -263,10 +217,7 @@ interface Grid {
 
 /** What a Canvas scene may add to the stage besides its build. */
 interface SceneOptions {
-  /**
-   * Shapes on the neighbouring tiles, the same in every frame. The camera travels one tile per loop, so a row's
-   * tiles must all carry the same, and the row of the logo stays blank: that is what makes `t → 1` show `t = 0`.
-   */
+  /** Shapes on the neighbouring tiles, the same every frame: the camera travels one tile per loop, so a row's tiles must match and the logo's row stays blank (`t → 1` shows `t = 0`). */
   scenery?: (grid: Grid, settings: Settings) => TLShapePartial[]
   /** In 9:16, how much of the picture's safe width the tilted logo takes, instead of the 30 % of every other format. */
   tallTilt?: number
@@ -284,9 +235,8 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
       const s = (((tRaw % 1) + 1) % 1) * LOOP_SECONDS
       const beats = PLANS[settings.speed]
       const frame = getFrame(editor)
-      // Nobody on the tile ahead picks up a tool before its toolbar is there, whole and in the picture. A 9:16 view
-      // zoomed in for a tall or compact logo can keep that toolbar out of the picture until the camera has landed, past
-      // the time for drawing: the zoom is then taken back until the toolbar is there when the drawing is due.
+      // Nobody picks up a tool before the toolbar on the tile ahead is whole in the picture. A 9:16 view zoomed in on a
+      // tall logo can keep it out until after the time for drawing: then the zoom is taken back until it is there in time.
       const { layout, bar } = tallComposition(editor, logo, settings, beats, frame, options.tallTilt)
       const plan = { ...beats, drawFrom: Math.max(beats.drawFrom, bar.appears + BAR_APPEAR.time + BAR_BEFORE) }
       const { erase, travel, limit } = plan
@@ -302,8 +252,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
       // ── The cast: the first erases, and everybody builds, the one who erased too ──
       const wiper = seen && team.length ? 0 : -1
       const workers = team.map((_, i) => i).sort((a, b) => team[a].home.x - team[b].home.x)
-      // The first job may have to set out while the eraser is still down (Canvas Plus fetches from outside the picture):
-      // whoever erases takes the next one.
+      // The first job may have to set out while the eraser is still down; whoever erases takes the next one.
       if (workers.length >= 3 && workers[0] === wiper) workers.splice(0, 2, workers[1], workers[0])
       const build = builder({
         editor,
@@ -323,7 +272,6 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
       const shapes: TLShapePartial[] = [...(options.scenery?.({ home: layout.home, period: layout.period, tile: layout.tile }, settings) ?? []), ...build.shapes(s)]
 
       // ── The eraser on the tile behind ──
-      // A sweep of the hand: soft at both ends.
       const sweptAt = (q: number) => easeSine(span(q, erase.from, erase.to))
       const wipeAt = (q: number) => pointOnPath(layout.wipe.path, sweptAt(q))
       const wiping = wiper >= 0 && s >= erase.from && s < erase.to
@@ -335,9 +283,8 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
       // ── The real logo: on the tile behind until it is erased, on the next one once it is made ──
       const caption = settings.caption.trim()
       const ahead = s >= erase.to
-      // The caption is written on the tile ahead once the logo is there, by whoever of the team is done first: a click
-      // with the text tool where its line will stand, then back to their place while the keys go on. Done, caret and
-      // all, before the loop's seam.
+      // The caption is written on the tile ahead once the logo is there, by whoever is done first: a click where its line
+      // will stand, then home while the keys go on. Done, caret and all, before the seam.
       const captionAhead = layout.caption && { ...layout.caption, x: layout.caption.x + layout.period.x }
       const typist = captionAhead && seen ? workers.filter((i) => jobOf(i)).sort((a, b) => jobOf(a)!.to - jobOf(b)!.to)[0] ?? -1 : -1
       const line = captionAhead ? captionClick(captionAhead) : null
@@ -380,7 +327,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         const member = team[i]
         const beside = onward(member.watch, 1)
         const comes = plan.drawFrom + WATCH.after + turn * WATCH.every
-        // The way there is the way on the tile and what the camera still has to go: whoever rides along is not on the new tile yet.
+        // The way on the tile plus what the camera still has to go: whoever rides along is not on the new tile yet.
         const time = travelTime(ridingAt(i, comes), beside, 0.4, limit * ON_PLANE)
         const back = travelTime(member.home, member.watch, 0.4, limit * ON_PLANE)
         const goes = Math.min(plan.drawTo + turn * 0.15, travel.to - back)
@@ -408,8 +355,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         const lift = i === wiper ? erase.to : erase.to - 0.05
         const first = project(view(job.from), job.at(job.from))
         const need = (from: number) => travelTime(idle(i, from), first, undefined, limit)
-        // Whoever sets out late has come along with the camera in the meantime: the way is the one from where they are by
-        // then. The latest start from which the way takes no more than the time left, searched back frame by frame.
+        // A late starter has ridden with the camera: the latest start whose way still fits, searched back frame by frame.
         const latest = () => {
           let q = job.from - 0.3
           while (q > lift && need(q) * 1.05 > job.from - q) q -= 1 / 30
@@ -433,8 +379,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
           const step = travelTime(line, home, 0.3, limit * ON_PLANE)
           return project(view(q), lerpPt(line, home, hand(span(q, aside, Math.min(aside + step, LOOP_SECONDS - SEAM)))))
         }
-        // Back to the others, across the picture like the way there: from where the work ended to where their corner will be
-        // by then. The plane is still settling, and a hand that rode on it would have its own speed and the plane's.
+        // Home to where their corner will be by then; a hand riding the settling plane would add its speed to its own.
         const last = job.at(job.to)
         const parked = job.to + Math.min(1.1, travelTime(last, pageAt(i, job.to), 0.4, limit * ON_PLANE))
         if (q < parked) return arc(project(view(job.to), last), idle(i, parked), hand(span(q, job.to, parked)), 0.1)
@@ -465,8 +410,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         setShapes(editor, shapes)
         // tldraw dims a shape that is being erased. The state is the viewer's own; tldraw has none for a collaborator's eraser.
         editor.setErasingShapes(erasing)
-        // The viewer moves the canvas with the trackpad, which needs no tool and no drag: the select tool stays in hand.
-        // The hand tool would claim a drag that no pointer in the picture makes.
+        // The viewer pans with the trackpad, so the select tool stays in hand: the hand tool would claim a drag nobody makes.
         setTool(editor, 'select')
         setScribbles(editor, [])
         // tldraw's hand cursor would be painted at the local pointer; keep it out of the picture.
@@ -507,11 +451,7 @@ function barCorners(bar: Rect, matrix: Affine, pivot: Pt, at: Pt, rise = 0): Pt[
 const TALL_TILT_STEP = 0.85
 const tallTilts = new WeakMap<PreparedLogo, Map<string, number | undefined>>()
 
-/**
- * The layout and the toolbar's times, with the largest `tallTilt` up to the scene's own at which the toolbar on the
- * tile ahead is whole in the picture by the plan's first stroke. Found once per logo, picture and settings, so every
- * frame of the loop has the same layout.
- */
+/** The layout with the largest `tallTilt` at which the toolbar on the tile ahead is whole by the first stroke. Found once per logo, picture and settings, so every frame has the same layout. */
 function tallComposition(editor: Editor, logo: PreparedLogo, settings: Settings, beats: Plan, frame: Frame, tallTilt?: number) {
   const key = `${frame.width}x${frame.height}|${JSON.stringify(settings)}`
   let known = tallTilts.get(logo)
@@ -530,10 +470,9 @@ function tallComposition(editor: Editor, logo: PreparedLogo, settings: Settings,
 }
 
 /**
- * When the toolbar changes tiles. The one on the tile behind goes as the eraser lifts, or sooner, as soon as it
- * would otherwise reach the picture's edge. The one on the tile ahead may start to appear once the camera is over
- * that tile and the toolbar lying on it is whole in the picture from then on, risen or not; never before the one
- * behind is gone.
+ * When the toolbar changes tiles: the one behind goes as the eraser lifts, or sooner if it would reach the
+ * picture's edge. The one ahead appears once the camera is over its tile and it is whole in the picture from then
+ * on; never before the one behind is gone.
  */
 function toolbarTimes(layout: Sight, plan: Plan, frame: Frame): { leaves: number; appears: number } {
   const bar = frame.toolbar
@@ -551,19 +490,16 @@ function toolbarTimes(layout: Sight, plan: Plan, frame: Frame): { leaves: number
   }
   const soonest = leaves + BAR_LEAVE
   const ahead = { x: layout.home.x + layout.period.x, y: layout.home.y }
-  // Back from the moment the plane is flat, which always shows it where tldraw puts it, to the last moment it was not.
+  // Back from the moment the plane is flat, where tldraw puts it, to the last moment it was not.
   for (let q = plan.travel.to; q >= soonest; q -= TICK) if (!inside(ahead, q, BAR_APPEAR.rise)) return { leaves, appears: q + TICK }
   return { leaves, appears: soonest }
 }
 
 /**
- * The one toolbar of the picture: each tile is a screen of the app, and the toolbar lies on a tile, flat on it, at the
- * bottom middle, where tldraw puts it. It tilts with the tile behind and fades quickly as the eraser lifts. It does
- * not travel in with the tile ahead: once the camera is over that tile and the toolbar there is whole in the picture,
- * it fades in on it with a small rise, as interface does on a screen that has just opened, and is whole before
- * anybody there picks up a tool (the plan's first stroke waits for it). It then lies on that tile, tilted while the
- * view is, and at rest stands exactly where tldraw puts it. So there is only ever one, nobody edits without it, it is
- * never cut by the picture's edge, and the picture at the loop's seam is the resting one.
+ * The picture's one toolbar. It lies flat on a tile at the bottom middle, where tldraw puts it, tilts with the tile
+ * behind and fades as the eraser lifts. On the tile ahead it fades in with a small rise, like interface on a screen
+ * that has just opened, once that tile's toolbar is whole in the picture, and before anybody picks up a tool. So
+ * there is only ever one, it is never cut by the picture's edge, and the seam shows the resting one.
  */
 function toolbarAt(layout: Sight, plan: Plan, s: number, { leaves, appears }: { leaves: number; appears: number }): { at: Pt; opacity: number } {
   const { travel } = plan
@@ -616,11 +552,9 @@ export function penAt(strokes: Stroke[], s: number): Pt {
 }
 
 /**
- * How fast a pen may draw on the tile ahead, in CSS px of the page per second. The picture shows the page through the
- * view: zoomed in (a 9:16 picture zooms in on a tall or compact logo), the pen's speed in the picture is its speed on
- * the page times the zoom, and while the camera still glides the page's own motion adds to it. Both are taken from the
- * limit, so the pen stays under the cap in the picture. `seen` is where the picture shows a point of the drawing, the
- * logo on the tile ahead moved by `off`, for `planStrokes` to measure the pen in the picture.
+ * How fast a pen may draw on the tile ahead, in CSS px of the page per second. A zoomed view (9:16 zooms in on a
+ * tall logo) multiplies the pen's speed in the picture, and the gliding page adds its own; both come off the limit.
+ * `seen` is where the picture shows a point of the drawing, for `planStrokes` to measure the pen in the picture.
  */
 export function penBounds(site: Site, from: number, to: number, off: Pt = { x: 0, y: 0 }): { limit: number; seen: (s: number, p: Pt) => Pt } {
   let zoom = 1
@@ -652,12 +586,9 @@ export function penJob(strokes: Stroke[], origin: (s: number) => Pt, from: numbe
 }
 
 /**
- * A pen for every pair of hands, each a part of the logo, at the same time:
- * two parts cut at a natural gap (`halves`), and for three hands the larger of
- * them divided once more by shapes. The one with most to draw has the whole
- * time; every other starts a moment later and is done a moment sooner, so
- * nobody stands by while the others draw. Then the sketch resolves into the
- * real logo.
+ * A pen for every pair of hands, a part of the logo each: two parts cut at a natural gap (`halves`), and for three
+ * hands the larger divided once more by shapes. The one with most to draw has the whole time; the others start a
+ * moment later and end a moment sooner, so nobody stands by. Then the sketch resolves into the real logo.
  */
 export function sketchBuild(site: Site): Build {
   const { fitted, settings, plan, next, logo } = site
@@ -695,10 +626,9 @@ export function sketchBuild(site: Site): Build {
 }
 
 /**
- * Contours of a logo in groups of whole shapes, left to right (two by default), each with about an equal share of the
- * line there is to draw, or with shares in proportion to `groups` where it gives them (the time each pen has); fewer
- * groups where the logo has fewer shapes. A shape is everything inside an outline by default; with `islands`, an
- * outline and its own counters only, so a shape inside another's counter (concentric rings) is one of its own.
+ * Contours in groups of whole shapes, left to right (two by default), each with about an equal share of the line,
+ * or shares in proportion to `groups`. A shape is everything inside an outline; with `islands`, an outline and its
+ * own counters only, so concentric rings are separate shapes.
  */
 export function byShapes(trace: LogoTrace, contours: number[], groups: number | number[] = 2, islands = false): number[][] {
   const weights = typeof groups === 'number' ? Array.from({ length: groups }, () => 1) : groups.map((weight) => Math.max(weight, 1e-3))
@@ -761,10 +691,7 @@ const SYMBOL_GAP = 3
 /** Traces whose cut in `halves` is clean (`hasCleanCut`). */
 const cleanCuts = new WeakSet<LogoTrace>()
 
-/**
- * Whether the logo comes apart cleanly in two: at a word break text recognition read, or between a mark and its
- * wordmark. A cut that would run inside a word ("ru · nway") is not clean: such a logo is drawn whole.
- */
+/** Whether the logo comes apart cleanly in two, at a word break or between mark and wordmark. A cut inside a word ("ru · nway") is not clean: such a logo is drawn whole. */
 export function hasCleanCut(trace: LogoTrace): boolean {
   return halves(trace).length === 2 && cleanCuts.has(trace)
 }
@@ -787,11 +714,7 @@ function spacingOf(trace: LogoTrace): { usual: number; minGap: number } {
   return out
 }
 
-/**
- * Whether a cut through the empty column from `from` to `to` (trace pixels) is clean: a word break text recognition
- * read there, or a gap at least `SYMBOL_GAP` times the logo's letter spacing (a mark beside its wordmark). The one rule
- * for every style that sets a part of the logo down finished (Canvas, Connect).
- */
+/** Whether a cut through the empty column `from` – `to` (trace pixels) is clean: a read word break, or a gap of at least `SYMBOL_GAP` letter spacings. Shared by every style that sets a part down finished. */
 export function isCleanColumn(trace: LogoTrace, from: number, to: number): boolean {
   const { usual, minGap } = spacingOf(trace)
   return breakIn(trace, from, to) !== null || to - from >= Math.max(minGap, usual * SYMBOL_GAP)
@@ -800,19 +723,11 @@ export function isCleanColumn(trace: LogoTrace, from: number, to: number): boole
 const CUT_FRINGE = 1.5
 
 /**
- * The logo in two parts of whole shapes, the left or upper one first; one
- * part for a logo that is a single shape. A logo is only cut where it has a
- * gap, and a natural one first: a word space, the gap between a mark and its
- * wordmark, a mark above its name (any empty row counts as that). Of those,
- * the cut that shares the ink most evenly. Only where the logo has no such
- * gap, it is cut at the most even of its gaps between letters, and never
- * where two glyphs touch. BlackRock is Black · Rock., Google Goo · gle,
- * Geniolearn mark · wordmark.
- *
- * A logo without any gap, a mark of several shapes that reach into each
- * other, is divided by shapes: the ones further left, up to half the line
- * there is to draw, and the rest. Nothing is cut through: every outline stays
- * with what it encloses.
+ * The logo in two parts of whole shapes, the left or upper first; one part for a single shape. Cut only at a gap,
+ * a natural one first (word space, mark beside or above its wordmark), the one that shares the ink most evenly; else
+ * at the most even gap between letters, never where glyphs touch: Black · Rock., Goo · gle, Geniolearn mark ·
+ * wordmark. A logo with no gap is divided by shapes, left ones up to half the line; no outline is separated from
+ * what it encloses.
  */
 export function halves(trace: LogoTrace): Half[] {
   const hit = halved.get(trace)
@@ -862,17 +777,15 @@ export function halves(trace: LogoTrace): Half[] {
       reach = Math.max(reach, sorted[i].b[axis + 2])
     }
   }
-  // A mark beside its wordmark (an empty column far wider than the letter spacing): a row cut there would run through
-  // the mark, as through Walter P Moore's triangles, so only column cuts count. A row cut is for a mark above its name.
+  // A mark beside its wordmark: only column cuts, a row cut would run through the mark (Walter P Moore's triangles).
   if (cuts.some((c) => c.axis === 0 && c.gap >= Math.max(minGap, usual * SYMBOL_GAP))) cuts.splice(0, cuts.length, ...cuts.filter((c) => c.axis === 0))
   const natural = (cut: Cut) => cut.axis === 1 || cut.gap >= Math.max(minGap, usual * NATURAL_GAP)
   // A row, or a gap wide enough for a mark beside its wordmark: clean without a reading (`isCleanColumn`).
   const apart = (cut: Cut) => cut.axis === 1 || cut.gap >= Math.max(minGap, usual * SYMBOL_GAP)
   const evenest = (list: Cut[]) => list.sort((p, q) => q.least - p.least)[0]
-  // Text recognition, where it read the logo: a word space first, a natural gap next, then a change from lower to
-  // upper case (Black · Rock). Where the reading found a case change, only a natural gap that is clean on its own (a
-  // mark beside its wordmark or above its name) goes before it: one merely wider than the letter spacing may run inside
-  // a word ("ru · nway"), and the logo would be drawn whole. Without a reading, the gaps alone decide.
+  // With a reading: a word space first, a natural gap next, then a case change (Black · Rock). Where a case change
+  // was read, only a gap that is clean on its own goes before it: one merely wider than the letter spacing may run
+  // inside a word ("ru · nway"). Without a reading, the gaps alone decide.
   const read = (kind: WordBreak['kind']) => cuts.filter((c) => c.word?.kind === kind && c.least >= WORD_BALANCED)
   const naturals = cuts.filter((c) => natural(c) && c.least >= BALANCED)
   const cases = read('case')
@@ -897,8 +810,7 @@ export function halves(trace: LogoTrace): Half[] {
   if (cut) out = [half(cut.a), half(cut.b)]
   // By shapes: every outline with what it encloses, left to right, the cut nearest to half the line.
   else out = byShapes(trace, trace.contours.map((_, index) => index)).map((contours) => ({ contours, box: null }))
-  // A clean cut runs between words or between a mark and its wordmark, never inside a word: a word space or a case
-  // change the reading found, a row between a mark and its name, or a gap far wider than the logo's letter spacing.
+  // Clean: between words or between a mark and its wordmark, never inside a word.
   if (cut && (cut.axis === 1 || isCleanColumn(trace, cut.b[0].b[0] - cut.gap, cut.b[0].b[0]))) cleanCuts.add(trace)
   halved.set(trace, out)
   return out
@@ -908,10 +820,7 @@ export function halves(trace: LogoTrace): Half[] {
 /** What the camera's way reads of a layout. */
 type Sight = Pick<Layout, 'home' | 'anchor' | 'period' | 'tiltedZoom' | 'move' | 'turn'>
 
-/**
- * How much of the way to the next tile the camera has done at second `s`,
- * 0 – 1: one move on the hand curve, from rest to rest, `layout.move` long.
- */
+/** How much of the way to the next tile the camera has done at second `s`, 0 – 1: one move on the hand curve, `layout.move` long. */
 function travelAt(layout: Pick<Layout, 'move'>, plan: Plan, s: number): number {
   return hand(span(s, plan.travel.from, plan.travel.from + layout.move))
 }
@@ -935,12 +844,7 @@ const shift = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y })
 interface Layout {
   /** Where the camera's focus sits in the editor: the centre of the tile it rests on. */
   anchor: Pt
-  /**
-   * Centre of the tile the loop starts on, on the page. Half a tile left of
-   * the editor's centre, the tile the loop ends on half a tile right of it:
-   * tldraw only loads an image that touches its own viewport, and this way both
-   * logos always do.
-   */
+  /** Centre of the start tile on the page: half a tile left of the editor's centre, the end tile half a tile right. tldraw only loads an image that touches its viewport, and so both logos always do. */
   home: Pt
   /** Distance from one tile to the next. */
   period: Pt
@@ -957,10 +861,7 @@ interface Layout {
   turn: { in: number; out: number }
   /** The team: where each one stands while the logo holds, in a corner of the tile, and where they stand to watch the pen, beside the logo. */
   team: { name: string; home: Pt; watch: Pt }[]
-  /**
-   * The eraser's way over the logo on the tile the loop starts on, and how far
-   * along it (0 – 1) the trail first touches the logo and the caption.
-   */
+  /** The eraser's way over the logo on the start tile, and how far along it (0 – 1) the trail first touches the logo and the caption. */
   wipe: { path: Pt[]; logoAt: number; captionAt: number }
 }
 
@@ -969,17 +870,13 @@ const tiltedWidth = (box: { w: number; h: number }) => box.w * Math.cos(Math.PI 
 
 const tileRadius = (w: number, h: number) => Math.round(Math.min(w, h) * 0.07)
 
-/**
- * The tile the flat view rests on, in the editor's screen pixels: the frame's
- * shape, large in every format, with a strip of each neighbour around it.
- */
+/** The tile the flat view rests on, in screen pixels: the frame's shape, large in every format, with a strip of each neighbour around it. */
 export function restingTile(editor: Editor, frame: Pick<Frame, 'width' | 'height' | 'inset' | 'toolbar'>) {
   const stage = stageRect(editor)
   // The middle of what a platform leaves free: of the picture, or of a 9:16 clip's safe zone.
   const anchor = { x: Math.round(frame.width / 2), y: Math.round((frame.inset.top + frame.height - frame.inset.bottom) / 2) }
 
-  // Around the tile: a gap, then a strip of each neighbour. A 9:16 picture is
-  // narrow for a tile with a logo on it, so there the strips are half as wide.
+  // A gap, then a strip of each neighbour; half as wide in 9:16, which is narrow for a tile with a logo.
   const unit = Math.min(stage.w, stage.h)
   const gap = Math.round(unit * 0.055)
   const band = gap + unit * (isTall(frame) ? 0.03 : 0.06)
@@ -989,21 +886,15 @@ export function restingTile(editor: Editor, frame: Pick<Frame, 'width' | 'height
   // Even numbers, so half a period is a whole pixel and the flat frames stay crisp.
   const w = even(Math.min(2 * (roomX - band), maxH * 1.7))
   const h = even(Math.min(maxH, w / 0.62))
-  // tldraw's toolbar is interface: it stands at the bottom of the safe zone and the canvas passes under it. At rest it
-  // stands on the logo's tile, not across the gap to the tile below: where the tile would end behind the toolbar or
-  // above it, the tile reaches down past it. Its upper edge stays, so everything on it keeps its place. A 9:16
-  // picture's tile is far taller: there the toolbar stands on it anyway.
+  // tldraw's toolbar stands at the bottom of the safe zone and the canvas passes under it. At rest it stands on the
+  // logo's tile: where the tile would end behind or above it, the tile reaches down past it, upper edge unchanged.
   const { toolbar } = frame
   const reach = toolbar ? toolbar.y + toolbar.h + Math.max(10, gap * 0.35) : 0
   const deeper = even(Math.max(0, reach - (anchor.y + h / 2)))
   return { anchor, gap, w, h, deeper, box: { x: anchor.x - w / 2, y: anchor.y - h / 2, w, h: h + deeper }, radius: tileRadius(w, h) }
 }
 
-/**
- * Where things sit. The tile takes the frame's shape, so it is large in every
- * format; the logo is sized like in every scene (`logoSize`) and only made
- * smaller where the tile leaves less room than the frame.
- */
+/** Where things sit. The tile takes the frame's shape; the logo is sized as in every scene (`logoSize`) and only made smaller where the tile is the smaller room. */
 function composition(editor: Editor, logo: PreparedLogo, settings: Settings, plan: Plan, tallTilt?: number): Layout {
   const frame = getFrame(editor)
   const stage = stageRect(editor)
@@ -1035,8 +926,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
   const freeH = 2 * Math.min(anchor.y - safe.y, safe.y + safe.h - anchor.y)
   // The logo only has to stay out of the strip the flat view shows of the neighbours.
   const clearW = w * (1 - 2 * stripX) - 16
-  // What the tile has for the logo, the caption and whoever rests above and below them: from its upper edge to the
-  // toolbar, which stands on it. Somebody with a name tag fits above the logo's clear space and somebody below it.
+  // The tile's room for logo, caption and resting cursors with tags above and below: its upper edge to the toolbar.
   const room = { top: Math.max(anchor.y - h / 2 + 10, safe.y), bottom: Math.min(anchor.y + h / 2 + deeper - 8, toolbar ? toolbar.y - 8 : safe.y + safe.h) }
   const resting = NAME_TAG.top + NAME_TAG.height + 4
   const roomH = (room.bottom - room.top - 2 * resting - captionHeight - captionGap) / (1 + 2 * CLEAR_SHARE)
@@ -1044,8 +934,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
   const logoW = base.w * fit
   const logoH = base.h * fit
   const block = logoH + captionGap + captionHeight
-  // Logo and caption stand in the middle of that, as they stand in the middle of what is free in the other scenes: a
-  // little above the tile's middle, as much as the toolbar takes of it.
+  // Logo and caption in the middle of that, a little above the tile's middle, as much as the toolbar takes.
   const lift = Math.round(Math.max(0, Math.min(40, anchor.y - (room.top + room.bottom) / 2)))
   const top = -block / 2 - lift
   const bottom = block / 2 - lift
@@ -1069,20 +958,16 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
     const free = frame.reserved.every((box) => at.x + tag < box.x - 6 || at.x > box.x + box.w + 6 || at.y + TAG_BELOW < box.y - 6 || at.y > box.y + box.h + 6)
     return inside && seen && free
   }
-  // Tilted, the logo still takes about 30 % of the picture's width; a small mark is never shown larger than flat.
-  // In 9:16 a scene may ask for more: the tilted logo then takes that share of the safe zone's width, up to as large as
-  // the tilted tile still fits the picture.
+  // Tilted, the logo takes about 30 % of the picture's width, never larger than flat; in 9:16 a scene may ask for more.
   const tall = tallTilt !== undefined && isTall(frame)
   const tiltedZoom = tall
     ? Math.min(1.6, Math.max(1, (tallTilt * safe.w) / tiltedWidth({ w: logoW, h: logoH })))
     : Math.min(1, Math.max(0.9, (0.3 * frame.width) / tiltedWidth({ w: logoW, h: logoH })))
-  // The move peaks at the hand curve's 1.875 times its mean speed. Its way on the picture is the period as the tilted,
-  // zoomed view shows it, and it takes no less than that at 90 % of the limit for content.
+  // The move peaks at 1.875 × its mean speed (hand curve), at no more than 90 % of the content limit.
   const tiltedView = viewMatrix({ focus: home, anchor, tilt: 1, zoom: tiltedZoom })
   const way = period.x * Math.max(1, Math.hypot(tiltedView.a, tiltedView.b))
   let move = Math.max(1, (PEAK.hand * way) / (SPEED.cap * 0.9))
-  // The turn moves what is far from the picture's middle fastest. Turn and way are stretched together until nothing in
-  // the picture moves faster than content may: a grid over the whole picture, followed from frame to frame.
+  // The turn moves the far corners fastest: turn and way stretch until no point of the picture outruns the limit.
   const beat = plan.tilt.in[1] - plan.tilt.in[0]
   const turn = { in: beat, out: beat }
   const fastest = (sight: Sight, from: number, to: number) => {
@@ -1130,10 +1015,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
   /** Where somebody rests already, cursor and name tag. */
   const taken: Rect[] = []
   const apart = (spot: Pt, tag: number) => taken.every((box) => spot.x + tag + 8 < box.x || spot.x > box.x + box.w + 8 || spot.y + TAG_BELOW + 6 < box.y || spot.y > box.y + box.h + 6)
-  /**
-   * The nearest place to `wish` that keeps out of the clear space: up or down first, then to a side, and along the
-   * logo's edge where somebody stands there already or the turning board would carry a cursor faster than one may go.
-   */
+  /** The nearest place to `wish` outside the clear space: up or down first, then sideways, then along the logo's edge where the spot is taken or the turning board would carry a cursor too fast. */
   const place = (wish: Pt, tag: number, rests = false, lag?: number): Pt => {
     const good = (spot: Pt) => offLogo(spot, tag) && onTile(spot, tag) && (!rests || apart(spot, tag)) && (lag === undefined || carried(spot, lag) <= SPEED.cap * 0.97)
     // In its corner, but above the toolbar where the toolbar takes the tile's width.
@@ -1165,9 +1047,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
       return { name, home: shift(home, place(spots[i], tag, true, FOLLOW * (i + 1))), watch: shift(home, place({ x: spots[i].x * 0.5, y: spots[i].y * 0.5 }, tag)) }
     })
 
-  // The eraser's way: down through the logo and, if there is a caption, into it. tldraw's eraser takes what its trail
-  // touches. One stroke, or two for a lively hand: forth and back. The way is no longer than the hand may go in the
-  // time the eraser is down, less what the turning plane adds to it; a calm hand stays well under the limit.
+  // The eraser's way: through the logo and the caption, once or (lively) forth and back, within the hand's limit.
   const captionBox = { x: home.x - captionWidth / 2, y: logoBox.y + logoH + captionGap, w: captionWidth, h: captionHeight }
   const longest = (Math.min(SPEED.cap * 0.95, plan.limit * 1.06) * ERASING * (plan.erase.to - plan.erase.from)) / (Math.PI / 2)
   const leg = longest / plan.erase.sweeps
@@ -1213,24 +1093,15 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
 const looks = new WeakMap<Editor, Map<string, TileLook>>()
 
 /**
- * The tiles as in tldraw's own hero illustration (the tilted plate with the
- * toolbar and the three cursors), measured on it flattened on white: a white
- * ground, a face a step darker, an edge only 1.2 % of the plate's width tall
- * (10 px under a plate 840 px across), light grey and darker towards its
- * foot, and a short soft shadow that fades into the ground within 3 % of
- * the plate's width. Thickness and shadow are taken as those shares of the
- * tile's width in the tilted picture, so they look the same in every format.
- * The light face is tldraw's canvas colour, as the dark one is: the flat
- * picture at rest is tldraw's own canvas, and the tile it settles into is
- * the same colour.
+ * The tiles as in tldraw's hero illustration, measured flattened on white: white ground, a face a step darker, an
+ * edge 1.2 % of the plate's width tall, darker towards its foot, and a soft shadow fading within 3 % of the width.
+ * Both are shares of the tile's width in the tilted picture, so they look the same in every format. The face is
+ * tldraw's canvas colour, so the resting picture is tldraw's own canvas.
  *
- * Contrast (WCAG ratio), light: ground #ffffff, face #f9fafb 1.04 against it,
- * edge #e3e3e3 to #d6d6d6 1.30 to 1.46 against the ground and 1.25 to 1.40
- * against the face. With the shadow off, the edge alone sets a tile off, as
- * on the hero. Dark, the same order turned over: ground #070708 under the
- * face #101011 (1.07), and the edge a lit rim, #2c2c30 to #242427, 1.43 to
- * 1.32 against the ground and 1.34 to 1.24 against the face, so the slabs
- * stay apart on a near-black ground where no shadow can show.
+ * Contrast (WCAG), light: ground #ffffff, face #f9fafb (1.04), edge #e3e3e3 – #d6d6d6 (1.30 – 1.46 to the ground,
+ * 1.25 – 1.40 to the face); without shadow the edge alone sets a tile off. Dark: ground #070708, face #101011
+ * (1.07), edge a lit rim #2c2c30 – #242427 (1.43 – 1.32 to the ground, 1.34 – 1.24 to the face), since no shadow
+ * shows on near-black.
  */
 function tileLook(editor: Editor, settings: Settings, layout: Pick<Layout, 'radius' | 'tile' | 'tiltedZoom'>): TileLook {
   // The tile's width across the picture at full tilt, in CSS pixels.

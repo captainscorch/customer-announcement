@@ -15,17 +15,13 @@ export interface PreparedLogo {
   brandColors: string[]
   /** A sample of visible pixel colors. */
   samples: RGB[]
-  /**
-   * The samples on the logo's outer edge, next to transparency: what meets the canvas, and so what
-   * the contrast checks read. White lettering inside a red badge is not on it.
-   */
+  /** Samples on the outer edge, where the logo meets the canvas: what the contrast checks read. */
   outline: RGB[]
   /** True when the image came without transparency and is shown whole, as a tile with round corners. */
   isTile: boolean
   /**
-   * True when the image came on an opaque plain backdrop that was taken away where it reaches the
-   * edge. What the logo encloses is kept as the file has it: whether an enclosed white is backdrop
-   * or ink cannot be known from the pixels, so nothing is guessed, and such a logo is not inked.
+   * The plain backdrop was removed where it reaches the edge. Enclosed areas stay, since backdrop
+   * and ink cannot be told apart there; such a logo is not inked.
    */
   hasBackdrop: boolean
   /** True for an SVG with text that is not converted to outlines: it is set in whatever font this machine has for the name. */
@@ -55,8 +51,7 @@ async function normalizeSvg(blob: Blob): Promise<Blob> {
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml')
   const svg = doc.documentElement
   if (!svg || svg.nodeName.toLowerCase() !== 'svg') throw new LogoError('This SVG could not be read.')
-  // HTML inside an SVG taints the canvas it is drawn into, and the logo could not be read back. A
-  // logo does not need it: what is left is drawn.
+  // HTML inside an SVG taints the canvas, so the pixels could not be read back; a logo does not need it.
   for (const html of [...doc.getElementsByTagNameNS('*', 'foreignObject')]) html.remove()
 
   let w = parseFloat(svg.getAttribute('width') ?? '')
@@ -113,10 +108,7 @@ export class LogoError extends Error {}
 /** What is said about a file that failed in a way nobody wrote a sentence for, such as a browser exception. */
 const UNREADABLE = 'This file could not be read. Try exporting it as a plain SVG or PNG.'
 
-/**
- * Read a logo file into what the engine draws. Fails with a `LogoError` whose message can be shown
- * as it is: any other failure, a browser's exception in its own words, becomes `UNREADABLE`.
- */
+/** Read a logo file into what the engine draws. Fails with a showable `LogoError`; anything else becomes `UNREADABLE`. */
 export async function prepareLogo(blob: Blob): Promise<PreparedLogo> {
   // Read whole, a 50 MB PNG froze the page and went into the browser's storage, and again with every copy.
   if (blob.size > MAX_FILE_BYTES) throw new LogoError('This file is larger than 20 MB. A logo needs far less: export it smaller, or as an SVG.')
@@ -234,11 +226,7 @@ function colorDistance(a: string, b: string): number {
   return Math.hypot(ca[0] - cb[0], ca[1] - cb[1], ca[2] - cb[2])
 }
 
-/**
- * Share of the logo (0 – 1) that would be hard to see against `background`.
- * Checks individual pixels of its outer edge, so a dark wordmark next to a bright icon is still
- * caught, and white enclosed by the logo (lettering on a badge) is not counted: the canvas never meets it.
- */
+/** Share (0 – 1) of the logo's outer edge hard to see on `background`; per pixel, so a dark part beside a bright one still counts. */
 export function lowContrastShare(logo: PreparedLogo, background: RGB): number {
   const pixels = logo.outline.length ? logo.outline : logo.samples
   if (!pixels.length) return 0

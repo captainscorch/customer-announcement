@@ -24,10 +24,8 @@ import type { Scene } from './types'
 
 /**
  * How a frame gets from the editor's DOM into a canvas.
- * - `element`: Chrome's HTML-in-canvas. The editor is a child of the canvas and
- *   `drawElementImage` paints it, UI and cursors included, in about 3 ms.
- * - `hybrid`: every other browser. Shapes come from tldraw's own SVG export,
- *   overlays from its overlay canvas, the UI from a cached DOM raster.
+ * - `element`: Chrome's HTML-in-canvas `drawElementImage`, UI and cursors included, about 3 ms.
+ * - `hybrid`: other browsers. Shapes from tldraw's SVG export, overlays from its overlay canvas, UI from a cached raster.
  */
 export type CaptureMode = 'element' | 'hybrid'
 
@@ -46,10 +44,7 @@ interface StageOptions {
   settings: Settings
   /** Defaults to `element` where the browser supports it. */
   capture?: CaptureMode
-  /**
-   * Width of the picture in pixels. Defaults to the format's, which is what an
-   * export and a poster take. A preview passes what it covers on screen.
-   */
+  /** Picture width in pixels: the format's for an export, what it covers on screen for a preview. */
   pixelWidth?: number
 }
 
@@ -60,18 +55,11 @@ export interface Stage {
   readonly mode: CaptureMode
   /** Swap the scene or the settings, the logo's ink included. The logo, the format and the theme need a new stage. */
   update(next: { scene?: Scene; settings?: Settings }): void
-  /**
-   * Paint the picture at another width, in pixels. The stage is laid out as
-   * before and only painted larger or smaller, so every size is as sharp as
-   * an export. The canvas changes size with the next paint, never empty.
-   */
+  /** Paint at another pixel width: same layout, so every size is as sharp as an export; never shown empty. */
   resize(pixelWidth: number): void
   /** Show loop position `t`. For playback: returns at once, the canvas follows with the next paint. */
   show(t: number): void
-  /**
-   * Show loop position `t` and resolve when exactly that frame is on the canvas.
-   * For export. Resolves to false if tldraw did not finish rendering in time.
-   */
+  /** For export: resolves once exactly frame `t` is on the canvas, false if tldraw did not render it in time. */
   render(t: number): Promise<boolean>
   /** Where the whole logo stands in the frame on show, as shares of the picture (0 – 1), or null where it is not whole there. */
   logoBox(): { x: number; y: number; w: number; h: number } | null
@@ -90,7 +78,7 @@ export interface StageParts {
   mark: HTMLCanvasElement
   layout: StageLayout
   background: string
-  /** The size the picture is to be painted at, in pixels. The painter gives the canvas that size. */
+  /** The pixel size to paint at; the painter sizes the canvas to it. */
   size(): { width: number; height: number }
 }
 
@@ -100,10 +88,7 @@ export interface Painter {
   dispose(): void
 }
 
-/**
- * Every prepared logo by a number of its own. Two logos whose data URLs are as long and whose
- * colors are the same are still two logos; read by length and colors, the second showed the first.
- */
+/** A number per prepared logo: two logos with equally long data URLs and the same colors are still two. */
 const logoIds = new WeakMap<PreparedLogo, number>()
 let nextLogoId = 1
 function logoId(logo: PreparedLogo | null): number {
@@ -118,18 +103,14 @@ export function stageKey(format: Format, logo: PreparedLogo | null, settings: Se
   return [format.id, logoId(logo), settings.theme, settings.showToolbar].join('|')
 }
 
-/**
- * Mount a real tldraw editor for one format and resolve once it is ready to
- * render frames: mounted, fonts loaded, UI measured.
- */
+/** Mount a tldraw editor for one format; resolves once mounted, fonts loaded and UI measured. */
 export async function mountStage(host: HTMLElement, options: StageOptions): Promise<Stage> {
   const { format, logo } = options
-  // The theme is the one that is set. A running editor cannot change it, so later settings keep this one.
+  // A running editor cannot change its theme: later settings keep this one.
   const { theme } = options.settings
   let scene = options.scene
   let settings: Settings = { ...options.settings, theme }
-  // What a scene gets: the logo in ink where that is set, see `dressed`.
-  // The editor's own setup reads the settings as they are.
+  // Scenes get the logo in ink where that is set; the editor's setup reads the settings as they are.
   const dress = () => dressed(logo, settings)
   let shown = dress()
   const mode: CaptureMode = options.capture ?? (supportsElementCapture() ? 'element' : 'hybrid')
@@ -167,13 +148,10 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   const mark = createMark()
   stage.append(editorHost, mark, cursor)
 
-  // The editor works backstage, out of sight and out of the host's layout: tldraw
-  // measures itself with getBoundingClientRect, so a host that scales its
-  // content (a preview, a dialog) would change the editor's idea of its size.
+  // Out of the host's layout: tldraw measures itself with getBoundingClientRect, so a scaled host would change its size.
   const backstage = document.createElement('div')
   backstage.className = 'engine-backstage'
-  // `inert` keeps focus out, but the stage is the content of a drawable canvas and stays in the
-  // accessibility tree: screen readers would read tldraw's toolbar and name tags once per stage.
+  // `inert` keeps focus out, but a drawable canvas's content stays in the accessibility tree.
   backstage.setAttribute('aria-hidden', 'true')
   let source: HTMLCanvasElement | null = null
   if (mode === 'element') {
@@ -193,7 +171,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   document.body.append(backstage)
   host.append(canvas)
 
-  // The fallback is loaded on demand; it brings a DOM rasteriser and inlined icons.
+  // Loaded on demand: it brings a DOM rasterizer and inlined icons.
   const hybrid = mode === 'hybrid' ? await import('./capture-hybrid') : null
   const assetUrls: TLUiAssetUrlOverrides = hybrid ? { ...baseAssetUrls, icons: hybrid.inlineIconUrls } : baseAssetUrls
 
@@ -230,8 +208,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   setTool(editor, 'draw')
   await nextFrame()
   await nextFrame()
-  // Measured before the badge is placed: the badge stands on Canvas's resting tile, which is laid out round the toolbar.
-  // Every style puts it there, so a feed of announcements shows the badge in one place whatever the style.
+  // Before the badge: it stands where Canvas lays its resting tile round the toolbar, in every style alike.
   const bare = measureFrame(editor, size.width / layout.width, layout.safe)
   const withMark = (box: { x: number; y: number; w: number; h: number } | null) => ({ ...bare, reserved: box ? [box, ...bare.reserved] : bare.reserved })
   const tile = restingTile(editor, bare)
@@ -328,8 +305,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
     },
     logoBox() {
       if (disposed || !shown.logo) return null
-      // The whole logo is an image shape of the logo's asset, uncropped and at full opacity; the largest, if
-      // several are. Measured on the stage as it is drawn, where a scene's plane may be tilted or moved.
+      // The whole logo: the largest uncropped, opaque image shape of its asset, measured as drawn (a plane may tilt).
       const frame = stage.getBoundingClientRect()
       if (!frame.width || !frame.height) return null
       const boxes = editor
@@ -354,13 +330,8 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 }
 
 /**
- * tldraw culls what lies outside its viewport, and an image shape resolves its
- * asset only once it is not culled: a part dragged in from outside the picture,
- * or lying on a neighbouring tile of the Canvas plane, would show as an empty
- * box until its image arrives, frames after it came into view. The stage culls
- * nothing, so every image shape loads its asset when it is created, wherever it
- * is, and the frame it first shows in already has the picture. A video holds a
- * few dozen shapes; rendering the ones out of view costs nothing to speak of.
+ * No culling: tldraw resolves an image's asset only once it is not culled, so a part dragged in from outside would
+ * show as an empty box for frames. A video has a few dozen shapes; drawing those out of view costs next to nothing.
  */
 function keepEveryShapeLive(editor: Editor) {
   const none = new Set<TLShapeId>()
@@ -374,13 +345,7 @@ async function waitFor(condition: () => boolean, timeoutMs: number) {
   while (!condition() && performance.now() < deadline) await nextFrame()
 }
 
-/**
- * The local user: whoever watches the canvas. Their name and colour are in no
- * picture, since the video has no people menu; both are fixed all the same, so
- * a frame never depends on what tldraw would roll per page load. Preferences
- * live in memory, so the stage neither reads nor writes the visitor's tldraw
- * settings.
- */
+/** A fixed local user, so no frame depends on what tldraw rolls per load; in memory, so the visitor's prefs stay untouched. */
 function viewerPreferences(settings: Settings): TLUserPreferences {
   return {
     id: 'local',

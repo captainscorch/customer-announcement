@@ -8,32 +8,18 @@ export const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 /** Progress of `t` through the window [from, to], clamped to 0 – 1. */
 export const span = (t: number, from: number, to: number) => clamp01((t - from) / (to - from))
 
-/**
- * The camera's curve, and tldraw's own default for an animated camera (`EASINGS.easeInOutCubic`):
- * for the Canvas scene's tilt. Its peak is three times its mean speed, which is too much of a
- * spike for a cursor; those take `hand`.
- */
+/** tldraw's default camera easing (`easeInOutCubic`), for Canvas's tilt; peaks at 3× its mean, too spiky for cursors. */
 export const easeInOut = (v: number) => (v < 0.5 ? 4 * v * v * v : 1 - (-2 * v + 2) ** 3 / 2)
 /** Sine in and out: the one fade of a video, the sketch that resolves into the logo. */
 export const easeSine = (v: number) => (1 - Math.cos(Math.PI * v)) / 2
 
-/**
- * How a hand moves a mouse from one place of rest to another: the minimum-jerk
- * curve, `10k³ − 15k⁴ + 6k⁵`, close to `cubic-bezier(0.47, 0, 0.53, 1)`. It
- * starts and stops softer than a cubic ease and peaks at 1.875 times its mean
- * speed instead of 3 times. Every cursor path, pen approach and drag takes it.
- */
+/** A hand from rest to rest: minimum jerk, `10k³ − 15k⁴ + 6k⁵`, peaking at 1.875× its mean (a cubic ease peaks at 3×). */
 export const hand = (v: number) => v * v * v * (10 + v * (6 * v - 15))
 /** The first half of the hand curve: from rest up to full speed. For a cursor that leaves the picture and does not stop at its edge. */
 export const leaving = (v: number) => 2 * hand(v / 2)
 /** The second half: in at full speed and to rest. */
 export const arriving = (v: number) => 2 * hand(0.5 + v / 2) - 1
-/**
- * For what is dragged in from outside the picture: half the way at full
- * speed, then to rest as `arriving` does. It is in motion when it shows up,
- * as a hand that has been pulling it for a while, and takes three quarters of
- * the time a move from rest to rest takes at the same top speed.
- */
+/** Dragged in from outside: half the way at full speed, then to rest; 3/4 the time of a rest-to-rest move at that peak. */
 export const entering = (v: number) => (v < ENTER ? (v / ENTER) * 0.5 : 0.5 + 0.5 * arriving((v - ENTER) / (1 - ENTER)))
 /** The share of its time `entering` goes at full speed: where that speed equals the one `arriving` starts with. */
 const ENTER = 0.5 / (0.5 + 0.5 * 1.875)
@@ -43,22 +29,10 @@ export const steady = (v: number) => v * 0.6 + hand(v) * 0.4
 export const PEAK = { hand: 1.875, steady: 1.35, entering: 0.5 + 0.5 * 1.875 }
 
 /**
- * What the speed setting changes about a hand, in every scene. The loop is
- * 8 s whatever is set, so the setting cannot make a video longer or shorter:
- * it says how the people in it move.
- *
- * - `haste`: the share of the speed limit a cursor travels at. A calm hand
- *   peaks at 70 % of what the eye can follow, a lively one goes up to it.
- * - `swing`: how much of a stroke is swung and how much is drawn evenly, as
- *   the share of the hand curve in the pen's pace. A calm line is almost even
- *   (it peaks 13 % over its mean speed), a lively one sets on, speeds up and
- *   lands (53 % over).
- * - `lift`: seconds the pen stays where it has closed a contour before it
- *   goes on to the next. None for a calm hand, which draws in one flow; a
- *   lively one draws in strokes, with a beat between them.
- *
- * Each scene adds what only it knows: how long the logo stands, and how much
- * the people around the pen do.
+ * How the speed setting changes a hand; the loop stays 8 s.
+ * - `haste`: share of the speed limit a cursor travels at (calm 70 %).
+ * - `swing`: share of the hand curve in the pen's pace (calm peaks 13 % over its mean, lively 53 %).
+ * - `lift`: seconds the pen rests after closing a contour (none when calm).
  */
 export const TEMPO: Record<Settings['speed'], { haste: number; swing: number; lift: number }> = {
   calm: { haste: 0.7, swing: 0.15, lift: 0 },
@@ -99,10 +73,7 @@ export function pointOnPath(points: Pt[], p: number): Pt {
   return points[points.length - 1]
 }
 
-/**
- * The first fraction `p` of a closed loop. The last point is interpolated, so a
- * stroke grows smoothly instead of point by point. At `p = 1` the loop is closed.
- */
+/** The first fraction `p` of a closed loop, its last point interpolated so a stroke grows smoothly. */
 export function partialLoop(points: Pt[], p: number): Pt[] {
   if (p >= 1) return [...points, points[0]]
   const f = clamp01(p) * points.length
@@ -112,11 +83,7 @@ export function partialLoop(points: Pt[], p: number): Pt[] {
   return out
 }
 
-/**
- * Speed limits, in CSS pixels of the stage per second. The stage's short side
- * is 720 CSS pixels, so a 1080p export has 1.5 pixels per CSS pixel and these
- * are the review's figures divided by 1.5.
- */
+/** Speed limits in stage CSS px per second: a 1080p export has 1.5 px per CSS px (short side 720). */
 export const SPEED = {
   /** A cursor on its way somewhere peaks at 1700 px/s in a 1080p export: under 60 px per frame at 30 fps, with air for the arc of its path. */
   cursor: 1700 / 1.5,
@@ -129,9 +96,7 @@ const MIN_MOVE = 0.3
 export const distance = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y)
 
 /**
- * The seconds a move of `length` CSS pixels takes, so that its fastest moment
- * stays under `limit`. Scenes set a move's duration by this instead of by the
- * beat: a long way takes longer, never faster.
+ * The seconds a move of `length` CSS px takes so its peak stays under `limit`: a long way takes longer, never faster.
  *
  * @param peak Peak speed of the move's pace over its mean, see `PEAK`.
  */
@@ -184,12 +149,7 @@ export function along(legs: Leg[], s: number): Pt {
   return at
 }
 
-/**
- * The cross-fade from the sketch to the real logo, 0.4 s in every scene: the
- * logo comes up over the first 70 %, the strokes go over the last 60 %. tldraw
- * itself never fades; this is the one place a video does, as tldraw's own
- * announcement posts do.
- */
+/** The 0.4 s cross-fade from sketch to logo (logo up over the first 70 %, strokes out over the last 60 %); the only fade. */
 export function resolveFade(k: number): { sketch: number; logo: number } {
   return { sketch: 1 - easeSine(span(k, 0.4, 1)), logo: easeSine(span(k, 0, 0.7)) }
 }

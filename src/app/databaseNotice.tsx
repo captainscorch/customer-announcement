@@ -4,12 +4,7 @@ import { useAppToasts } from './toasts'
 
 const ID = 'database'
 
-/**
- * Says when another tab stands in the way of the database, as a toast that stays while it lasts.
- * Blocked: an older version in another tab holds the upgrade up, and the page goes on by itself
- * once that tab is closed. Outdated: a newer version in another tab took over and this page let
- * go of its connection, so only a reload brings it back.
- */
+/** A sticky toast while another tab stands in the way of the database (see `DatabaseState`). */
 export function DatabaseNotice() {
   const toasts = useAppToasts()
 

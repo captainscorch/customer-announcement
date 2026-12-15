@@ -3,14 +3,8 @@ import type { Editor } from 'tldraw'
 export const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
 /**
- * Wait until tldraw has rendered what is in the store. tldraw renders through
- * signals, React and animation frames, an image shape resolves its asset
- * later, and fonts load when first used; a frame captured before that is a
- * frame of the previous state. Two animation frames cover the normal case,
- * then the DOM is checked against the store until it matches.
- *
- * Returns false when the frame did not settle in time. The caller decides
- * whether to use it anyway.
+ * Wait until tldraw has rendered the store: signals, React, frames, image assets and fonts all lag it. Two animation
+ * frames, then the DOM is checked against the store. False if it did not settle in time; the caller decides.
  */
 export async function settle(editor: Editor, root: HTMLElement, timeoutMs = 3000): Promise<boolean> {
   const deadline = performance.now() + timeoutMs

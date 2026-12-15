@@ -46,10 +46,7 @@ export interface WordBreak {
   kind: 'space' | 'case'
 }
 
-/**
- * The strongest word break inside the empty columns from `from` to `to`, or null. A gap matches a break whose
- * space between the letters overlaps it: the recognizer's boxes are a pixel or two off the traced ink.
- */
+/** The strongest word break overlapping the empty columns `from` to `to`; the recognizer's boxes are a pixel or two off. */
 export function breakIn(trace: LogoTrace, from: number, to: number): WordBreak | null {
   const slack = Math.max(2, trace.width * 0.004)
   let best: WordBreak | null = null
@@ -65,11 +62,7 @@ const TRACE_SIZE = 1000
 const THRESHOLD = 128
 /** Colours closer than this (RGB distance) share one palette entry. */
 const COLOR_MERGE_DISTANCE = 40
-/**
- * How many of a logo's colours the pen has. Four used to be all, one row of tldraw's colour grid, and a logo of ten
- * colours was drawn in the nearest of its four most used ones: an orange part in brown. The style panel is not in the
- * picture, so nothing shows how many there are.
- */
+/** How many of a logo's colors the pen has: fewer would draw a part in a neighbor's color, and no panel shows the count. */
 export const MAX_LOGO_COLORS = 12
 
 export function traceLogo(image: HTMLCanvasElement): LogoTrace {

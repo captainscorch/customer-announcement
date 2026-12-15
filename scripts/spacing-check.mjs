@@ -1,13 +1,12 @@
-// How the people on frame 0 stand around the logo, in every style, format and logo: the gap from each cursor and name
-// tag to the logo's ink, in pixels of the export and in clear spaces, and whether any of them lies on the caption, the
-// badge, the license notice or the toolbar. Writes a table and a contact sheet per style, worst frames first.
+// Frame 0 spacing in every style, format and logo: each cursor's and tag's gap to the logo's ink, and any overlap with
+// the chrome. Writes a table and a contact sheet per style, worst frames first.
 //
 //   node scripts/spacing-check.mjs <out-dir> [--scenes=sketch,together,canvas,connect] [--formats=landscape,...]
 //                                  [--logos=google,replit] [--logo-dir=/path/to/logos] [--captions=off,on]
 //                                  [--settings='{"showTldrawMark":true}'] [--sheet=24] [--pages=3]
 //
-// Without --logos every sample logo is checked; --logo-dir adds every SVG and PNG of a folder (see motion-check.mjs).
-// The caption, when on, is "Welcome to tldraw, Acme". Needs `npm run dev` (or ENGINE_URL).
+// Without --logos every sample logo is checked; --logo-dir adds a folder's SVGs and PNGs. Caption on is
+// "Welcome to tldraw, Acme". Needs `npm run dev` (or ENGINE_URL).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -75,7 +74,6 @@ try {
   await Promise.all(Array.from({ length: pages }, worker))
   rows.sort((a, b) => severity(a) - severity(b))
 
-  // The table: one line per frame, its nearest cursor and what is wrong with it.
   const csv = ['scene,format,logo,caption,clear_px,nearest,nearest_gap_px,nearest_ratio,farthest,farthest_ratio,flags']
   const md = ['| style | format | logo | caption | clear | nearest | gap | × clear | farthest × clear | flags |', '|---|---|---|---|---:|---|---:|---:|---:|---|']
   for (const row of rows) {
@@ -90,7 +88,6 @@ try {
   fs.writeFileSync(path.join(outDir, 'spacing.csv'), csv.join('\n') + '\n')
   fs.writeFileSync(path.join(outDir, 'spacing.md'), md.join('\n') + '\n')
 
-  // One contact sheet per style: its worst frames, four to a row.
   const sheetPage = await browser.newPage()
   for (const scene of scenes) {
     const worst = rows.filter((row) => row.scene === scene && row.still).slice(0, sheetSize)

@@ -1,8 +1,4 @@
-/*
- * App layout on top of tldraw.css. Every color, radius, space and shadow is one of tldraw's
- * tokens (`--tl-*`), set on `.tl-container` by the theme class that AppShell puts there, so the
- * dark theme needs no rules of its own. Classes with the `tlui-` prefix are tldraw's.
- */
+/* App layout on top of tldraw.css. Only tldraw tokens (`--tl-*`), so the dark theme needs no rules of its own. */
 
 html,
 body,
@@ -71,10 +67,8 @@ body {
 /* ── Buttons ── */
 
 /*
- * The main action, as tldraw.com's `._ctaButton`: its blue (`--tl-color-primary`) in a layer behind
- * the label, and on hover tldraw.com's `--tla-color-primary-hover` in its place. The values are
- * tldraw.com's own (`useUITheme` stylesheet, `.tla-theme__light` and `.tla-theme__dark`). tldraw.com
- * defines no pressed colour for it, so a pressed button keeps the hover colour.
+ * The main action, as tldraw.com's `._ctaButton`, with tldraw.com's hover values (`.tla-theme__*`).
+ * tldraw.com defines no pressed color, so a pressed button keeps the hover color.
  */
 .tl-theme__light {
   --tla-color-primary-hover: #3a88ee;
@@ -119,10 +113,7 @@ body {
   min-width: 168px;
 }
 
-/*
- * A menu item that destroys something: red like tldraw's danger button, and a red wash where a plain
- * item has tldraw's gray one. tldraw's own menus show such items like any other.
- */
+/* A destructive menu item: red like tldraw's danger button, with a red wash instead of the gray one. */
 .ca-menu-danger,
 .ca-menu-danger .tlui-button__label {
   color: var(--tl-color-danger);
@@ -133,12 +124,9 @@ body {
 }
 
 /*
- * Hold to confirm. The fill has the shape of the item's wash and grows from the leading edge for as
- * long as the hold takes; let go, and it runs back quickly. The fill's own rounded box is the item's
- * shape; a straight clip uncovers it, so the growing edge stays square and only the item's corners
- * are round. The item's radius is concentric with the menu's: the menu's radius less the 4 px the
- * wash stands in from the menu's edge, as tldraw's items are. With reduced motion it fades in in
- * place instead of sweeping.
+ * Hold to confirm: the wash fills from the leading edge for the length of the hold. A straight clip
+ * uncovers a rounded box, so the growing edge stays square. The radius is the menu's less the 4 px
+ * inset, concentric as tldraw's items are. Reduced motion fades instead of sweeping.
  */
 .ca-hold {
   --ca-hold-radius: calc(var(--tl-radius-3) - 4px);
@@ -206,12 +194,9 @@ body {
 }
 
 /*
- * Toasts stand in the bottom right corner, tldraw's 8 px from both edges. tldraw's viewport keeps
- * 64 px free below them, the room of the bar at the bottom of its editor, and lists them in a
- * column. Here they lie on one another in one cell of a grid, which also makes them all as wide as
- * the widest. In the editor the corner is the end of the transport's row, so a toast shares the
- * row's baseline; without room after the zoom button the app lifts the stack above the row
- * (`--ca-toasts-lift`, see AppToastsProvider).
+ * Toasts in the bottom right corner, tldraw's 8 px from both edges, stacked in one grid cell so all
+ * are as wide as the widest. In the editor they share the transport row's baseline; without room
+ * after the zoom button the stack lifts above it (`--ca-toasts-lift`, AppToastsProvider).
  */
 .ca-app .tlui-toast__viewport {
   display: grid;
@@ -220,13 +205,9 @@ body {
 }
 
 /*
- * A toast: tldraw's toast panel as one row of 40 px. Title, the action as a text button, and a
- * close button with tldraw's cross.
- *
- * The stack: `--ca-toast-behind` counts a toast's place from the front, 0 for the newest. Closed,
- * each toast behind stands 8 px higher and 5 % narrower than the one before it, so its upper edge
- * shows, and only the first three do. Open, while the stack is pointed at or has the focus, every
- * toast has its own place, 8 px above the next. `--ca-toast-open` is 0 or 1 for the two states.
+ * tldraw's toast panel as one 40 px row. `--ca-toast-behind` is the place from the front (0 newest).
+ * Closed, each one behind is 8 px higher and 5 % narrower, and only three show; open (hover or
+ * focus, `--ca-toast-open` 1) each has its own place, 8 px above the next.
  */
 .ca-toast {
   --ca-toast-open: 0;
@@ -321,11 +302,7 @@ body {
   font-weight: 500;
 }
 
-/*
- * tldraw's 40 px icon button at the end of the row. Its hover shape is a square 4 px inside the
- * toast's top, end and bottom, with the radius that makes its corners concentric with the toast's:
- * the toast's 9 px less those 4.
- */
+/* tldraw's 40 px icon button; its hover square sits 4 px in, radius 9 − 4 px to stay concentric. */
 .ca-toast__close.tlui-button {
   flex-shrink: 0;
   margin-left: calc(-1 * var(--tl-space-2));
@@ -336,10 +313,7 @@ body {
   border-radius: calc(var(--tl-radius-3) - 4px);
 }
 
-/*
- * A menu of options with a check on the one in use, see MenuPicker. As wide as its options, not
- * as a menu of commands.
- */
+/* MenuPicker's options: as wide as the options, not as a menu of commands. */
 .ca-menu--picker > .tlui-menu__group {
   min-width: 120px;
 }
@@ -372,10 +346,7 @@ body {
   max-height: min(372px, var(--radix-dropdown-menu-content-available-height));
 }
 
-/*
- * A menu under a trigger that spans its column is as wide as the trigger looks: the button's
- * hover shape, which tldraw insets by 4px on each side.
- */
+/* As wide as the trigger looks: its hover shape, which tldraw insets 4 px on each side. */
 .ca-menu--fill {
   width: calc(var(--radix-dropdown-menu-trigger-width) - 8px);
 }
@@ -432,8 +403,7 @@ body {
   overflow-y: auto;
 }
 
-/* The box a drag on the empty dashboard draws: tldraw's brush (`brushFill`, `brushStroke` in its themes), gray
-   like the one on the canvas, so the tool stays apart from the blue of what it selects. */
+/* tldraw's brush colors (`brushFill`, `brushStroke`): gray, apart from the blue of what it selects. */
 .ca-marquee {
   position: absolute;
   z-index: 2;
@@ -448,12 +418,8 @@ body {
 }
 
 /*
- * The bar follows tldraw.com's top-left panel: the name stands in the corner where tldraw.com has
- * its wordmark, and the menu is behind three dots after it. The metrics are that panel's: 40 px
- * controls 4 px from the top, the menu button drawn 4 px into the name's trailing space, its dots
- * in the quiet text color until it is pointed at or open. Two values are the dashboard's own: the
- * panel is 4 px from the side, as far as from the top (tldraw.com has 2 px), and the name starts
- * 12 px in, on the leading edge of the cards below (tldraw.com's wordmark has 10 px).
+ * tldraw.com's top-left panel: 40 px controls 4 px from the top, the menu's dots after the name.
+ * Own values: 4 px from the side (tldraw.com 2 px) and the name 12 px in, on the cards' edge.
  */
 .ca-dashboard__bar {
   position: sticky;
@@ -573,11 +539,7 @@ body {
   background: hsl(240, 5%, 6.5%);
 }
 
-/*
- * In the dark app a dark video's thumbnail is nearly the color of the page. A hairline in tldraw's
- * divider color marks its edge; it lies over the picture, whose own edge is the canvas. Below, the
- * thumbnail has its divider already.
- */
+/* In the dark app a dark thumbnail nearly matches the page: a hairline in the divider color marks it. */
 .tl-theme__dark .ca-card__thumb::after {
   content: '';
   position: absolute;
@@ -620,10 +582,7 @@ body {
   white-space: nowrap;
 }
 
-/*
- * The card's menu, over the two lines of text and centered on them. It is tldraw's icon button as it
- * comes: 40 px, with the 32 px hover square that every icon button of tldraw has.
- */
+/* tldraw's 40 px icon button as it comes, centered on the two lines of text. */
 .ca-card__menu {
   position: absolute;
   inset-inline-end: 0;
@@ -633,10 +592,7 @@ body {
   height: calc(2 * 1.6em + 2 * var(--tl-space-3));
 }
 
-/*
- * Selecting videos to export together. A selected card has tldraw's selection outline, and every card a check in
- * its corner, as a list of files has: empty until the card is in the selection.
- */
+/* Selecting: tldraw's selection outline on a selected card, a check in every card's corner. */
 .ca-card[data-selected] {
   box-shadow:
     0 0 0 2px var(--tl-color-selected),
@@ -720,10 +676,7 @@ body {
   margin-top: var(--tl-space-3);
 }
 
-/*
- * The first visit. One large place to drop a logo, and under it, smaller, the three styles as
- * cards. Both as wide as three small cards.
- */
+/* The first visit: a large drop place and the style cards under it, both three cards wide. */
 .ca-start {
   display: flex;
   flex-direction: column;
@@ -734,10 +687,8 @@ body {
 }
 
 /*
- * The place to drop a logo, as a piece of tldraw's canvas on one of its panels: the dots of its
- * grid, the panel's shadow instead of a dashed upload box, and the plus of the "New video" card
- * with the cursor that draws it. While a file is held over the window it is framed in tldraw's
- * selection color, as a shape that takes a drop. It follows the app's theme.
+ * A piece of tldraw's canvas on a panel instead of a dashed upload box. While a file is held over
+ * the window it is framed in the selection color, as a shape that takes a drop.
  */
 .ca-start__zone {
   display: flex;
@@ -812,10 +763,7 @@ body {
   color: var(--tl-color-text-3);
 }
 
-/*
- * One row for as many styles as fit at 148 px or more: three, and four as well. More wrap into
- * rows of the same width, and the cards of a row share its space.
- */
+/* As many styles per row as fit at 148 px or more; more wrap into rows of the same width. */
 .ca-app .ca-start__styles ul {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
@@ -849,10 +797,7 @@ body {
   inset: 0;
 }
 
-/*
- * The first card of the grid: a new video. A card like the others, as one button. Its canvas is
- * light like a new video's, in either theme of the app.
- */
+/* "New video": one button; its canvas is light like a new video's, in either app theme. */
 .ca-card__button {
   display: block;
   width: 100%;
@@ -875,11 +820,7 @@ body {
   padding-inline-end: var(--tl-space-4);
 }
 
-/*
- * The plus on the canvas, in the canvas's own units (320 × 180). Two strokes in tldraw's draw
- * style, black on the light canvas, and the cursor that draws them, in the app's accent.
- * Where it stands and when the cursor draws it is set below, per place.
- */
+/* The plus in the canvas's units (320 × 180): two draw-style strokes and the cursor drawing them. */
 .ca-plus {
   position: absolute;
   inset: 0;
@@ -908,10 +849,7 @@ body {
   transform: translate(178px, 100px);
 }
 
-/*
- * On the "New video" card the plus is there at rest, on the dots of tldraw's grid. Pointed at or
- * focused, the cursor comes in and draws it once more: across, then down, then it steps aside.
- */
+/* On the card the plus rests; hovered or focused, the cursor draws it again: across, down, aside. */
 .ca-card--new .ca-plus {
   opacity: 1;
 }
@@ -928,10 +866,7 @@ body {
 .ca-card__grid {
   position: absolute;
   inset: 0;
-  /*
-   * The dots cover the whole canvas, edge to edge as on the empty dashboard's drop zone, and thin
-   * out only around the plus.
-   */
+  /* Dots edge to edge, thinning out only around the plus. */
   background-image:
     radial-gradient(ellipse 28% 36% at center, hsl(210, 20%, 98%) 45%, transparent),
     radial-gradient(circle, hsla(0, 0%, 0%, 0.16) 1px, transparent 1.25px);
@@ -939,11 +874,7 @@ body {
     100% 100%,
     12px 12px;
   background-position: center;
-  /*
-   * Everywhere but on the still's toolbar, which stands on the canvas, not under the dots: a hole
-   * the toolbar's size, 31 to 69 % across and 84 to 96 % down (measured on the still, with its
-   * shadow and a little air).
-   */
+  /* A hole for the still's toolbar: 31–69 % across, 84–96 % down (measured, with its shadow). */
   mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
   mask-size:
     100% 100%,
@@ -983,11 +914,7 @@ body {
   }
 }
 
-/*
- * The plus where it stands alone, on the empty dashboard and while a file is held over the window:
- * it is there from the start, in the color of the text. On the empty dashboard the cursor comes
- * and draws it once more when the place is pointed at or focused.
- */
+/* The plus alone (empty dashboard, file held over the window), in the text color. */
 :is(.ca-start__zone, .ca-drop) .ca-plus {
   position: static;
   width: 132px;
@@ -1032,9 +959,8 @@ body {
 }
 
 /*
- * A file is held over the dashboard. The page steps back, a frame in tldraw's selection color
- * marks it as what takes the drop, as around a shape that takes one, and a panel says what a drop
- * does. It is the only thing under the pointer then, so the app hears when the file leaves the window.
+ * A file held over the dashboard: framed in the selection color, with a panel saying what a drop
+ * does. It is the only thing under the pointer, so the app hears when the file leaves the window.
  */
 .ca-drop {
   position: fixed;
@@ -1136,11 +1062,7 @@ body {
   scrollbar-color: var(--tl-color-muted-1) transparent;
 }
 
-/*
- * The export section stays put under the list, which ends at its top edge. Its line is there
- * always, like the divider between any two sections; a soft shadow shows only while settings
- * continue underneath it, as an edge the list runs under.
- */
+/* The export section stays under the list; a shadow shows only while settings scroll beneath it. */
 .ca-sidebar__footer {
   position: relative;
   flex-shrink: 0;
@@ -1362,10 +1284,8 @@ body {
 }
 
 /*
- * Marks under the track: a tick where the thumb's center is at that value, a letter under it. The
- * tick is part of the button, so the whole mark is one target. Under the letters there is tldraw's
- * 8 px before the next row's shape begins, so a row that follows is as far from the letters as it
- * is from another row's label.
+ * Marks under the track: tick and letter in one button, so the mark is one target. tldraw's 8 px
+ * below the letters keeps the next row as far away as from another row's label.
  */
 .ca-slider__marked {
   position: relative;
@@ -1584,10 +1504,8 @@ body {
 }
 
 /*
- * The row of the logo in use. Its shape shows while a file is held over it, and is set in from the
- * sidebar's edges by 4 px, like the hover shape of every row here. The thumbnail lies 4 px inside
- * it on three sides, so the shape's corners are the thumbnail's with those 4 px added, and both
- * arcs share a center. "Replace" stays where the controls of the other rows end.
+ * The logo row: its shape (4 px in, like every hover shape) shows while a file is held over it. The
+ * thumbnail sits 4 px inside, so its radius plus 4 px keeps both arcs concentric.
  */
 .ca-logo__file {
   display: flex;
@@ -1772,11 +1690,9 @@ body {
 }
 
 /*
- * The selected format tab has one highlight that slides to the tab that was picked: the preview
- * changes with it, so the eye is led there. Shape and color are those of tldraw's own highlight
- * (`.tlui-button[data-isactive]::after`), which the tabs themselves no longer draw. Short, and not
- * at all with reduced motion. Only these tabs: tldraw's interface is crisp on purpose, and every
- * other row of choices keeps its static highlight.
+ * One highlight slides to the picked format tab, leading the eye to the changed preview. tldraw's
+ * own (`.tlui-button[data-isactive]::after`) is turned off on these tabs. Only here, since tldraw's
+ * UI is crisp on purpose; none with reduced motion.
  */
 .ca-tabs .tlui-row {
   position: relative;
@@ -1958,10 +1874,7 @@ body {
   gap: var(--tl-space-2);
 }
 
-/*
- * A logo lost on its canvas, said over the preview: a panel at the viewport's top, above the
- * frames, as tldraw's own toasts stand over its canvas. The frame stays visible and playable.
- */
+/* A logo lost on its canvas: a panel at the viewport's top; the frame stays visible and playable. */
 .ca-stage__notice {
   position: absolute;
   top: var(--tl-space-4);
@@ -2173,11 +2086,7 @@ body {
 
 /* ── Narrow windows ── */
 
-/*
- * Below 760 px (COMPACT_BELOW in useCompact.ts) the app only shows what is there: the videos, and
- * one of them playing, with its download. What makes or changes a video is not rendered at all;
- * these rules lay out what is left.
- */
+/* Below 760 px (COMPACT_BELOW) only viewing and downloading are rendered; these rules lay that out. */
 .ca-app .ca-compact-note {
   padding: 0 var(--tl-space-4) var(--tl-space-4);
   color: var(--tl-color-text-3);
@@ -2247,8 +2156,7 @@ body {
   }
 }
 
-/* tldraw's license notice, live over the preview (LicenseNotice in Stage.tsx). The SDK's own rules
-   place and style it; this only lifts it above the safe zone's lines, as in the editor. */
+/* LicenseNotice (Stage.tsx): the SDK's own rules place it; this only lifts it above the safe zone. */
 .ca-app .ca-license-notice {
   z-index: 3 !important;
 }
@@ -2263,8 +2171,7 @@ body {
   pointer-events: none;
 }
 
-/* tldraw's selection round the logo in the preview: the selection color's 1.5 px outline and its
-   8 px square corner handles, filled with the canvas color (SelectionForegroundOverlayUtil). */
+/* tldraw's selection (SelectionForegroundOverlayUtil): 1.5 px outline, 8 px handles in the canvas color. */
 .ca-logo-selection {
   position: absolute;
   box-shadow: 0 0 0 1.5px var(--tl-color-selection-stroke);

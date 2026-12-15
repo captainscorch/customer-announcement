@@ -3,8 +3,8 @@ import { halves, hasCleanCut, isCleanColumn } from '../../src/engine/scenes/canv
 import { breakIn } from '../../src/engine/trace'
 import { breakAfter, gapAfter, letters, makeTrace, type Shape } from './fixtures'
 
-// Every fake wordmark here is eight 20 × 40 letters, 6 px apart unless a test widens a gap. The usual letter gap is
-// then 6 px, a gap of 18 px (3×) is a mark beside its wordmark, and the contours are numbered like the letters.
+// Fake wordmarks: eight 20 × 40 letters 6 px apart, contours numbered like the letters; an 18 px (3×) gap is a mark
+// beside its wordmark.
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
 
 describe('a wordmark without a reading', () => {

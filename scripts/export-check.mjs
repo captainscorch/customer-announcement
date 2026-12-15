@@ -1,15 +1,11 @@
-// Drives the real app in headless Chrome: creates a video, picks a sample logo
-// and a style, plays the live preview, ticks the formats and exports. The
-// downloads land in <out-dir>: one zip named after the video, unpacked there for
-// the check. Exits with 1 if the page logged an error.
+// Drives the app in headless Chrome: a video from a sample logo, live preview, formats, export. The zip lands in
+// <out-dir>, unpacked for the check. Exits with 1 if the page logged an error.
 //
 //   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,portrait,square]
 //                                 [--play=8] [--video=MP4|WebM] [--image=PNG|WebP]
 //
-// Check the files with:
 //   ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration <file>
-// A WebM does not store its frame count; count them with -count_frames and read nb_read_frames
-// and format=duration.
+// A WebM stores no frame count: use -count_frames and read nb_read_frames.
 import fs from 'node:fs'
 import path from 'node:path'
 import { unzipSync } from 'fflate'
@@ -23,7 +19,6 @@ const style = option('style', 'Sketch')
 // One whole loop by default: most of a loop is the logo standing still.
 const playSeconds = Number(option('play', '8'))
 const formats = option('formats', 'landscape,portrait,square').split(',')
-// The file type as the "Export as" menu names it.
 const video = option('video', 'MP4')
 const image = option('image', 'PNG')
 // The order of FORMATS in src/lib/types.ts, which is the order of the switches.
@@ -63,7 +58,7 @@ try {
   await page.waitForSelector('.ca-dashboard')
   await clickText('.ca-dashboard__bar .ca-solid', 'New video')
   await page.waitForSelector('[role="dialog"] input')
-  // The title names the card and the exported files. The customer's name in the video follows the logo.
+  // The title names the card and the files; the name in the video follows the logo.
   await page.keyboard.type(logo)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.ca-editor')
@@ -88,8 +83,7 @@ try {
   const shownFormat = () =>
     page.$eval('[data-testid^="format-tab."][data-state="on"]', (el) => el.dataset.testid.replace('format-tab.', '')).catch(() => 'none')
 
-  // A format that gets ticked has to become the previewed one, and unticking it falls back.
-  // The probe is a format that is neither asked for nor ticked already.
+  // Ticking a format previews it, unticking falls back; the probe is a format neither asked for nor ticked.
   const ticked = await (await switches()).evaluate((toggles) => toggles.map((el) => el.getAttribute('aria-checked') === 'true'))
   const probe = FORMAT_IDS.find((id, i) => !formats.includes(id) && !ticked[i])
   // An export of every format leaves none to probe with.
@@ -104,7 +98,6 @@ try {
   await wait(2500)
   await page.screenshot({ path: path.join(outDir, 'editor.png') })
 
-  // The live preview has to advance: the clock runs and the picture changes.
   if (playSeconds > 0) {
     const sample = () =>
       page.evaluate(() => {
@@ -136,7 +129,6 @@ try {
     if (seen.size < 3 || new Set(times).size < 3) throw new Error('The live preview does not advance.')
   }
 
-  // The file type, from the menu beside "Export as".
   const pick = async (title, label) => {
     await page.click(`.ca-sidebar__footer button[aria-label^="${title} —"]`)
     await page.waitForSelector('[role="menuitemradio"]')

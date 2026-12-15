@@ -26,35 +26,19 @@ import type { Pt } from '../trace'
 import type { Scene } from '../types'
 
 /**
- * Sketch: on an empty tldraw canvas the draw tool traces the logo contour by
- * contour in the logo's own colours, closed shapes take tldraw's pattern fill,
- * the sketch resolves into the real logo (an image shape) and holds. Then the
- * round is undone: the image gives way to the sketch again, and the strokes
- * come off one by one, last drawn first, the way they do under a held Cmd+Z.
- * On the empty canvas the next round begins.
+ * Sketch: on an empty canvas the draw tool traces the logo contour by contour in its own colours, closed shapes
+ * take tldraw's pattern fill, and the sketch resolves into the real logo (an image shape) and holds. Then tldraw's
+ * history takes the round back as a held Cmd+Z would: the image gives way to the sketch, and the strokes come off,
+ * last drawn first (`showUndone`). The changes are whole strokes, which read on a phone.
  *
- * The loop is the scene's own idea run backwards: draw forward, undo back. It
- * is tldraw's history that takes the round back, see `showUndone`. Nothing
- * moves fast and nothing is cut by the edge of the picture; the changes are
- * whole strokes, which read on a phone.
- *
- * Everything on screen is tldraw: draw shapes, an image shape, the tool and
- * style state, the draw tool's cursor and the history. The one thing tldraw
- * would not do by itself is the 0.4 s in which the sketch resolves into the
- * image. The scene only decides what the store holds at loop position t.
+ * Everything is tldraw except the 0.4 s in which the sketch resolves into the image. The scene only decides what
+ * the store holds at loop position t.
  */
 
 /**
- * Seconds of the video, by speed setting. Second 0 is the poster frame: the
- * finished logo. `reset` is the first undo, `holdFrom` the second the logo
- * stands finished again; between the two the round is taken back and drawn
- * anew, which is most of the loop. The logo so stands for 2.0 to 2.6 s in
- * one run across the loop's seam, the lead-in before the reset included:
- * long enough to read it, short enough that a feed does not show a still.
- *
- * A calm video gives the logo the longest look and a lively one the
- * shortest. The pen has about the same time for the strokes in all three,
- * and what tells them apart is how it uses it, see `TEMPO`.
+ * Seconds by speed setting. Second 0 is the poster frame, the finished logo. `reset` is the first undo, `holdFrom`
+ * the second the logo stands finished again. The logo stands 2.0 to 2.6 s across the seam: long enough to read, short
+ * enough that a feed does not show a still. The pen has about the same time in all three; `TEMPO` tells them apart.
  */
 const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
   calm: { reset: 1.2, holdFrom: 6.6 },
@@ -63,11 +47,9 @@ const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
 }
 
 /**
- * The rewind, in frames of the video. The first undo brings the sketch back
- * and stands for as long as a held key waits before it repeats. Then the key
- * repeats: a stroke every second frame, every frame for a logo of more than
- * nine contours, and several per frame once that would take longer than
- * `window`.
+ * The rewind, in frames. The first undo brings the sketch back and stands as long as a held key waits before it
+ * repeats; then a stroke comes off every second frame (every frame above nine contours), several per frame once that
+ * would take longer than `window`.
  */
 const REWIND = { wait: 5, window: 18 }
 /** The rewind of a logo with more to draw than the pen has time for: a shorter wait, and the strokes off within 8 frames. */
@@ -75,11 +57,7 @@ const RUSHED = { wait: 3, window: 8 }
 
 /** The first stroke starts 0.18 s after the canvas is empty, and half a second to a second after the first undo. */
 const DRAW_FROM = { gap: 0.18, earliest: 0.5, latest: 0.95, rushedGap: 0.1, rushed: 0.35 }
-/**
- * The pen sets out for the first stroke while the strokes come off: 0.4 s
- * after the first undo, or earlier where the way is long, in the lead-in if
- * it has to. Around the loop's seam it rests.
- */
+/** The pen sets out while the strokes come off: 0.4 s after the first undo, earlier for a long way. Around the seam it rests. */
 const APPROACH = { latest: 0.4 }
 /** The shortest the finished logo stands, across the loop's seam: long enough to read it, as in every scene. */
 const SHORTEST_HOLD = 2
@@ -111,9 +89,9 @@ export const sketch: Scene = {
     // How fast this hand moves the pen when it is not drawing.
     const limit = SPEED.cursor * TEMPO[settings.speed].haste
 
-    // ── The pen's way: rest → first point → strokes → rest. While the logo stands, the pen stands beside it. ──
-    // The way in is timed for the first contour, then for the one the plan starts with, where that is further: a plan
-    // may leave the first contour out or start with a counter.
+    // ── The pen's way: rest → first point → strokes → rest; while the logo stands, the pen stands beside it ──
+    // The way in is timed for the farther of the first contour and the plan's start (a plan may skip it or start with a
+    // counter).
     const first = count ? toPage(fitted.contours[0].points[0]) : layout.rest
     const waiting = layout.rest
     const setsOut = (to: Pt) => Math.max(SEAM, Math.min(beats.reset + APPROACH.latest, beats.drawFrom - travelTime(waiting, to, undefined, limit)))
@@ -124,9 +102,8 @@ export const sketch: Scene = {
       const approach = setsOut(start)
       return approach < guess.approach ? draw(approach) : guess
     }
-    // Every shape is drawn whole, counters included. Where the pen has no time for that, the time is taken first from
-    // the pauses (the key repeats faster, the pen sets on sooner), then from the hold, down to its shortest, and only
-    // then does the pen go faster, by as little as it takes.
+    // Every shape is drawn whole, counters included. Short of time, the pauses give first (faster key repeat, earlier
+    // start), then the hold down to its shortest; only then does the pen go faster, by as little as it takes.
     let { approach: approachFrom, strokes } = plan()
     for (const tighter of [{ rushed: true, shortHold: false }, { rushed: true, shortHold: true }]) {
       if (drawsWhole(strokes)) break
@@ -135,8 +112,7 @@ export const sketch: Scene = {
     }
     if (!drawsWhole(strokes)) ({ approach: approachFrom, strokes } = plan(fastestPen(fitted, [beats.drawFrom, beats.penTo, settings.speed, settings.strokeSize, settings.fill], (pen) => drawsWhole(plan(pen).strokes))))
     const last = strokes.length ? toPage(strokes[strokes.length - 1].end) : layout.rest
-    // With a caption the pen is done sooner and writes it: the text tool, a click where the line will stand, the keys.
-    // It may still be writing while the sketch resolves, and is done, caret and all, before the loop's seam.
+    // With a caption the pen stops sooner and types it, maybe while the sketch resolves; done before the seam.
     const line = layout.caption && caption ? captionClick(layout.caption) : null
     const click = beats.penTo + (line ? travelTime(last, line, undefined, limit) : 0)
     const typing = line ? planTyping(caption, click, LOOP_SECONDS - SEAM - 0.05 - travelTime(line, layout.rest, undefined, limit)) : null
@@ -195,8 +171,8 @@ export const sketch: Scene = {
       shapes.push(...written(s < beats.reset ? Infinity : s))
     }
 
-    // ── Pointer: at rest beside the logo, to the first point, along the strokes, back to rest ──
-    // The strokes' times are summed up, so the last one may end a rounding error before `drawTo`.
+    // ── Pointer: at rest, to the first point, along the strokes, back to rest ──
+    // The strokes' summed times may end a rounding error before `drawTo`.
     const penUp = strokes.length ? Math.min(beats.penTo, strokes[strokes.length - 1].drawTo) : beats.penTo
     const writing = !!typing && s >= beats.penTo && s < free
     let pointer: Pt
@@ -209,8 +185,7 @@ export const sketch: Scene = {
     if (rewinding) {
       // The asset is not part of the round: it was on the page before the first stroke.
       writeFrame(editor, () => void finished(1))
-      // What tldraw's history holds after the round: a stopping point and a shape for every stroke, with its fill,
-      // then the step that made the sketch the logo.
+      // tldraw's history after the round: a stopping point, a shape per stroke with its fill, then the resolve.
       const entries = roundSteps(strokes).map((step) => () => {
         editor.createShapes(step.strokes.map((item) => stroke(item, item.contour.points, true, 1)))
       })
@@ -244,11 +219,9 @@ const pens = new WeakMap<object, Map<string, number>>()
 const PEN_MOST = SPEED.cap * 0.97
 
 /**
- * The slowest pen, at or above `PEN_LIMIT`, at which `whole` holds: found once
- * per logo and window, in steps of 5 CSS px a second, so the plan is the same
- * from one frame to the next. Never faster than `PEN_MOST`: a logo of very many
- * parts that is not whole even then is drawn as the planner reduces it, with
- * its smallest shapes left to the real logo, and the pen stays under the cap.
+ * The slowest pen, at or above `PEN_LIMIT`, at which `whole` holds: found once per logo and window in steps of
+ * 5 CSS px/s, so the plan is the same every frame. Never faster than `PEN_MOST`: a logo of very many parts is drawn
+ * as the planner reduces it, its smallest shapes left to the real logo.
  */
 function fastestPen(fitted: object, key: unknown[], whole: (limit: number) => boolean): number {
   let known = pens.get(fitted)
@@ -302,7 +275,7 @@ interface Beats {
   rewind: typeof REWIND
 }
 
-/** With a caption the pen gives up to this much of its time to writing it; what the caption needs beyond that, it gets while the sketch resolves and after. */
+/** With a caption the pen gives up to this much of its time to it; the rest of the writing happens while the sketch resolves. */
 const WRITING = 0.9
 
 function beatsOf(count: number, speed: Settings['speed'], caption = '', rushed = false, shortHold = false): Beats {

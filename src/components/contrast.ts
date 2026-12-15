@@ -9,9 +9,8 @@ interface ContrastProblem {
 }
 
 /**
- * A logo that is light on the light canvas, or dark on the dark one, and what can be done about it: the preview's
- * notice and the export dialog say the same. Drawing it in one color keeps the canvas that was chosen, so it is the
- * one suggested; it is offered only for a logo of one color (`canInk`). Null when the logo can be seen.
+ * A logo lost on its canvas and the ways out, shared by preview notice and export dialog. Inking is
+ * suggested first since it keeps the chosen canvas (one-color logos only). Null when visible.
  */
 export function contrastProblem(logo: PreparedLogo | null, settings: Settings): ContrastProblem | null {
   const about = logoNotice(logo, settings)

@@ -4,24 +4,14 @@ import { capturePlane, capturePlaneUi } from './scenes/canvas-plane'
 import type { Painter, StageParts } from './stage'
 
 /**
- * The fallback for browsers without HTML-in-canvas. A frame is composed from
- * what tldraw can hand over itself:
- *
- * 1. shapes: tldraw's own SVG export of the viewport, rasterised
- * 2. overlays (scribbles, collaborator cursors, selection): its overlay canvas
- * 3. UI: a DOM raster, cached until the UI's markup changes
- * 4. the tldraw badge and the local cursor image
- *
- * It is slower than the HTML-in-canvas path and not pixel-identical to it:
- * pattern fills rasterise slightly differently.
+ * The fallback without HTML-in-canvas: shapes from tldraw's SVG export, overlays from its overlay canvas, UI from a
+ * DOM raster cached until its markup changes, then badge and cursor. Slower, and pattern fills differ slightly.
  */
 
 /** How far tldraw's editor dims a shape that is being erased. Its SVG export does not, so this path does. */
 const ERASING_OPACITY = 0.32
 
-// tldraw draws its UI icons as CSS masks on an SVG sprite. A DOM rasteriser
-// cannot load that file from inside its SVG, so this path hands tldraw the same
-// icons as data URLs instead.
+// tldraw's UI icons are CSS masks on an SVG sprite a DOM rasterizer cannot load: they go in as data URLs.
 const rawIcons = import.meta.glob<string>('../../node_modules/@tldraw/assets/icons/icon/*.svg', {
   query: '?raw',
   import: 'default',
@@ -154,8 +144,7 @@ export function createHybridPainter({ editor, canvas, stage, cursor, mark, layou
 }
 
 async function decodeSvg(svg: string): Promise<HTMLImageElement> {
-  // A data URL, not a blob: tldraw exports text as HTML inside the SVG, and
-  // Chrome taints a canvas that such an SVG is drawn on from a blob URL.
+  // Not a blob URL: tldraw exports text as HTML in the SVG, and Chrome taints a canvas drawn from such a blob.
   const img = new Image()
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   await img.decode()

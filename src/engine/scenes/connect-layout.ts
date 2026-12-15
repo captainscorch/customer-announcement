@@ -10,43 +10,16 @@ import type { Pt } from '../trace'
 import { captionRoom, type Box } from './placing'
 
 /**
- * Connect: an arrow from the customer's logo to tldraw's logo, with "builds
- * with" written on it. The announcement as a diagram, made the way a diagram
- * is made in tldraw, by three people at once.
+ * Connect's lockup: where the customer's logo, the arrow, "builds with" and tldraw's logo stand, and the shapes they
+ * are made of (the scene itself is `connect.ts`).
  *
- * The customer's logo stands still through the whole loop: it is what the
- * rest is put in line with. Everything else is taken apart and made again:
- *
- * 1. Steve takes the eraser to the arrow. tldraw dims it while the trail is
- *    on it and removes it on pointer up; its label goes with it.
- * 2. Lu clicks the caption and deletes it (Delete, a key).
- * 3. Peter drags tldraw's logo a little out of line.
- * 4. Steve drags it back. Close to the line it snaps into it, centre to
- *    centre with the customer's logo (no snap line: tldraw shows those only
- *    for your own drag, not a collaborator's).
- * 5. Lu draws the arrow with the arrow tool, from just off the customer's
- *    logo to tldraw's, straight, as the logos are in line. Its end binds to
- *    tldraw's logo.
- * 6. Peter double-clicks the arrow and types its label. Steve takes the text
- *    tool (T, a key), clicks where the caption stood and types it again; he
- *    starts once the arrow is drawn, or sooner where a long caption needs the
- *    time to be done before the hold.
- *
- * The arrow's start is not bound: it is drawn from the canvas just off the
- * logo, as the arrow tool does when the drag starts outside a shape. So the
- * gap between the arrow and the logo is measured to the logo's outline, not
- * to its bounding box, and is the same for every logo. The end is bound, and
- * the pointer binds it at the very point at which tldraw then draws it, so the
- * arrow's end never jumps. tldraw's logo moves only while the arrow is gone,
- * so no bound arrow ever bends.
+ * The arrow's start is not bound: it is drawn from the canvas just off the logo, as the arrow tool does for a drag
+ * that starts outside a shape, so its gap is measured to the logo's outline, not its box, and is the same for every
+ * logo. The end is bound, and the pointer binds it at the very point tldraw then draws it to, so the end never
+ * jumps. tldraw's logo moves only while the arrow is gone, so no bound arrow ever bends.
  */
 
-/**
- * Seconds of the video, by speed setting. Second 0 is the poster frame: the
- * finished diagram. `reset` is the second the first cursor sets off,
- * `holdFrom` the second by which the label is written, so the diagram stands
- * for 2.6, 2.3 and 2.0 s across the loop's seam.
- */
+/** Seconds by speed setting. Second 0 is the finished lockup; `reset` is when the first cursor sets off and `holdFrom` when the label is written, so it stands 2.6, 2.3 and 2.0 s across the seam. */
 export const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
   calm: { reset: 1.2, holdFrom: 6.6 },
   normal: { reset: 1, holdFrom: 6.7 },
@@ -60,17 +33,13 @@ const MARK_RATIO = 6530 / 1601
 /** Its height, in CSS px of the stage: about a third of the customer's logo's area, within these bounds. */
 const MARK_HEIGHT = { share: 0.3, min: 30, max: 44 }
 /**
- * The lane between the two logos, top to bottom: the gap off the customer's logo (`GAP`), a short arrow, "builds
- * with" set as text below its tip, and tldraw's logo. The spaces around the label are even to the eye: the hand-drawn
- * font's box has a little air above its letters, so the gap above it is the smaller one.
+ * The lane between the logos, top to bottom: `GAP`, a short arrow, "builds with" below its tip, tldraw's logo. The
+ * font's box has air above its letters, so the smaller gap above the label reads as even.
  */
 const DOWN = { arrow: 56, toLabel: 8, label: 34, toMark: 14 }
 /** The label's width: wide enough for "builds with" in tldraw's hand-drawn font at size m, centred in it. */
 const LABEL_W = 200
-/**
- * Where tldraw ends a bound arrow: 10 px off the shape (`BOUND_ARROW_OFFSET`), plus half the arrow's stroke (size m,
- * 3.5 times 2 px). The arrow keeps the same gap to the customer's logo's outline at its start.
- */
+/** Where tldraw ends a bound arrow: 10 px off the shape (`BOUND_ARROW_OFFSET`) plus half the stroke (size m, 3.5 × 2 px). The start keeps the same gap to the logo's outline. */
 const GAP = 10 + 3.5
 const LANE = { down: GAP + DOWN.arrow + DOWN.toLabel + DOWN.label + DOWN.toMark }
 /** tldraw snaps a dragged shape within this many screen px of a line (`SnapManager.getSnapThreshold`, 8 / zoom). */
@@ -109,13 +78,7 @@ export interface Layout {
   bottom: number
 }
 
-/**
- * The customer's logo on top, a short arrow down from it, "builds with" set
- * below the arrow's tip, tldraw's logo below that: one stack, centred in the
- * safe zone, for every logo and format. The customer's logo is as large as in
- * the other scenes where the frame has the room, and smaller where the stack
- * needs it.
- */
+/** The stack, centred in the safe zone for every logo and format: the customer's logo as large as in the other scenes where the frame has room, smaller where the stack needs it. */
 export function layoutOf(frame: Frame, logo: PreparedLogo, settings: Settings): Layout {
   const { safe } = frame
   const room = captionRoom(frame, settings)
@@ -163,12 +126,7 @@ export const toward = (a: Pt, b: Pt, d: number): Pt => {
   return { x: a.x + ((b.x - a.x) * d) / l, y: a.y + ((b.y - a.y) * d) / l }
 }
 
-/**
- * Where the arrow starts: on the way from the middle of the customer's logo
- * to tldraw's, `GAP` off the logo's outline. The outline is the traced one,
- * so a mark with empty corners or a wordmark that ends low has the arrow as
- * close as a word that fills its box.
- */
+/** Where the arrow starts: on the way from the customer's logo to tldraw's, `GAP` off the traced outline, so a mark with empty corners gets the arrow as close as a word that fills its box. */
 export function startOf(logo: PreparedLogo, box: Box, target: Pt): Pt {
   const { trace } = logo
   const k = box.w / trace.width
@@ -215,11 +173,7 @@ export function markShape(editor: Editor, box: Box, theme: 'light' | 'dark'): TL
   } as TLShapePartial
 }
 
-/**
- * The arrow, from `start` to `tip`. Where its end is bound, tldraw draws it
- * to tldraw's logo itself; `tip` is then the point it draws it to anyway.
- * Above both logos, where tldraw puts an arrow that is bound to them.
- */
+/** The arrow from `start` to `tip`, above both logos as tldraw puts a bound arrow. Where its end is bound, tldraw draws it to the logo itself, and `tip` is that point. */
 export function arrowShape(start: Pt, tip: Pt, label: string): TLShapePartial {
   const x = Math.round(start.x * 10) / 10
   const y = Math.round(start.y * 10) / 10
@@ -250,11 +204,7 @@ export function arrowShape(start: Pt, tip: Pt, label: string): TLShapePartial {
   } as TLShapePartial
 }
 
-/**
- * The arrow's end binding, as tldraw's arrow tool makes it: to the middle of
- * tldraw's logo, not to a point on it, so the arrow ends at its edge. `create`
- * false takes it away where it is not wanted, true adds it where it is.
- */
+/** The arrow's end binding as the arrow tool makes it: to the middle of tldraw's logo, so the arrow ends at its edge. `create` adds or removes it. */
 export function setBindings(editor: Editor, bound: boolean, create: boolean) {
   if (!editor.getShape(ARROW_ID)) return
   const have = editor.getBindingsFromShape(ARROW_ID, 'arrow') as TLArrowBinding[]

@@ -1,5 +1,4 @@
-// Drives the dashboard's selection and a few editor details in headless Chrome. Needs an empty
-// profile (CHROME_PROFILE set to a new folder) and `npm run dev`. Checks, with screenshots into
+// Dashboard selection and editor details in headless Chrome (empty CHROME_PROFILE, `npm run dev`); screenshots in
 // <out-dir>:
 //   - a cmd-click and a shift-click select the range between them, in the grid's order (range.png)
 //   - a drag on the empty page draws the selection box and selects the cards it touches (marquee.png)
@@ -8,8 +7,6 @@
 //   - the caption's example names the video (caption-placeholder.png)
 //   - the preview's notice about a logo hard to see is gone while the export dialog is open
 //   - one live license notice over the preview, standing on the one in the picture (license.png)
-// Exits with 1 if a check fails or the page logged an error.
-//
 //   node scripts/selection-check.mjs <out-dir>
 import fs from 'node:fs'
 import path from 'node:path'
@@ -87,7 +84,6 @@ try {
   await page.keyboard.up('Shift')
   await wait(200)
   check(JSON.stringify(await selectedNames()) === JSON.stringify(order.slice(1, 5).sort()), `shift-click selects ${order.slice(1, 5).join(', ')}`)
-  // A cmd-click takes one out again.
   await page.keyboard.down('Meta')
   await (await card(order[2])).click()
   await page.keyboard.up('Meta')
@@ -97,7 +93,6 @@ try {
   await page.keyboard.press('Escape')
   await wait(200)
 
-  // A drag from the empty page below the cards up over the second row.
   const rows = await page.$$eval('.ca-card[data-project-id]', (els) => els.map((el) => el.getBoundingClientRect().toJSON()))
   const last = rows[rows.length - 1]
   const start = { x: last.right + 40, y: last.bottom + 60 }
@@ -119,7 +114,6 @@ try {
   await page.keyboard.press('Escape')
   await wait(200)
 
-  // "Select" in a card's menu.
   await (await (await cardOf(order[0])).$('.ca-card__menu button')).click()
   await page.waitForSelector('[role="menuitem"]')
   await wait(200)
@@ -129,7 +123,6 @@ try {
   check(JSON.stringify(await selectedNames()) === JSON.stringify([order[0]]), `"Select" in the menu selects ${order[0]}`)
   await page.keyboard.press('Escape')
 
-  // A wide wordmark at the largest size.
   await newVideo(WIDE)
   await clickText('.ca-menu-trigger', 'Use a sample logo')
   await page.waitForSelector('[role="menuitem"]')
@@ -154,13 +147,11 @@ try {
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
   await wait(500)
 
-  // The caption's example takes the video's name.
   const caption = await page.$eval('input[aria-label="Caption"]', (el) => ({ value: el.value, placeholder: el.placeholder }))
   check(caption.value === '' && caption.placeholder === `Welcome to tldraw, ${WIDE}`, `the caption is empty with the example "${caption.placeholder}"`)
   const captionSection = await page.evaluateHandle(() => document.querySelector('input[aria-label="Caption"]').closest('.ca-section'))
   await captionSection.asElement().screenshot({ path: path.join(outDir, 'caption-placeholder.png') })
 
-  // One live license notice, over the one in the picture.
   const notices = await page.$$('.ca-license-notice')
   check(notices.length <= 1, `${notices.length} live license notice over the preview`)
   const notice = await page.$('.ca-license-notice')

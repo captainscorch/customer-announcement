@@ -1,11 +1,6 @@
 import { UNNAMED } from './store'
 
-/**
- * tldraw hangs a collaborator's name below right of the arrow's tip
- * (editor.css, `.tl-nametag`): 12 px text with 6 px of padding, at most 120 px
- * wide. A scene that wants a cursor and its tag inside the picture has to
- * know how far the two reach.
- */
+/** tldraw's name tag (`.tl-nametag`): below right of the tip, 12 px text, 6 px padding, at most 120 px wide. */
 export const NAME_TAG = { left: 13, top: 16, height: 22, maxWidth: 120 }
 
 const widths = new Map<string, number>()
@@ -24,12 +19,7 @@ function fullWidth(name: string): number {
   return width
 }
 
-/**
- * The name as its tag can show it. tldraw cuts a name that is wider than the
- * tag with an ellipsis, in the middle of a word ("Coloured Backgr…"). Here
- * whole words are taken off the end until the rest fits: "Coloured". Only a
- * first word that is wider than the tag on its own is left to tldraw.
- */
+/** The name cut at a word to fit its tag, where tldraw would cut mid-word with an ellipsis; a too-wide first word is left to tldraw. */
 export function fitNameTag(name: string): string {
   const words = name.trim().split(/\s+/)
   while (words.length > 1 && fullWidth(words.join(' ')) > NAME_TAG.maxWidth) words.pop()

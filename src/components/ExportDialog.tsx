@@ -213,10 +213,7 @@ export function ExportDialog({
 
 // ── Shared by both dialogs ──
 
-/**
- * One project's export, as the editor's dialog and the dashboard's run it: the video is cut where the logo's words
- * meet, so it waits for a reading still under way (`onReading(true)` while it does), then renders every format.
- */
+/** One project's export: waits for a word reading still under way (the cuts depend on it), then renders every format. */
 async function exportProject(
   project: ExportProject & { logo: PreparedLogo },
   formats: Format[],
@@ -248,9 +245,8 @@ function ExportHeader({ title, finished, cancel }: { title: string; finished: bo
 }
 
 /**
- * What guards a running export. Escape asks once instead of throwing the work away: the first press says what a
- * second does. And a browser stops animation frames in a tab in the background, while every frame of the export
- * waits for one: the dialog says so, and so does the tab's title, which is what can be seen from another tab.
+ * Guards a running export: the first Escape only warns. A background tab gets no animation frames,
+ * which every export frame waits for, so the dialog and the tab title say so.
  */
 function useExportGuards(finished: boolean, cancel: () => void) {
   const [confirming, setConfirming] = useState(false)
@@ -363,11 +359,7 @@ interface BatchItem {
   folder: string
 }
 
-/**
- * Exports several projects one after the other, each with its own settings, formats and export choices, and hands
- * them out as one zip with a folder per project. A project without a logo, or without a ticked format, is skipped and
- * says so. One row per project, its bar across all of its files.
- */
+/** Exports several projects in turn, each with its own choices, into one zip with a folder per project. */
 export function BatchExportDialog({ projects, onClose }: { projects: ProjectRecord[]; onClose: () => void }) {
   const [items] = useState<BatchItem[]>(() => {
     const folders = folderNamesFor(projects.map((project) => project.name))

@@ -1,5 +1,4 @@
-// The measurements behind motion-check.mjs, for a harness page that is already open (`openHarness`). The CLI prints
-// them, the end-to-end tests assert on them; what each number means is described at the top of motion-check.mjs.
+// The measurements behind motion-check.mjs (meanings there), on an open harness page; the e2e tests assert on them.
 
 export const FRAMES = 240
 /** Frames per second of every export. */
@@ -12,8 +11,6 @@ const COVER_LIMIT = 36
 const PEN = { sketch: ['pointer'], together: ['together-1'], canvas: ['team-0', 'team-1', 'team-2'], connect: ['connect-2'] }
 
 /**
- * Play one loop on the open harness page and measure it.
- *
  * @param {import('puppeteer-core').Page} page
  * @param {string} scene
  * @param {{ trace?: string }} [options] `trace`: log one cursor's speed for every frame it moves more than 20 px.
@@ -46,8 +43,7 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
         }
         const shapes = editor.getCurrentPageShapes()
         const drawing = shapes.some((shape) => shape.type === 'draw' && !shape.props.isComplete)
-        // The finished logo: one whole image, nothing of a sketch beside it.
-        // tldraw's own logo in Connect is an image too, and not the customer's.
+        // The finished logo is one whole image; tldraw's own logo in Connect is an image too and does not count.
         const images = shapes.filter((shape) => shape.type === 'image' && !shape.id.includes('connect-mark') && !shape.id.includes('connect-fetched') && !shape.id.includes('canvas-fetched'))
         const sketched = shapes.some((shape) => shape.type === 'draw' && /sketch-|stroke-/.test(shape.id))
         // The Canvas scene looks at the page through a matrix of its own.
@@ -89,9 +85,8 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
     FRAMES,
     scene,
   )
-  // Images: played as the live preview plays it, a frame per animation frame, every image shape that shows in the
-  // picture has its picture. tldraw resolves an image's asset asynchronously, and not at all while it is culled; a
-  // part that came into view before its asset arrived would show as an empty box.
+  // Played a frame per animation frame, as the preview plays: tldraw resolves an image's asset asynchronously and not
+  // while culled, so a part that comes into view first shows as an empty box.
   const unloaded = await page.evaluate(async (FRAMES) => {
     const { stage, posterT } = window.__engine
     const { editor } = stage
@@ -113,7 +108,6 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
     }
     return out
   }, FRAMES)
-  // The seam: the last frame of the video against the first, as pictures.
   const seam = await page.evaluate(async (FRAMES) => {
     const { stage, posterT } = window.__engine
     const read = async (i) => {
@@ -152,9 +146,8 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
       moving[id] = v > 1
     }
   }
-  // A shape takes its fill as it closes, as in tldraw: the outline of an "o" is a filled disc while the pen goes on
-  // to its counter. That is fine for as long as a hand needs to get there; a counter not begun after that, or
-  // missing when the sketch resolves, is not.
+  // A closed outline fills at once, as in tldraw, so an "o" is a disc until the pen reaches its counter: fine for as
+  // long as a hand needs to get there, not after, and never when the sketch resolves.
   const since = {}
   let longest = 0
   let covered = 0
@@ -165,7 +158,6 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
     longest = Math.max(longest, run)
     if (f.uncut.length && (f.resolving || run > COVER_LIMIT)) covered++
   })
-  // The hold: frames that show the finished logo where frame 0 has it.
   const poster = frames[0].logo
   const held = frames.slice(0, FRAMES).map((f) => !!poster && !!f.logo && Math.abs(f.logo.x - poster.x) < 1 && Math.abs(f.logo.y - poster.y) < 1 && Math.abs(f.logo.w - poster.w) < 1)
   const count = held.filter(Boolean).length

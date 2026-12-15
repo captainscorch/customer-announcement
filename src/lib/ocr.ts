@@ -2,15 +2,10 @@ import { createWorker, OEM } from 'tesseract.js'
 import type { LogoTrace, WordBreak } from '../engine/trace'
 
 /**
- * Text recognition on a logo, to cut a wordmark where its words meet: BlackRock is Black · Rock, not
- * BlackRo · ck. Tesseract (WebAssembly, the English LSTM model) reads the logo's ink; where it is sure of
- * what it reads, the places between two words and between a lower case and an upper case letter become
- * `WordBreak`s on the trace. The cuts (`halves`, `cutLogo`) prefer a gap at such a place and fall back to
- * their own rules where there is none.
- *
- * Only ever loaded through `wordBreaks.ts`, with a dynamic import: this module and tesseract.js make a chunk
- * of their own, and the worker, the WebAssembly and the model (about 4 MB) are fetched from `/ocr/` (see
- * vite.config.ts) the first time a logo is read.
+ * Text recognition, to cut a wordmark where its words meet (Black · Rock, not BlackRo · ck). Where
+ * Tesseract is sure, word gaps and lower-to-upper case changes become `WordBreak`s; the cuts fall
+ * back to gaps elsewhere. Loaded only through `wordBreaks.ts`; the model (about 4 MB) comes from
+ * `/ocr/` on first use.
  */
 
 /** A word read with less confidence than this (Tesseract's 0 – 100) gives no break. */
@@ -18,9 +13,8 @@ const MIN_WORD_CONFIDENCE = 60
 /** A letter read with less confidence than this is no side of a case break. */
 const MIN_SYMBOL_CONFIDENCE = 60
 /**
- * A case break is a guess inside a word, so its word must be read with at least this confidence. The English model
- * reads other scripts as Latin letters with high letter confidences: "МоскваБанк" comes back as "MockBabaHk" (66),
- * whose "case breaks" lie inside the words. BlackRock reads at 95, UberAll at 88.
+ * A case break is a guess inside a word, so the word needs this confidence. The English model reads
+ * "МоскваБанк" as "MockBabaHk" (66) with false breaks; BlackRock reads at 95, UberAll at 88.
  */
 const MIN_CASE_WORD_CONFIDENCE = 80
 /** Height of the picture the text is read from. Tesseract reads best with letters 20 – 40 pixels high. */
@@ -28,10 +22,7 @@ const READ_HEIGHT = 96
 const READ_MAX_WIDTH = 2400
 const PAD = 24
 
-/**
- * The WebAssembly SIMD test of wasm-feature-detect: a module with one `i8x16.splat`. The app serves only the SIMD
- * build of Tesseract's core; a browser without SIMD (Safari before 16.4) keeps the cuts by gaps.
- */
+/** wasm-feature-detect's SIMD test: only the SIMD core is served; without it (Safari < 16.4) cuts go by gaps. */
 const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])
 
 export function canRead(): boolean {
@@ -114,11 +105,9 @@ export async function readLogo(image: HTMLCanvasElement, trace: LogoTrace): Prom
         for (const line of paragraph.lines) {
           const lettered = line.words.filter((w) => /\p{L}/u.test(w.text))
           for (const word of line.words) words.push({ text: word.text, confidence: Math.round(word.confidence) })
-          // A line with a word the model could not read (another script, a mark read as letters) gives no breaks at
-          // all: its words and spaces are guesses, and a guess may lie inside a real word. The cut then goes by gaps.
+          // A line with an unreadable word gives no breaks: its spaces are guesses that may fall inside a word.
           if (lettered.some((w) => w.confidence < MIN_WORD_CONFIDENCE)) continue
           const sure = lettered
-          // Between two words of a line.
           const ordered = [...sure].sort((a, b) => a.bbox.x0 - b.bbox.x0)
           for (let i = 1; i < ordered.length; i++) {
             const before = ordered[i - 1].bbox

@@ -1,6 +1,5 @@
-// Frame 0 of an open harness page (`openHarness`), measured for how the people in it stand around the logo: every
-// cursor and name tag against the logo's ink and its clear space, and against the caption, the badge, the license
-// notice and the toolbar. Used by spacing-check.mjs and the end-to-end tests. Every number is in pixels of the export.
+// Frame 0 of an open harness page: every cursor and name tag against the logo's ink, its clear space and the chrome.
+// For spacing-check.mjs and the e2e tests; all numbers in export pixels.
 
 /** A logo's clear space as a share of its height, and never under 14 CSS px (`clearSpace` in src/engine/motion.ts). */
 const CLEAR_SHARE = 0.25
@@ -20,8 +19,6 @@ export const LOST = 6
  */
 
 /**
- * Show frame 0 and measure it.
- *
  * @param {import('puppeteer-core').Page} page
  * @param {string} scene
  * @returns {Promise<Spacing>}
@@ -125,9 +122,7 @@ export function gapBetween(a, b) {
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
 /**
- * What is wrong with a frame, worst first: `inside` (a cursor or tag in the clear space), `overlap` (a cursor or tag on
- * the caption, badge, license notice or toolbar), `cramped` (under 1.5 clear spaces), `lost` (over 6).
- *
+ * What is wrong with a frame, worst first: `inside` the clear space, `overlap` with the chrome, `cramped`, `lost`.
  * @param {Spacing} spacing
  */
 export function spacingFlags(spacing) {
@@ -146,9 +141,8 @@ export function spacingFlags(spacing) {
 }
 
 /**
- * Frame 0 as a PNG data URL, `width` pixels wide, with the measurements drawn on it: the ink in blue, its clear space
- * dashed, every cursor and tag in green, orange where cramped or lost, red where inside the clear space.
- *
+ * Frame 0 as a PNG data URL with the measurements drawn on: ink blue, clear space dashed, cursors green, orange where
+ * cramped or lost, red inside the clear space.
  * @param {import('puppeteer-core').Page} page
  * @param {Spacing} spacing
  */

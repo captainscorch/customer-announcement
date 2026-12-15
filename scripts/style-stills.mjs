@@ -1,15 +1,8 @@
-// Renders the stills the dashboard ships with, 640 px wide, as WebP in src/assets/styles/:
-//
-// - the poster frame of every style with the Google sample and a new video's settings, which the
-//   empty dashboard shows before the engine has drawn its own;
-// - `empty.webp`, the stage without a logo (the canvas and tldraw's toolbar), for the "New video"
-//   card.
-//
-// Run it again whenever a style's first frame, the stage or a default setting changes.
+// Renders the dashboard's shipped stills (640 px WebP in src/assets/styles/): each style's poster frame with the
+// Google sample and default settings, and `empty.webp`, the stage without a logo, for the "New video" card.
+// Rerun when a first frame, the stage or a default changes. Needs `npm run dev`.
 //
 //   node scripts/style-stills.mjs
-//
-// Needs `npm run dev` running, see browser.mjs.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,8 +16,7 @@ const WIDTH = 640
 fs.mkdirSync(outDir, { recursive: true })
 const browser = await launch()
 try {
-  // What the dashboard renders: DEFAULT_SETTINGS in each style, named after the sample. Then the
-  // stage with no logo, which no scene draws on.
+  // DEFAULT_SETTINGS in each style, then the stage with no logo.
   const stills = [
     ...scenes.map((sceneId) => ({ name: sceneId, query: { logo: 'google', settings: JSON.stringify({ sceneId }) } })),
     { name: 'empty', query: { logo: 'none', settings: JSON.stringify({ sceneId: scenes[0] }) } },

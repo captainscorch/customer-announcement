@@ -7,14 +7,9 @@ const HOLD_MS = 900
 const HINT_MS = 2000
 
 /**
- * A menu item for a destructive step. A click is not enough: the item fills while it is pressed
- * and acts once it is full, and letting go early empties it again. Pointer and keyboard (hold
- * Space or Enter) both work. It replaces a confirm dialog, which asks the same question with two
- * more clicks and a change of place, and which people learn to click through.
- *
- * To a screen reader the item is called by `hint` ("Hold to delete"), which says what it does and
- * how, and contains the visible label. A press that let go too early is answered with the same
- * words in a live region next to the item: inside a button nothing is announced.
+ * A destructive menu item that acts after a hold (pointer, Space or Enter) instead of a confirm
+ * dialog people learn to click through. Its name is `hint` ("Hold to delete"); an early release is
+ * announced in a live region beside it, since nothing inside a button is.
  */
 export function HoldMenuItem({ label, hint, onConfirm }: { label: string; hint: string; onConfirm: () => void }) {
   const [holding, setHolding] = useState(false)
@@ -47,7 +42,6 @@ export function HoldMenuItem({ label, hint, onConfirm }: { label: string; hint: 
     clearTimeout(timer.current)
     timer.current = null
     setHolding(false)
-    // A press that let go too early says what the item wants.
     setShowHint(true)
     if (hintTimer.current) clearTimeout(hintTimer.current)
     hintTimer.current = setTimeout(() => setShowHint(false), HINT_MS)

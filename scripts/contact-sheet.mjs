@@ -4,10 +4,8 @@
 //                                  [--speeds=calm,normal,lively] [--settings='{"fill":"none"}']
 //                                  [--every=6] [--from=0] [--to=240] [--columns=8] [--width=480] [--name=strip] [--ocr]
 //
-// Frames count from the poster frame, like the frames of an export: frame 0 is second 0, frame 239
-// the last one before the loop starts again. `--from` and `--to` cut a strip out of the video, for
-// a closer look at a few seconds. Every frame carries its second in the corner. The sheet is put
-// together in the page, so nothing but Chrome is needed.
+// Frames count from the poster frame as in an export (0 to 239); `--from`/`--to` cut a strip. Each frame carries its
+// second; the sheet is composed in the page, so only Chrome is needed.
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch, openHarness } from './browser.mjs'

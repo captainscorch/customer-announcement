@@ -15,11 +15,8 @@ export interface Format {
 }
 
 /**
- * Every export format, in the order the editor lists them. The first three are the ones a new
- * video has ticked, for the feeds tldraw posts to (X, LinkedIn and Bluesky): 16:9, 4:5 and 1:1.
- * 9:16 for Stories, Reels, TikTok and Shorts and 4:3 follow. The first ticked format is the one
- * the editor opens on. There is no second 16:9 at fewer pixels and no 1.91:1 link post, whose
- * preview is a still; a video saved with one of those ticked loads without it (`normalizeSettings`).
+ * Export formats in editor order. A new video ticks the first three, the feeds tldraw posts to
+ * (X, LinkedIn, Bluesky). No 1.91:1 link post: its preview is a still.
  */
 export const FORMATS: Format[] = [
   { id: 'landscape', label: 'Landscape', ratio: '16:9', width: 1920, height: 1080, use: 'YouTube, X, LinkedIn' },
@@ -29,10 +26,7 @@ export const FORMATS: Format[] = [
   { id: 'classic', label: 'Classic', ratio: '4:3', width: 1440, height: 1080, use: 'Slides, web embeds' },
 ]
 
-/**
- * The cover that goes with a vertical post: a still, not a video format. Instagram's profile grid
- * shows every post at 3:4, and a cover uploaded at that size is not cropped there.
- */
+/** The still cover for a vertical post: Instagram's grid shows posts at 3:4 and does not crop a cover of that size. */
 export const COVER_FORMAT: Format = { id: 'cover', label: 'Cover', ratio: '3:4', width: 1080, height: 1440, use: 'Instagram grid' }
 
 /** A cover is worth exporting when one of the two upright formats, 4:5 or 9:16, is ticked. */
@@ -56,6 +50,6 @@ export interface ProjectRecord {
   /** The sample the logo is, by file name. Null or missing for an uploaded logo. */
   logoSample?: string | null
   thumbnail: Blob | null
-  /** When the video was deleted. It is hidden from then on and removed for good once the undo has run out. */
+  /** When the video was deleted; removed for good once the undo has run out. */
   deletedAt?: number
 }

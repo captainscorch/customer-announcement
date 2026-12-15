@@ -28,11 +28,7 @@ const TAG = { bottom: NAME_TAG.top + NAME_TAG.height }
 /** Below, the frame's safe area keeps 16 px from tldraw's toolbar. A name tag may use most of that. */
 const BORROW = 12
 
-/**
- * Where things sit in a frame. The logo takes the same box as in the Sketch
- * scene (`logoSize`, centred in what tldraw's UI leaves free), so switching
- * the style does not move it.
- */
+/** Where things sit: the logo in Sketch's box (`logoSize`, centred in what tldraw's UI leaves free), so switching styles does not move it. */
 export function compose(frame: Frame, logo: PreparedLogo, settings: Settings, names: string[]): Layout {
   const { safe } = frame
   const text = settings.caption.trim()
@@ -54,8 +50,8 @@ export function compose(frame: Frame, logo: PreparedLogo, settings: Settings, na
   const fetched = parts.length === 3 ? parts[0] : parts.length === 2 ? parts[1] : null
   const fetchSide: -1 | 1 = fetched && fetched.box.x + fetched.box.w / 2 > 0.5 ? 1 : -1
 
-  // No resting cursor in the logo's clear space: a quarter of its height around logo and caption. At rest the team
-  // stands further back, with the air every scene gives the logo (`restAir`), where everybody finds room with it.
+  // No resting cursor in the clear space (a quarter of the logo's height around logo and caption); at rest the team
+  // stands further back, with every scene's air (`restAir`), where there is room.
   const clear = clearSpace(box)
   const park = parkingSpots(frame, box, bottom, reach, restAir(box), fetchSide) ?? parkingSpots(frame, box, bottom, reach, clear, fetchSide, true)!
   const allowed = (p: Pt, who: number) => {
@@ -83,12 +79,9 @@ export function compose(frame: Frame, logo: PreparedLogo, settings: Settings, na
 type Slot = 'above' | 'belowLeft' | 'belowRight' | 'rightUpper' | 'rightLower' | 'rightOuter' | 'leftUpper' | 'leftLower' | 'leftOuter'
 
 /**
- * A resting place for every cursor, near the logo and outside its clear
- * space: the poster frame shows the finished logo with the three who built
- * it, and none of them stands in its air. A wide logo leaves room above and
- * below, a tall one at its sides; every cursor takes the first of its places
- * that has room for arrow and name tag. In a flat frame with a small logo, a
- * second cursor stands further out on a side.
+ * A resting place for every cursor, near the logo and outside its clear space: the poster frame shows the logo with
+ * the three who built it. A wide logo leaves room above and below, a tall one at its sides; each cursor takes the
+ * first place with room for arrow and tag. In a flat frame with a small logo, a second cursor stands further out.
  *
  * @param clear The air to keep round the logo in CSS pixels.
  * @param fetchSide The side whoever fetches a part waits on; whoever pulls a part to size takes the other.
@@ -131,8 +124,7 @@ function parkingSpots(frame: Frame, logo: Box, bottom: number, reach: number[], 
   }
   const pair: Partial<Record<Slot, Slot>> = { rightUpper: 'rightLower', rightLower: 'rightUpper', leftUpper: 'leftLower', leftLower: 'leftUpper' }
 
-  // In cast order: who draws, who moves, who resizes. Assigned so the first choices spread around the logo:
-  // one above, one at each lower end.
+  // In cast order (draws, moves, resizes), so the first choices spread around the logo: one above, one at each lower end.
   const onLeft: Slot[] = ['leftLower', 'belowLeft', 'leftUpper', 'leftOuter']
   const onRight: Slot[] = ['rightLower', 'belowRight', 'rightUpper', 'rightOuter']
   const wishes: Slot[][] = [

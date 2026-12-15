@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { LogoTrace } from '../../src/engine/trace'
 
-// Tesseract itself is replaced by a reading made up per test: what is under test is how `readLogo` turns words,
-// letters and their confidences into word breaks, not how well Tesseract reads.
+// Tesseract is faked per test: under test is how `readLogo` turns words and confidences into breaks.
 const reading = vi.hoisted(() => ({ lines: [] as unknown[] }))
 vi.mock('tesseract.js', () => ({
   OEM: { LSTM_ONLY: 1 },
@@ -14,8 +13,7 @@ vi.mock('tesseract.js', () => ({
 
 const { readLogo } = await import('../../src/lib/ocr')
 
-// The logo is 96 px high, so `readLogo` reads it at scale 1 with its 24 px margin: x in the reading is x + 24 in trace
-// pixels. The fixtures below give the trace's numbers and add the margin themselves.
+// A 96 px logo is read at scale 1 with a 24 px margin: reading x = trace x + 24, which the fixtures add.
 const PAD = 24
 const image = { width: 960, height: 96 } as HTMLCanvasElement
 const trace = { width: 960, height: 96, contours: [], colors: [] } as LogoTrace

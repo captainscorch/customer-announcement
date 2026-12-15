@@ -17,10 +17,8 @@ const MORE_OPTIONS_KEY = 'customer-announcement-more-options-v1'
 const tldrawAssetUrls = getAssetUrlsByImport()
 
 /**
- * tldraw's icons, fonts and translations, served by this app instead of tldraw's CDN, plus the
- * app's own icons. There are two, `play` and `pause`, because tldraw's set has neither. They are
- * drawn the way tldraw's are (30 px grid, 2 px stroke, round ends) and registered beside them, so
- * every tldraw component shows them like any other icon.
+ * tldraw's assets served by the app instead of tldraw's CDN, plus `play` and `pause`, which tldraw's
+ * set lacks, drawn like its icons (30 px grid, 2 px stroke, round ends).
  */
 const assetUrls: TLUiAssetUrlOverrides = {
   ...tldrawAssetUrls,
@@ -51,12 +49,7 @@ interface MoreOptionsValue {
 
 const MoreOptionsContext = createContext<MoreOptionsValue | null>(null)
 
-/**
- * Whether the editor shows every control. Off by default: the editor is on rails, with the
- * options that most easily take a video off brand put away: the video's theme and the extra
- * large stroke. Nothing is removed; "More options" brings them back. Kept for the browser, like
- * the interface theme.
- */
+/** Whether the editor shows every control. Off by default, so the options that most easily take a video off brand stay away. */
 export function useMoreOptions() {
   const ctx = useContext(MoreOptionsContext)
   if (!ctx) throw new Error('useMoreOptions must be used inside <AppShell>')
@@ -83,12 +76,7 @@ function storedScheme(): ColorScheme {
 
 const systemDark = () => window.matchMedia('(prefers-color-scheme: dark)')
 
-/**
- * Lets tldraw's UI components run without an editor. They need three things a `<Tldraw>` normally
- * gives them: a `.tl-container` element that carries the theme tokens and hosts menus and dialogs,
- * that element in `ContainerProvider`, and `TldrawUiContextProvider` for icons, tooltips, dialogs,
- * toasts and translations.
- */
+/** Lets tldraw's UI run without an editor: a `.tl-container` in `ContainerProvider`, and `TldrawUiContextProvider`. */
 export function AppShell({ children }: { children: ReactNode }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   const [colorScheme, setScheme] = useState<ColorScheme>(storedScheme)
@@ -136,8 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // A file dropped where no drop zone takes it would be opened by the browser, in place of the
-  // app. The zones handle their drops and say so (preventDefault); everything else ends here.
+  // A stray drop would be opened by the browser in place of the app; drop zones preventDefault, the rest ends here.
   useEffect(() => {
     const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
     const onDragOver = (e: DragEvent) => {

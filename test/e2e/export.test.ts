@@ -8,8 +8,7 @@ import { BASE } from '../../scripts/browser.mjs'
 import { FORMATS, FPS, LOOP_SECONDS } from '../../src/lib/types'
 import { useBrowser } from './browser'
 
-// The app as someone uses it: a new video from a sample logo, another style, one MP4. The longer walk through every
-// format and the preview is `scripts/export-check.mjs`.
+// A new video from a sample logo, another style, one MP4. scripts/export-check.mjs walks every format.
 const browser = useBrowser({ width: 1600, height: 1000 })
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-export-'))
 afterAll(() => fs.rmSync(downloads, { recursive: true, force: true }))

@@ -3,8 +3,7 @@
 //   node scripts/stills.mjs <out-dir> [--logos=google,blackrock] [--formats=landscape,vertical,square]
 //                           [--offsets=0,0.25,0.5] [--times=0.1,0.2] [--capture=hybrid] [--settings='{"fill":"none"}']
 //
-// Offsets count from the scene's poster frame, like the frames of an export.
-// `--times` renders absolute scene positions instead.
+// Offsets count from the poster frame, as in an export; `--times` takes absolute scene positions.
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch, openHarness } from './browser.mjs'

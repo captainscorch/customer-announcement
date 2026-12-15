@@ -1,8 +1,4 @@
-/**
- * The sidebar's controls, composed from tldraw's own UI components. The pickers follow the
- * structure of tldraw's style panel (toolbar, toggle group, icon toggle items), which itself needs
- * an editor and so cannot be mounted here.
- */
+/** The sidebar's controls from tldraw's UI components; the style panel itself needs an editor, so the pickers copy its structure. */
 import { DropdownMenu } from 'radix-ui'
 import { Children, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
@@ -36,8 +32,7 @@ export function Section({
   onReset?: () => void
   aside?: ReactNode
 }) {
-  // A section whose every control is hidden for the current style is left out, header and all:
-  // a title over nothing says that something failed to load.
+  // A title over nothing reads as a failed load: an empty section goes, header and all.
   if (Children.toArray(children).length === 0) return null
   return (
     <section className="ca-section">
@@ -174,12 +169,7 @@ export interface MenuPickerItem<T extends string> extends PickerItem<T> {
   disabled?: boolean
 }
 
-/**
- * One of a few options as a menu: a compact button that states the current value and opens
- * tldraw's dropdown with every option and a check on the one in use. For a choice that is made
- * rarely, where a row of buttons would spell out every option all the time. The options are a
- * radio group; picking one closes the menu, like a select.
- */
+/** A rarely made choice as tldraw's dropdown: the button states the value, the options are a radio group. */
 export function MenuPicker<T extends string>({
   id,
   title,
@@ -276,12 +266,8 @@ export function Toggle({
 }
 
 /**
- * tldraw's slider without its tooltip. The tooltip repeats title and value ("Timeline — 5.5 s"), and
- * every slider here shows its value right beside it; it also hangs on the whole track, away from the
- * thumb. The thumb keeps the same text as its accessible name.
- *
- * tldraw's slider counts in steps, so a screen reader would read "40" for a size of 100 %. The
- * label, which is the value as it is shown, becomes the thumb's `aria-valuetext`.
+ * tldraw's slider without its tooltip, which repeats the value shown beside it. tldraw counts in
+ * steps (a screen reader would say "40" for 100 %), so the label becomes `aria-valuetext`.
  */
 export function QuietSlider(props: TLUiSliderProps) {
   const thumb = useRef<HTMLDivElement>(null)
@@ -311,10 +297,8 @@ const THUMB = 18
 const SLIDER_PADDING = 12
 
 /**
- * A stepped slider with its value next to it, and optionally marks: ticks with a label under the
- * track. A thumb dragged within `snap` of a mark lands on it, and a click on a label goes there.
- * The arrow keys do not snap, so every step stays within reach: one step, ten with Shift (Radix's
- * own larger step). A double click goes back to `resetTo`, where one is given.
+ * A stepped slider with its value and optional marks; a drag within `snap` lands on a mark. Arrow
+ * keys do not snap, so every step stays within reach. A double click resets to `resetTo`.
  */
 export function ValueSlider({
   title,
@@ -343,10 +327,7 @@ export function ValueSlider({
   valueText?: (value: number) => string
   /** A double click on the slider goes back to this value. */
   resetTo?: number
-  /**
-   * The largest value that still has an effect. Past it the value shows what is reached, and the marks beyond it
-   * are dimmed; they can still be chosen.
-   */
+  /** The largest value with an effect: past it the label shows what is reached and later marks dim. */
   reach?: number
 }) {
   const beyond = (v: number) => reach !== undefined && v > reach + step / 2
@@ -357,8 +338,7 @@ export function ValueSlider({
   // Set while a pointer is down on the slider: only a drag or a click on the track snaps.
   const dragging = useRef(false)
   const isAt = (mark: SliderMark) => Math.abs(mark.value - value) < step / 2
-  // A double click, counted from the presses: Radix takes the pointer's default, and with it the
-  // browser's own click and double click events.
+  // Counted from the presses: Radix prevents the pointer's default, and with it the browser's dblclick.
   const lastPress = useRef({ at: 0, x: 0, y: 0 })
   const onPress = (e: ReactPointerEvent) => {
     const last = lastPress.current
@@ -395,8 +375,7 @@ export function ValueSlider({
         >
           {slider}
           {reach !== undefined && reach < max && (
-            // The range stops at what the value can reach: past it the track shows as unfilled, with a tick at the stop.
-            // The thumb stays above it, where the setting is.
+            // The range stops at the reach, with a tick; the thumb stays at the setting.
             <div className="ca-slider__beyond" style={{ left: at((Math.max(reach, min) - min) / (max - min)) }} />
           )}
           <div className="ca-slider__marks">

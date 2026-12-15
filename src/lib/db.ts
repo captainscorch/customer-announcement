@@ -15,10 +15,8 @@ interface Schema extends DBSchema {
 }
 
 /**
- * What stands between this page and its database. `blocked`: the upgrade to this version waits for
- * another tab that still has an older version open; it goes on by itself once that tab closes.
- * `outdated`: a tab with a newer version asked this one to let go, and this page closed its
- * connection; it has to be reloaded.
+ * `blocked`: the upgrade waits for a tab with an older version open, and goes on once it closes.
+ * `outdated`: a newer tab asked this one to let go; it has to be reloaded.
  */
 export type DatabaseState = 'open' | 'blocked' | 'outdated'
 
@@ -47,8 +45,7 @@ const dbPromise = openDB<Schema>('logo-loops', 2, {
     }
     if (oldVersion < 2) db.createObjectStore('readings')
   },
-  // Another tab holds an older version open and did not let go. The open waits, and resolves
-  // once that tab closes its connection.
+  // An older tab did not let go; the open resolves once it closes.
   blocked: () => setState('blocked'),
   // A newer version wants to upgrade: let go at once, so that tab is not held up by this one.
   blocking: (_current, _next, event) => {
@@ -143,10 +140,7 @@ export async function restoreProject(id: string): Promise<boolean> {
   return markDeleted(id, undefined)
 }
 
-/**
- * Removes for good what was soft-deleted before `before`. For the videos whose undo ran out
- * without this page seeing it: the tab was closed, or it crashed.
- */
+/** Removes for good what was soft-deleted before `before`: undos that ran out in a closed or crashed tab. */
 export async function purgeDeletedProjects(before: number): Promise<void> {
   const db = await dbPromise
   const tx = db.transaction(['projects', 'logos'], 'readwrite')
@@ -169,9 +163,8 @@ export async function deleteProject(id: string): Promise<void> {
 }
 
 /**
- * The same for a page that is going away. Nothing here waits: the deletes are queued and the
- * commit is asked for in the same turn, because a page that unloads runs no later one. The browser
- * may still drop it; `purgeDeletedProjects` picks up what is left at the next start.
+ * The same for an unloading page, in one turn: it runs no later one. The browser may still drop it;
+ * `purgeDeletedProjects` catches what is left at the next start.
  */
 export function deleteProjectsOnExit(ids: string[]): void {
   if (!opened || !ids.length) return
@@ -184,10 +177,7 @@ export function deleteProjectsOnExit(ids: string[]): void {
   tx.commit()
 }
 
-/**
- * The name of a copy: "Acme copy", then "Acme copy 2", "Acme copy 3". A copy of a copy counts on
- * from the original's name instead of growing into "Acme copy copy".
- */
+/** "Acme copy", "Acme copy 2", …; a copy of a copy counts on instead of becoming "Acme copy copy". */
 function copyName(name: string, taken: Iterable<string>): string {
   const base = name.replace(/ copy(?: \d+)?$/, '')
   const names = new Set(taken)

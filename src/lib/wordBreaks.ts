@@ -3,17 +3,9 @@ import { getReading, putReading } from './db'
 import type { PreparedLogo } from './logo'
 
 /**
- * Where a logo's words meet, read once per logo and stored with it.
- *
- * Text recognition (`ocr.ts`, Tesseract) finds word spaces and lower-to-upper case changes, and the scenes cut a
- * wordmark there (`trace.breaks`, see `halves` and `cutLogo`). Reading takes a 4 MB download the first time and a
- * fraction of a second after that, so it runs when a logo comes in, and the result is kept in IndexedDB under a
- * hash of the logo's picture: opening a video again, or a copy of it, never reads it again. A logo stored before
- * there was a reading is read once when its video opens.
- *
- * A trace without `breaks` has not been read; `breaks: []` has, and nothing was found. Where the recognizer cannot
- * run (no WebAssembly SIMD, the download fails, it takes too long), the logo stays as it is, cut by its gaps, and
- * nothing is stored, so a later visit tries again.
+ * Where a logo's words meet (`ocr.ts`), read once and stored in IndexedDB by a hash of the picture,
+ * so a reopened video or a copy never reads again. No `breaks` means unread, `[]` read and none
+ * found. A failed reading stores nothing, so a later visit tries again.
  */
 
 /** A reading that takes longer than this is given up: an export waits for it. */
@@ -84,11 +76,7 @@ async function recognize(logo: PreparedLogo): Promise<WordBreak[]> {
   }
 }
 
-/**
- * The logo with its word breaks: as it is if it has been read, else from storage, else read now. For what must not
- * change its cuts afterwards, an export. Where nothing can be read, the logo as it is. `onReading` is called when
- * there is nothing stored and the logo has to be read (or a reading under way waited for), so a caller can say so.
- */
+/** The logo with its word breaks, for what must not change its cuts later (an export). `onReading` fires when it has to wait. */
 export async function withWords(logo: PreparedLogo, onReading?: () => void): Promise<PreparedLogo> {
   if (isRead(logo)) return logo
   let breaks: WordBreak[] | null | undefined = await storedBreaks(logo)

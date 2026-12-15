@@ -6,23 +6,15 @@ type SceneControl = Extract<
   'strokeSize' | 'fill' | 'dash' | 'showToolbar' | 'tileShadow' | 'showCursors' | 'collaborators' | 'showTldrawMark' | 'drawWholeLogo'
 >
 
-/**
- * Which of those settings each scene reads. The editor hides the rest, so a control on screen
- * always changes the video. Every scene draws in the logo's own colors. `showToolbar` is read by
- * the engine's stage, for every scene; the others have to stay in step with the scenes in
- * `src/engine/scenes/`.
- */
+/** Which of those settings each scene reads, so a control on screen always changes the video. Keep in step with `src/engine/scenes/`. */
 const SCENE_CONTROLS: Record<SceneId, readonly SceneControl[]> = {
-  // One pen draws the logo, and undo takes it back for the next round. The pen is the viewer's own cursor, which carries no name.
+  // The pen is the viewer's own cursor, which carries no name.
   sketch: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'showTldrawMark'],
-  // Three collaborators build the logo: one draws a part, two bring the others. The customer is
-  // the one who watches, so their name is nowhere in the picture.
+  // The customer watches, so their name is nowhere in the picture.
   together: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators', 'showTldrawMark'],
-  // The team erases the logo and builds it on the next tile while the camera travels there. The
-  // logo says whose it is: no cursor carries the customer's name.
+  // The logo says whose it is: no cursor carries the customer's name.
   canvas: ['strokeSize', 'fill', 'dash', 'showToolbar', 'tileShadow', 'showCursors', 'collaborators', 'showTldrawMark', 'drawWholeLogo'],
-  // The team builds the logo and connects it to tldraw's. tldraw's logo is in the picture, so the
-  // "made with tldraw" badge would say it twice and is not offered.
+  // tldraw's logo is in the picture, so the "made with tldraw" badge would say it twice.
   connect: ['strokeSize', 'fill', 'dash', 'showToolbar', 'showCursors', 'collaborators', 'drawWholeLogo'],
 }
 

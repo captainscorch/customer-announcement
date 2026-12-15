@@ -15,10 +15,7 @@ export interface Shape extends Box {
   counter?: Box
 }
 
-/**
- * Rectangles are enough for the cutting rules: they read a contour's bounds, its area, its length and its nesting,
- * never the curve between its points.
- */
+/** Rectangles suffice: the cutting rules read bounds, area, length and nesting, never the curve. */
 function contour(box: Box, depth: number, parent: number): Contour {
   const { x, y, w, h } = box
   return {
@@ -51,10 +48,7 @@ export function makeTrace(shapes: Shape[], breaks?: WordBreak[]): LogoTrace {
 
 const LETTER = { w: 20, h: 40 }
 
-/**
- * A line of letters, `LETTER` sized, `gap` apart. `gaps` overrides single gaps by index: `{ 2: 18 }` widens the gap
- * after the third letter.
- */
+/** A line of letters `gap` apart; `gaps` overrides by index (`{ 2: 18 }` widens the gap after the third letter). */
 export function letters(count: number, { gap = 6, gaps = {} as Record<number, number>, x = 0, y = 0 } = {}): Shape[] {
   const out: Shape[] = []
   let at = x
@@ -76,10 +70,7 @@ export function breakAfter(line: Shape[], i: number, kind: WordBreak['kind']): W
   return { x: (from + to) / 2, from, to, kind }
 }
 
-/**
- * A frame as the stage composes in it, without tldraw's UI: the free part is the format's safe zone. The stage
- * narrows it further by the toolbar and the style panel, which only a browser can measure.
- */
+/** A frame without tldraw's UI: the free part is the safe zone; toolbar and style panel need a browser to measure. */
 export function frameFor(formatId: string): Frame {
   const { width, height, scale, safe } = stageLayout(getFormat(formatId))
   return {

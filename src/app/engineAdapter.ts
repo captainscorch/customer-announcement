@@ -1,10 +1,4 @@
-/**
- * The one place where the app meets the video engine in `src/engine/`.
- *
- * The UI asks five things of it: which scenes exist, how a frame is previewed, how a poster is
- * rendered, how videos are exported and where a format's safe zone lies. Everything else about the
- * engine stays behind this file.
- */
+/** The one place where the app meets the video engine in `src/engine/`. */
 import { DEFAULT_THEME } from 'tldraw'
 import * as engine from '../engine'
 import {
@@ -54,20 +48,13 @@ export function canvasColor(theme: Settings['theme']): string {
 
 // ── Logo notices ──
 
-/**
- * What the editor may say about a logo. The engine's warnings, and two it does not give: `dark`, a
- * dark logo on a dark canvas somebody chose, and `liveText`, which is read from the file.
- */
+/** The engine's warnings plus `dark` (dark logo on a chosen dark canvas) and `liveText` (read from the file). */
 export type LogoNotice = engine.LogoWarning | 'dark' | 'liveText'
 
-/** The most pressing first. Whether the logo can be seen at all comes before how it is drawn. */
+/** Most pressing first: whether the logo can be seen comes before how it is drawn. */
 const NOTICE_ORDER: LogoNotice[] = ['light', 'dark', 'tile', 'lowRes', 'liveText', 'intricate', 'faint']
 
-/**
- * The one thing worth saying about a logo in a video with these settings, or null. The engine
- * renders every logo and never changes the theme by itself: it says what it sees (`logoWarnings`,
- * `isLostOn`), and the editor shows the first of it.
- */
+/** The one thing worth saying about a logo with these settings, or null. The engine never changes the theme itself. */
 export function logoNotice(logo: PreparedLogo | null, settings: Pick<Settings, 'theme' | 'logoInk'>): LogoNotice | null {
   if (!logo) return null
   const found = new Set<LogoNotice>(engine.logoWarnings(logo))
@@ -85,10 +72,8 @@ export function logoNotice(logo: PreparedLogo | null, settings: Pick<Settings, '
 // ── Logo color ──
 
 /**
- * Whether a logo can be shown in one color, tldraw's black (`settings.logoInk: 'ink'`): it is one
- * color already, a white, a black or a single-color mark. A logo of several colors would become
- * a silhouette, and an image shown as a tile a black rectangle. The engine decides
- * (`src/engine/ink.ts`), so the row, the notice and the video agree.
+ * Whether a logo can be drawn in tldraw's black (`logoInk: 'ink'`): only a one-color logo; others
+ * would become silhouettes. The engine decides (`ink.ts`), so row, notice and video agree.
  */
 export const canInk: (logo: PreparedLogo | null) => boolean = engine.canInk
 
@@ -113,16 +98,10 @@ export type LoopClock = engine.LoopClock
 
 // ── Safe zone ──
 
-/**
- * The part of a format that stays clear of platform chrome, as margins in shares of its width and
- * height. The engine composes by it, so the guide the editor draws is the one the video follows.
- */
+/** The part of a format clear of platform chrome, as shares of width and height; the engine composes by it. */
 export const safeZone = engine.safeZone
 
-/**
- * The size, in CSS pixels, of the tldraw editor a format's frames are rendered in. What tldraw lays out in that
- * editor, its license notice for one, shows in a preview at the preview's width divided by this one.
- */
+/** The CSS size of the editor a format renders in; a preview shows its contents at preview width / this width. */
 export const stageSize = (format: Format) => {
   const { width, height } = engine.stageLayout(format)
   return { width, height }
@@ -170,10 +149,7 @@ export type ExportProgress =
   | { formatId: string; status: 'error'; message: string }
 
 interface ExportOptions {
-  /**
-   * Also hand out the first frame of every video, the finished logo, as an image, and a 3:4 cover
-   * with them if 4:5 or 9:16 is among the videos.
-   */
+  /** Also hand out each video's first frame as an image, and a 3:4 cover if 4:5 or 9:16 is among them. */
   poster?: boolean
   /** The file the videos are written as. MP4 unless asked otherwise. */
   video?: VideoType
@@ -200,11 +176,7 @@ export function exportsCover(formats: Format[], poster: boolean): boolean {
   return poster && needsCover(formats.map((format) => format.id))
 }
 
-/**
- * Renders one video per format, one after the other, and reports on each through `onProgress`.
- * A format that fails is reported and skipped; the others still export. The cover, if there is
- * one, comes last and reports under the id of `COVER_FORMAT`.
- */
+/** Renders one video per format in turn. A failed format is reported and skipped; the cover comes last (`COVER_FORMAT`). */
 export async function exportVideos(
   project: ExportProject,
   formats: Format[],
@@ -214,11 +186,7 @@ export async function exportVideos(
   const { signal, poster = true, video = DEFAULT_VIDEO_TYPE, image = DEFAULT_IMAGE_TYPE } = options
   if (!project.logo) return []
 
-  /**
-   * A poster as the type that was asked for. The engine's canvas writes a PNG, in every browser;
-   * a WebP is encoded from that PNG's pixels. Should the encoder fail to load, the PNG is handed
-   * out, and named as one.
-   */
+  /** A WebP is encoded from the engine's PNG; if the encoder fails to load, the PNG goes out, named as one. */
   const posterFile = async (png: Blob, formatId: string, nameFor: (type: ImageType) => string): Promise<ExportedFile> => {
     let blob = png
     if (image === 'webp') {
@@ -248,8 +216,7 @@ export async function exportVideos(
     formats,
     (progress) => {
       const formatId = progress.format.id
-      // The engine reports a format as rendering from the start, at zero. Until the first frame is
-      // encoded that is preparation, and the dialog says so instead of showing an empty bar.
+      // Until the first frame is encoded this is preparation, not an empty bar.
       if (progress.status === 'rendering') {
         onProgress(progress.progress > 0 ? { formatId, status: 'rendering', fraction: progress.progress } : { formatId, status: 'preparing' })
       }

@@ -4,10 +4,7 @@ import { UNTITLED } from '../lib/settings'
 import type { ProjectRecord } from '../lib/types'
 import { useAppToasts } from './toasts'
 
-/**
- * A soft-deleted video this old belongs to a page that is gone. Not zero: another tab may still
- * show the undo for a younger one.
- */
+/** A soft-deleted video this old belongs to a page that is gone; not zero, since another tab may still offer its undo. */
 const STALE_MS = 60_000
 
 interface Deletions {
@@ -26,14 +23,8 @@ export function useDeletions() {
 }
 
 /**
- * Deleting with a way back. A deleted video is only marked as deleted at first, and a toast offers
- * "Undo" for as long as it stays, eight seconds. When the toast goes, by its timer, by its close
- * button or with the page, the video is removed for good. Every deletion has a toast and an "Undo"
- * of its own, see `AppToastsProvider`; Ctrl or Cmd + Z takes the last deletion back from anywhere
- * outside a text field.
- *
- * This lives here and not on a page, because a video deleted in the editor is undone on the
- * dashboard.
+ * Deleting with a way back: a video is marked deleted while its toast offers "Undo", and removed
+ * when the toast goes. App-wide, since a video deleted in the editor is undone on the dashboard.
  */
 export function DeletionsProvider({ children }: { children: ReactNode }) {
   const toasts = useAppToasts()

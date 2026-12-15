@@ -20,12 +20,8 @@ export interface FittedLogo {
 const cache = new WeakMap<LogoTrace, Map<string, FittedLogo>>()
 
 /**
- * The logo's contours at the size they are drawn at, resampled for tldraw's draw
- * shape. tldraw simulates pen pressure from the distance between points: a
- * full pen width apart is a fast, thin line, closer is slower and thicker. So
- * the points sit closer together in curves than on straights; the stroke
- * swells where a hand would slow down, and because a stroke grows point by
- * point, the pen also moves slower there.
+ * The contours at drawing size, resampled for tldraw's draw shape, which reads pressure from point spacing (wide is
+ * fast and thin): points sit closer in curves, so the stroke swells and the pen slows where a hand would.
  *
  * @param penSize The size tldraw passes to its freehand engine: stroke width + 1.
  */

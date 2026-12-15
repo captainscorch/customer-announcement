@@ -68,10 +68,7 @@ function newHistory() {
 /** Thumbnails and style posters are landscape, like the dashboard's cards. */
 const POSTER_FORMAT = getFormat('landscape')
 
-/**
- * One editor per video. Keyed by the id, so going from a video to its copy mounts a new editor:
- * the old one writes what it had not saved yet, and the new one starts from what is stored.
- */
+/** Keyed by id, so a video's copy mounts a new editor that starts from what is stored. */
 export function EditorRoute() {
   const { id } = useParams<{ id: string }>()
   return <Editor key={id} />
@@ -100,9 +97,8 @@ export function Editor() {
   const [activeFormatId, setActiveFormatId] = useState<string | null>(null)
   const [showSafeZone, setShowSafeZone] = useState(false)
   const [withPoster, setWithPoster] = useState(true)
-  // The export dialog is open: it says what the preview's notice about a logo hard to see would say.
+  // The export dialog replaces the preview's contrast notice while it is open.
   const [exporting, setExporting] = useState(false)
-  // The largest size setting that still makes the logo larger in the format on show, as the preview's stage finds it.
   const [logoScaleLimit, setLogoScaleLimit] = useState<number | null>(null)
   const [videoType, setVideoType] = useState<VideoType>(DEFAULT_VIDEO_TYPE)
   const [imageType, setImageType] = useState<ImageType>(DEFAULT_IMAGE_TYPE)
@@ -147,15 +143,12 @@ export function Editor() {
     }
   }, [id])
 
-  // What the engine renders.
   const videoSettings = settings
 
   // ── Autosave ──
-  // Only after a real change, so opening a video does not bump its "edited" time. A change is
-  // written 300 ms after the last one, and at once when the editor goes or the tab is hidden.
-  // What is written is always the latest state, whenever the write runs, and writes run one after
-  // another: a slow write can never land after a newer one. The thumbnail follows on its own; it
-  // takes a stage to draw, and "Saved" does not wait for it.
+  // Only after a real change, so opening a video keeps its "edited" time. 300 ms after the last
+  // change, at once when the editor goes or the tab hides. Writes run in order with the latest
+  // state, so a slow one never lands after a newer one. "Saved" does not wait for the thumbnail.
   const [logoVersion, setLogoVersion] = useState(0)
   const latest = useRef<{
     key: string
@@ -282,7 +275,6 @@ export function Editor() {
     }
   }, [writeNow])
 
-  // The tab says which video is open.
   useEffect(() => {
     if (!project) return
     const before = document.title
@@ -340,9 +332,7 @@ export function Editor() {
   }, [posterKey, logo])
 
   // ── Undo ──
-  // A stack of settings as they were, for Cmd or Ctrl + Z and Shift + Cmd or Ctrl + Z. Changes
-  // that follow one another closely, a slider dragged or a name typed, are one step. One drag of
-  // the logo's handles is one step, however long it takes (`resizeLogo`).
+  // Close changes (a slider drag, a typed name) are one step; so is one handle drag, however long.
   const history = useRef(newHistory())
   useEffect(() => {
     history.current = newHistory()
@@ -681,11 +671,7 @@ async function withStoredBreaks(logo: PreparedLogo): Promise<PreparedLogo> {
   return breaks ? withBreaks(logo, breaks) : logo
 }
 
-/**
- * Read the logo's words (once, then stored) and hand the editor the logo with them, if it is still the one on show.
- * While the reading runs, `setReading` names the logo, and the preview holds its first frame for it (see `Stage`).
- * An export waits for it.
- */
+/** Read the logo's words (once, then stored); meanwhile `setReading` names the logo so preview and export wait. */
 function readLater(
   logo: PreparedLogo,
   setLogo: (update: (current: PreparedLogo | null) => PreparedLogo | null) => void,

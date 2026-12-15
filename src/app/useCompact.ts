@@ -1,10 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/**
- * Below this width there is no room for the settings beside the preview. The app is then for
- * looking at what is there: the dashboard lists the videos, a video plays and can be downloaded,
- * and nothing can be made or changed. The same number is in styles.css.
- */
+/** Below this width the settings do not fit beside the preview: view and download only. Also in styles.css. */
 const COMPACT_BELOW = 760
 
 const query = () => window.matchMedia(`(max-width: ${COMPACT_BELOW - 1}px)`)

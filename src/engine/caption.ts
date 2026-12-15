@@ -3,25 +3,12 @@ import { captionShape } from './store'
 import type { Pt } from './trace'
 
 /**
- * The caption is written, not shown: somebody takes tldraw's text tool,
- * clicks below the logo and types it, a character at a time. Every scene has
- * somebody for that: the pen in Sketch, whoever of the three is free first in
- * Together, the guest in the Canvas scenes.
- *
- * It is the caption's own text shape from the first character on, the same
- * shape with the same style that stands there in the hold, holding as much of
- * the text as is typed: what a collaborator sees of somebody typing. The
- * line is centred, so it grows to both sides, as a centred line does in
- * tldraw.
- *
- * The caret is not tldraw's. The text caret belongs to the browser: it is in
- * no capture, it blinks by the wall clock, and tldraw does not send it to
- * collaborators at all. What stands in for it is a line shape of tldraw's, as
- * thin as tldraw draws one, at the end of the typed text; it is there from
- * the click until the text is left, and steady, as a caret is while one types.
+ * The caption is typed with tldraw's text tool, a character at a time, into the same centered text shape that
+ * stands in the hold. The browser's caret is in no capture, blinks by the wall clock and is not synced to
+ * collaborators, so a thin tldraw line shape stands in for it, steady, from the click until the text is left.
  */
 
-/** Characters a second: a practised typist, about 120 words a minute. A long caption in a short time is typed faster, never slower. */
+/** Characters a second: about 120 words a minute. A long caption in a short time is typed faster, never slower. */
 const RATE = 10
 /** From the click to the first character, and from the last one until the text is left and the caret goes. */
 const BEFORE = 0.15
@@ -46,10 +33,7 @@ export interface CaptionBox {
   size: 's' | 'm'
 }
 
-/**
- * Typing that starts with a click at `click` and has to be done by `latest`,
- * caret included. At a typist's rate where there is time for that.
- */
+/** Typing from a click at `click`, done by `latest` caret included; at a typist's rate where time allows. */
 export function planTyping(text: string, click: number, latest: number): Typing {
   const from = click + BEFORE
   return { click, from, to: Math.max(from + 0.2, Math.min(latest - AFTER, from + [...text].length / RATE)) }
@@ -72,10 +56,7 @@ const noise = (i: number) => {
   return v - Math.floor(v)
 }
 
-/**
- * How many characters stand at second `s`. No two keys are the same time
- * apart: a hand is quicker within a word than after a space.
- */
+/** How many characters stand at second `s`; quicker within a word than after a space. */
 function typedCount(characters: string[], typing: Typing, s: number): number {
   if (s >= typing.to) return characters.length
   if (s < typing.from) return 0
@@ -115,22 +96,13 @@ const CARET_ID = createShapeId('caption-caret')
 /** Room tldraw's text keeps on either side of a line before it wraps it, and a little more for the hand-drawn font. */
 const WRAP_MARGIN = 12
 
-/**
- * How much smaller the caption is set so that it stays on one line in its
- * box: 1 where it fits, less in a narrow format. A 40-character caption in
- * 9:16 wrapped its last letter onto a second line. The same scale holds from
- * the first character typed to the hold, so the text never jumps.
- */
+/** The scale that keeps the caption on one line (a 40-character one wraps in 9:16), fixed from first key to hold so it never jumps. */
 function captionScale(text: string, box: CaptionBox): number {
   const width = lineWidth(text, box.size)
   return width > 0 ? Math.min(1, (box.w - WRAP_MARGIN) / width) : 1
 }
 
-/**
- * The caption at second `s`: nothing before the click, the caret and what is
- * typed so far, and the whole line once it is written. Without `typing` it is
- * the whole line.
- */
+/** The caption at second `s`: nothing, then caret and typed text, then the whole line (always, without `typing`). */
 export function captionShapes(
   id: TLShapeId,
   text: string,

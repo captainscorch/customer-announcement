@@ -47,10 +47,7 @@ function zoomStep(scale: number, direction: 1 | -1): number | undefined {
   return [...ZOOM_STEPS].reverse().find((step) => step < scale - 0.001)
 }
 
-/**
- * Whether a dialog or a menu is open. The preview's shortcuts belong to the page behind it, and
- * that page is not what the keys are meant for then.
- */
+/** Whether a dialog or menu is open: then the keys are not meant for the preview behind it. */
 function overlayOpen(): boolean {
   return !!document.querySelector('.tlui-dialog__content, [data-radix-menu-content], [data-radix-popper-content-wrapper]')
 }
@@ -58,10 +55,7 @@ function overlayOpen(): boolean {
 /** How long the preview holds its first frame for a reading of the logo's words before it plays without. */
 const READING_WAIT_MS = 3000
 
-/**
- * The main area: the video at the chosen format with the transport below, or stills of all chosen
- * formats side by side. Holds the playback state, so the sidebar does not re-render every frame.
- */
+/** The video with its transport, or stills of all formats. Owns playback so the sidebar does not re-render per frame. */
 export function Stage({
   settings,
   logo: givenLogo,
@@ -120,11 +114,10 @@ export function Stage({
   // A toast stands beside the transport, on its baseline, while there is room after the zoom button.
   const { dock } = useAppToasts()
   // ── Waiting for the logo's words ──
-  // The scenes cut a wordmark where its words meet, and the reading of them can land after the logo
-  // is on show (the first time with a 4 MB download). A preview that played with the gap cut and
-  // then took the word cut would visibly switch, so it holds the first frame, the whole logo, which
-  // no cut changes, until the reading lands or fails. After `READING_WAIT_MS` it plays with the gap
-  // cut, and a reading that comes later is taken only where the loop starts over.
+  // The word reading can land after the logo is on show (first time: a 4 MB download), and switching
+  // from the gap cut to the word cut mid-play would show. So the first frame, which no cut changes,
+  // holds until the reading lands; after `READING_WAIT_MS` it plays with the gap cut, and a later
+  // reading is taken only where the loop starts over.
   const [gaveUpOn, setGaveUpOn] = useState<PreparedLogo | null>(null)
   const held = reading && !!givenLogo && gaveUpOn !== givenLogo
   useEffect(() => {
@@ -132,15 +125,13 @@ export function Stage({
     const timer = setTimeout(() => setGaveUpOn(givenLogo), READING_WAIT_MS)
     return () => clearTimeout(timer)
   }, [held, givenLogo])
-  // The logo on show. It follows the one given, except for a reading that comes in after the wait
-  // was given up: that one waits for the loop to start over (`onLoopTime`).
+  // A reading that comes after the wait gave up waits for the loop to start over (`onLoopTime`).
   const [logo, setLogo] = useState(givenLogo)
   const late = !!logo && !!givenLogo && givenLogo !== logo && gaveUpOn === logo && givenLogo.src === logo.src && !isRead(logo) && isRead(givenLogo)
   if (givenLogo !== logo && !late) setLogo(givenLogo)
 
-  // A new style, a new format or a new logo starts at its poster frame and plays from there, also
-  // if the loop was paused: whoever changes the logo wants to see it drawn. So does the end of the
-  // wait for a reading.
+  // A new style, format or logo, and the end of the reading wait, restart from the poster and play,
+  // even when paused: whoever changes the logo wants to see it drawn.
   const restart = `${settings.sceneId}|${activeFormat.id}|${logoVersion}${held ? '|held' : ''}`
   const showOverview = overview && formats.length > 0
   const single = usePlayback(restart, { autoplay: true, keys: !showOverview })
@@ -171,10 +162,9 @@ export function Stage({
   const shown = useMemo(() => (formats.length === 0 ? [] : showOverview ? formats : [activeFormat]), [formats, showOverview, activeFormat])
 
   // ── All formats, playing ──
-  // Stills until the overview is first played or scrubbed; from then on a live preview per format, every one
-  // painting the position of one clock, so they start, run and scrub together. The clock waits
-  // until every preview has its stage, and the stills stay over them until then. It runs on the
-  // time that has passed, so where painting cannot keep up a preview skips frames, never falls behind.
+  // Stills until first played or scrubbed; then a live preview per format on one clock. The clock
+  // waits until every preview has its stage, and runs on elapsed time, so a slow preview skips
+  // frames instead of falling behind.
   const [live, setLive] = useState(false)
   if (showOverview && (playing || t > 0) && !live) setLive(true)
   if (!showOverview && live) setLive(false)
@@ -212,17 +202,14 @@ export function Stage({
   const zoomOut = zoomStep(scale, -1)
 
   // ── The logo, selected ──
-  // A click on the logo in the preview selects it, as a click on a shape in tldraw: tldraw's
-  // selection outline and corner handles go round it. A click hits the logo where it is in the frame
-  // on show; the preview then goes to the finished logo, frame 0, and stops while it is selected,
-  // and plays on after, if it played before. Dragging a corner scales the logo about its middle: the size the Size
-  // slider sets, held on S, M and L for a moment, one drag one step of undo. Escape or a click
-  // anywhere else lets go. Editor chrome only: it is over the preview, never in a frame.
+  // A click on the logo selects it as in tldraw. The preview holds the finished logo (frame 0) while
+  // selected and plays on after. Corner drags set the Size setting, snapping to S, M and L, one drag
+  // one undo step. Editor chrome only, never in a frame.
   const measureLogo = useRef<LogoMeasure | null>(null)
   const onLogoBox = useCallback((measure: LogoMeasure | null) => {
     measureLogo.current = measure
   }, [])
-  // Polled: the scene lays the logo out again on any change of settings, format or logo, and says nothing when it does.
+  // Polled: the scene relayouts the logo on any change and does not announce it.
   const measureLimit = useRef<(() => number | null) | null>(null)
   const onLogoLimit = useCallback((measure: (() => number | null) | null) => {
     measureLimit.current = measure
@@ -281,8 +268,7 @@ export function Stage({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !overlayOpen()) deselect()
     }
-    // A press anywhere else lets go: not on the preview, which decides for itself, and not in the zoom menu,
-    // whose "Zoom to selection" needs the selection.
+    // A press elsewhere lets go, except on the preview (it decides itself) and in the zoom menu (Zoom to selection).
     const onDown = (e: PointerEvent) => {
       if ((e.target as Element | null)?.closest?.('.ca-frame, .ca-zoom, [data-radix-menu-content]')) return
       deselect()
@@ -306,8 +292,7 @@ export function Stage({
     else deselect()
   }
 
-  // Dragging a corner. The size follows the pointer's distance from the logo's middle, from the
-  // size it had when the drag began; a readout beside the pointer says where it is.
+  // The size follows the pointer's distance from the logo's middle, relative to where the drag began.
   const [readout, setReadout] = useState<{ x: number; y: number; text: string } | null>(null)
   const dragHandle = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!logoBox || !onResizeLogo) return
@@ -343,9 +328,8 @@ export function Stage({
     handle.addEventListener('pointercancel', end)
   }
 
-  // A new size keeps one point of the frame where it was on screen: the pointer's for a pinch, the
-  // middle of the viewport for a key or the menu, as tldraw zooms its camera. The point is taken
-  // before the size changes and the scroll moved to it once the frame has its new size.
+  // As tldraw zooms its camera: a new size keeps one point in place (the pointer for a pinch, the
+  // viewport's middle otherwise); the scroll follows once the frame has its new size.
   const anchor = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null)
   const zoomTo = useCallback((next: Zoom, at?: { x: number; y: number }, centre?: { fx: number; fy: number }) => {
     const scroller = scrollRef.current
@@ -370,9 +354,8 @@ export function Stage({
     scroller.scrollTop += box.top + at.fy * box.height - at.y
   })
 
-  // tldraw's "Zoom to selection" (Shift + 2): the selected logo fills the viewport but for tldraw's
-  // inset (28 % of the viewport's width, 256 px at most), no closer than 100 % or the zoom already
-  // set, and comes to its middle.
+  // tldraw's "Zoom to selection" (Shift + 2): its inset (28 % of the width, at most 256 px), never
+  // closer than 100 % or the current zoom.
   const zoomToSelection = useCallback(() => {
     if (!selected || !logoBox) return
     const inset = Math.min(256, room.w * 0.28)
@@ -381,12 +364,9 @@ export function Stage({
     zoomTo(next, undefined, { fx: logoBox.x + logoBox.w / 2, fy: logoBox.y + logoBox.h / 2 })
   }, [selected, logoBox, room.w, room.h, activeFormat, scale, zoomTo])
 
-  // Gestures over the preview, as over tldraw's canvas. A pinch, which a trackpad sends as a wheel
-  // with Ctrl, and a wheel with Cmd or Ctrl held zoom the preview at the pointer, between the zoom
-  // menu's 10 and 200 %. A plain wheel or two fingers pan a preview that is larger than its area
-  // (the browser scrolls it) and do nothing otherwise. Safari's own gesture events are taken from
-  // the page, as tldraw takes them, and zoom the preview the same way. The logo's size is never
-  // changed by a gesture: a stray pinch must not change the video. It has its handles (`LogoHandles`).
+  // Gestures as on tldraw's canvas: a pinch (a Ctrl wheel on trackpads) or a Cmd/Ctrl wheel zooms
+  // at the pointer, 10 to 200 %; a plain wheel scrolls. Safari's gesture events are taken from the
+  // page, as tldraw does. A gesture never changes the logo's size: a stray pinch must not change the video.
   const gesture = useRef({ scale, showOverview: false })
   gesture.current = { scale, showOverview }
   useEffect(() => {
@@ -432,10 +412,8 @@ export function Stage({
     }
   }, [zoomTo])
 
-  // tldraw's zoom shortcuts, for the preview, wherever the focus is in the editor except in a
-  // text field: Cmd or Ctrl with = and −, or the bare keys, step in and out, Shift + 0 is 100 %
-  // and Shift + 1 fits, Shift + 2 zooms to the selected logo. With Cmd or Ctrl the browser would zoom the page instead, so the keys are
-  // taken from it, as tldraw's canvas takes them.
+  // tldraw's zoom shortcuts anywhere outside a text field. With Cmd or Ctrl the browser would zoom the
+  // page, so the keys are taken from it, as tldraw's canvas does.
   const zoomKeys = useRef({ zoomIn, zoomOut, zoomToSelection })
   zoomKeys.current = { zoomIn, zoomOut, zoomToSelection }
   useEffect(() => {
@@ -610,8 +588,7 @@ export function Stage({
                   </div>
                 )
                 if (!showOverview) return <div key={format.id}>{frame}</div>
-                // The license notice has a button of its own, which may not sit inside the frame's
-                // button: it lies over the frame as the button's sibling instead.
+                // A button may not sit inside the frame's button: the notice is its sibling.
                 return (
                   <div key={format.id} className="ca-frames__cell">
                     <button
@@ -713,11 +690,7 @@ const CORNERS = [
   { id: 'bottom-left', x: 0, y: 1, cursor: 'nesw-resize' },
 ] as const
 
-/**
- * tldraw's selection round the logo: its outline in the selection color and its square corner
- * handles, 8 px, filled with the canvas color, as `SelectionForegroundOverlayUtil` draws them.
- * Over the preview, so in no frame of the video.
- */
+/** tldraw's selection round the logo, as `SelectionForegroundOverlayUtil` draws it; over the preview, in no frame. */
 function LogoHandles({ box, onDrag }: { box: Box; onDrag: (e: ReactPointerEvent<HTMLDivElement>) => void }) {
   return (
     <div
@@ -739,11 +712,8 @@ function LogoHandles({ box, onDrag }: { box: Box; onDrag: (e: ReactPointerEvent<
 }
 
 /**
- * tldraw's zoom menu, for the preview. The button states the size the preview has, in percent of
- * the video's pixels, also while it is fitted; the menu has tldraw's five commands with tldraw's
- * labels and shortcuts, "Zoom to selection" on while the logo is selected. tldraw's own `DefaultZoomMenu` reads the zoom from an editor's camera,
- * which this page does not have, so this is the same button (`tlui-zoom-menu__button`) and the same
- * menu items on the preview's size. "Zoom in" and "Zoom out" leave the menu open, as in tldraw.
+ * tldraw's zoom menu for the preview, in percent of the video's pixels. `DefaultZoomMenu` reads an
+ * editor's camera, which this page lacks, so this rebuilds its button and items on the preview's size.
  */
 function ZoomMenu({
   scale,
@@ -810,11 +780,7 @@ function ZoomMenu({
   )
 }
 
-/**
- * The finished-logo frame of one format as a still. The overview shows these until it is played:
- * the engine renders them one after the other on editors it reuses, where a live preview per
- * format keeps one tldraw editor per format drawing at once. `over` lays it over a live preview.
- */
+/** One format's poster as a still: rendered on reused editors, cheaper than a live editor per format. */
 function Poster({ logo, settings, format, width, over = false }: { logo: PreparedLogo | null; settings: Settings; format: Format; width: number; over?: boolean }) {
   const [url, setUrl] = useState<string | null>(null)
   const shown = useRef<string | null>(null)
@@ -871,13 +837,7 @@ function SafeZone({ format }: { format: Format }) {
 const HIGHLIGHT_INSET = 4
 
 /**
- * The highlight of the selected format tab, as one shape that slides to the tab that was picked
- * instead of one background vanishing and another appearing: the preview changes with the tab, and
- * the eye follows the selection there. It has the shape and color of tldraw's own highlight, takes
- * its first place without a slide, and jumps when reduced motion is on (see styles.css).
- *
- * Only the format tabs have it. Every other row of choices keeps tldraw's static highlight.
- *
+ * The format tabs' sliding highlight (see styles.css): its first place without a slide.
  * @param layout Changes whenever the selected tab or the row of tabs does.
  */
 function useTabHighlight(layout: string) {
@@ -896,8 +856,7 @@ function useTabHighlight(layout: string) {
       setBox((current) => (current && current.x === next.x && current.width === next.width ? current : next))
     }
     measure()
-    // Labels change width with the fonts and with the formats that are ticked. A tab can move
-    // while the row keeps its width (the narrow layout drops labels), so every tab is watched too.
+    // A tab can move while the row keeps its width (fonts, ticked formats), so every tab is watched too.
     const observer = new ResizeObserver(measure)
     observer.observe(row)
     for (const tab of row.children) observer.observe(tab)
@@ -924,10 +883,7 @@ function tabLabel(format: Format, formats: Format[]): string {
   return shared ? `${format.ratio} · ${format.height}p` : format.ratio
 }
 
-/**
- * The largest scale at which all frames fit the box when laid out in rows, in order.
- * Frames keep their true relative sizes, so the overview compares formats honestly.
- */
+/** The largest scale at which all frames fit in rows, at their true relative sizes. */
 function fitScale(formats: Format[], width: number, height: number, label: number): number {
   if (!formats.length || width <= 0 || height <= 0) return 0
   const fits = (scale: number) => {
@@ -961,23 +917,18 @@ function fitScale(formats: Format[], width: number, height: number, label: numbe
 }
 
 /**
- * The transport's state, which behaves like a video player's. While the loop plays, the preview
- * owns the clock and reports it here; while it is paused, the slider sets the position.
- *
- * A click on the timeline moves the loop there and leaves it as it was: playing goes on from that
- * point, paused stays paused. A drag holds the loop for as long as it lasts, so the frame under
- * the thumb can be read, and lets go of it in the state it took it in. Space and the play button
- * are the only things that play or pause. When `restart` changes, the loop is back at its first
- * frame, the scene's poster, and playing if `autoplay`. Space plays and pauses while `keys` is set.
+ * The transport, like a video player's: playing, the preview owns the clock; paused, the slider
+ * does. A click seeks and keeps play or pause; a drag holds the loop and restores its state after.
+ * Only Space and the play button play or pause. A new `restart` goes back to the poster frame.
  */
 function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; keys: boolean }) {
   const [t, setT] = useState(0)
   const [playing, setRunning] = useState(autoplay)
-  /** What the user asked for, play or pause. The loop itself also stands still during a drag and for the moment of a seek. */
+  /** Play or pause as asked; the loop also stops during a drag and a seek. */
   const wanted = useRef(autoplay)
   /** True while a pointer is down on the timeline. */
   const holding = useRef(false)
-  /** Set by a seek that stopped a playing loop to move it; the loop plays on once the preview has the position. */
+  /** A seek stopped a playing loop; it plays on once the preview has the position. */
   const resume = useRef(false)
 
   // Reset while rendering, not in an effect: a format's preview mounts anew and reads `t` as it mounts.
@@ -999,7 +950,7 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
     if (!keys) return
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
-      // A button that was clicked keeps the focus, but Space still means play: only a button reached with the keyboard keeps its Space.
+      // A clicked button keeps focus, but Space still means play; only a keyboard-focused button keeps Space.
       const keyboardButton = target.tagName === 'BUTTON' && target.matches(':focus-visible')
       if (e.code !== 'Space' || /INPUT|TEXTAREA|SELECT/.test(target.tagName) || keyboardButton || target.isContentEditable || overlayOpen()) return
       e.preventDefault()
@@ -1048,12 +999,8 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
 const LICENSE_URL = 'https://tldraw.dev/pricing?utm_source=sdk&utm_medium=organic&utm_campaign=watermark'
 
 /**
- * tldraw's notice for a missing license key, live. The SDK puts it into every editor, and so into
- * every frame of the preview and the export, but those editors work out of sight and inert: the
- * notice in the picture cannot be clicked. This is the same notice once more: the SDK's class,
- * markup, text, tooltip and link, laid out by tldraw's own styles in a box of the stage editor's
- * size and scaled as the frame is. So it stands exactly over the notice in the picture, and the
- * two read as one, at every zoom of the preview.
+ * tldraw's license notice, clickable. The one painted into the frame is inert, so this is the SDK's
+ * markup again in a stage-sized box scaled like the frame: it covers the painted one at every zoom.
  */
 function LicenseNotice({ format, width }: { format: Format; width: number }) {
   const unlicensed = useUnlicensed()
@@ -1074,13 +1021,7 @@ function LicenseNotice({ format, width }: { format: Format; width: number }) {
   )
 }
 
-/**
- * A logo that is lost on its canvas, said where it is lost: over the preview, at its top, with the
- * two ways out as buttons. Not a dialog, and nothing changes until one is pressed. A light logo on
- * the light canvas is drawn in black or goes on the dark canvas; a dark logo on the dark canvas,
- * as after replacing a white logo there, is drawn in white or goes on the light canvas. Drawn in
- * one color is offered only for a logo of one color (`canInk`).
- */
+/** A logo lost on its canvas, said over the preview with its ways out (`contrastProblem`); nothing changes until one is pressed. */
 function ContrastNotice({
   logo,
   settings,

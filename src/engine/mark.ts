@@ -1,22 +1,13 @@
 import type { Editor } from 'tldraw'
 import type { Margins } from './layout'
-// tldraw's own "made with tldraw" badge, as the SDK ships it. The package does
-// not export it, so the app ships a copy; where it comes from is written in the file.
+// tldraw's "made with tldraw" badge: the package does not export it, so the app ships a copy (source noted in the file).
 import badgeUrl from './assets/made-with-tldraw.svg?url'
 
-/**
- * The sender's mark: tldraw's badge, top right, in the size and tone the SDK
- * gives its own watermark, so the customer's logo stays the hero.
- */
+/** tldraw's badge in the size and tone of the SDK's watermark, so the customer's logo stays the hero. */
 const MARK = { width: 96, height: 32, opacity: 0.38 }
 /** Clear space between the mark and whatever tldraw has in that corner. */
 const CLEARANCE = 8
-/**
- * How far the mark stays inside the safe zone: what tldraw's toolbar keeps
- * from the zone's bottom edge (`--tl-sab` plus its own 8 px, see engine.css).
- * The badge's outline runs to the very edge of its artwork, so on the safe
- * zone's corner it would sit on the line a platform crops or covers at.
- */
+/** Inset inside the safe zone, as the toolbar's 8 px: the badge's artwork runs to its edge and would sit on the crop line. */
 const INSET = 8
 
 /** What may not be covered: the SDK's license notice above all, and tldraw's UI. */
@@ -46,23 +37,11 @@ export function createMark(): HTMLCanvasElement {
 }
 
 /**
- * Draw the badge in the theme's text colour and put it into the top right
- * corner of the safe zone, in every format and every style: tldraw's toolbar
- * owns the bottom edge, the badge the top right, so a feed of announcements
- * shows it in one place and it never reads as one more button of the toolbar.
- *
- * Given a rounded surface (Canvas's resting tile), the badge stands in that
- * surface's corner, as far from its rounded edge as `CLEARANCE`: a badge half
- * in the gap between two tiles reads as lost, not placed. The stage gives
- * every style that surface, so the badge never moves between styles of one
- * format.
- *
- * The badge is an overlay of the stage. Only if something of tldraw's stands
- * in that corner (the license notice of an unlicensed build) does it move
- * down, clear of it; the SDK's license notice is not the engine's to move.
- * Resolves to where the mark stands, in CSS pixels of the stage. Resolves to
- * null, and leaves the mark hidden, if the license shows tldraw's own
- * watermark: then the badge is in the picture already.
+ * Draw the badge in the theme's text color in the safe zone's top right corner, in every format and style, so a feed
+ * shows it in one place and it never reads as a toolbar button. On a rounded surface (Canvas's resting tile) it
+ * keeps `CLEARANCE` from the curve; half in a gap between tiles it would look lost. It moves down only past tldraw's
+ * own UI, which is not the engine's to move. Resolves to its box in stage CSS px, or null (hidden) where the license
+ * shows tldraw's watermark, which is the badge already.
  *
  * @param scale Bitmap pixels per CSS pixel.
  * @param safe The safe zone's margins in CSS pixels.
@@ -114,7 +93,7 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   ctx.fillStyle = getComputedStyle(container).getPropertyValue('--tl-color-text') || '#000'
   ctx.fillRect(0, 0, el.width, el.height)
 
-  // On whole export pixels: the badge is drawn sharp, and where it is measured is where it is.
+  // On whole export pixels: sharp, and measured where it is drawn.
   const x = Math.round(left * scale) / scale
   const y = Math.round(top * scale) / scale
   el.style.transform = `translate(${x}px, ${y}px)`
