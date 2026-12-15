@@ -1,7 +1,7 @@
 import type { SceneId, Settings } from '../lib/settings'
 
 /** A setting that only some scenes use. Everything else applies to every scene. */
-export type SceneControl = Extract<
+type SceneControl = Extract<
   keyof Settings,
   'strokeSize' | 'fill' | 'dash' | 'showToolbar' | 'tileShadow' | 'showCursors' | 'collaborators' | 'showTldrawMark' | 'drawWholeLogo'
 >

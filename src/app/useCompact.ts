@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
  * looking at what is there: the dashboard lists the videos, a video plays and can be downloaded,
  * and nothing can be made or changed. The same number is in styles.css.
  */
-export const COMPACT_BELOW = 760
+const COMPACT_BELOW = 760
 
 const query = () => window.matchMedia(`(max-width: ${COMPACT_BELOW - 1}px)`)
 

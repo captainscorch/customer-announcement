@@ -8,30 +8,6 @@ interface CursorImage {
 
 const images = new WeakMap<Editor, Map<string, CursorImage | null>>()
 
-/** Editors whose scene shows the select tool's arrow, see `showLocalArrow`. */
-const arrows = new WeakSet<Editor>()
-
-/**
- * Whether the stage shows an arrow for the select tool. tldraw leaves that
- * cursor to the operating system, so it is in no capture; a scene in which
- * the viewer's own hand selects and clicks (Make Real) asks for tldraw's own
- * arrow in its place: the one tldraw draws for collaborators (`CursorDef` in
- * @tldraw/editor's LiveCollaborators), in the theme's cursor colour.
- */
-export function showLocalArrow(editor: Editor, on: boolean) {
-  if (on) arrows.add(editor)
-  else arrows.delete(editor)
-}
-
-/** tldraw's collaborator arrow, its tip at (2, 2) of a 24 px square. */
-const arrowImage = (color: string): CursorImage => {
-  const shape = (fill: string, dx: number, dy: number, paths: string[]) => `<g fill="${fill}" transform="translate(${dx},${dy})">${paths.map((d) => `<path d="${d}"/>`).join('')}</g>`
-  const outline = ['m12 24.4219v-16.015l11.591 11.619h-6.781l-.411.124z', 'm21.0845 25.0962-3.605 1.535-4.682-11.089 3.686-1.553z']
-  const body = ['m19.751 24.4155-1.844.774-3.1-7.374 1.841-.775z', 'm13 10.814v11.188l2.969-2.866.428-.139h4.768z']
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="-2 -3.6 24 24">${shape('rgba(0,0,0,.2)', -11, -9, outline)}${shape('white', -12, -10, outline)}${shape(color, -12, -10, body)}</svg>`
-  return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, hotspotX: 2, hotspotY: 2 }
-}
-
 /**
  * tldraw's own image for the cursor the editor currently asks for, read from
  * the same CSS the browser would use (`--tl-cursor-cross` and friends).
@@ -45,10 +21,8 @@ function cursorImage(editor: Editor): CursorImage | null {
   if (known.has(key)) return known.get(key)!
 
   const color = editor.getCurrentTheme().colors[editor.getColorMode()].cursor
-  if (type === 'default') {
-    const arrow = arrows.has(editor) ? arrowImage(color) : null
-    return arrow
-  }
+  // tldraw leaves the select tool's arrow to the operating system: there is no image to show.
+  if (type === 'default') return null
   let css = getCursor(type, rotation, color)
   const variable = /^var\((--[\w-]+)\)$/.exec(css)
   if (variable) css = getComputedStyle(editor.getContainer()).getPropertyValue(variable[1])

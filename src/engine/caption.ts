@@ -121,7 +121,7 @@ const WRAP_MARGIN = 12
  * 9:16 wrapped its last letter onto a second line. The same scale holds from
  * the first character typed to the hold, so the text never jumps.
  */
-export function captionScale(text: string, box: CaptionBox): number {
+function captionScale(text: string, box: CaptionBox): number {
   const width = lineWidth(text, box.size)
   return width > 0 ? Math.min(1, (box.w - WRAP_MARGIN) / width) : 1
 }

@@ -840,7 +840,14 @@ export function halves(trace: LogoTrace): Half[] {
   const { usual, minGap } = spacingOf(trace)
 
   // Every cut along an empty column or row, with its gap and how evenly it shares the ink.
-  type Cut = { a: typeof shapes; b: typeof shapes; gap: number; axis: 0 | 1; least: number; word: WordBreak | null }
+  interface Cut {
+    a: typeof shapes
+    b: typeof shapes
+    gap: number
+    axis: 0 | 1
+    least: number
+    word: WordBreak | null
+  }
   const cuts: Cut[] = []
   for (const axis of [0, 1] as const) {
     const sorted = [...shapes].sort((p, q) => p.b[axis] - q.b[axis])

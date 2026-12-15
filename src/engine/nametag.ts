@@ -37,7 +37,7 @@ export function fitNameTag(name: string): string {
 }
 
 /** Width of the name tag in CSS pixels; 0 for a cursor without a name. */
-export function nameTagWidth(name: string): number {
+function nameTagWidth(name: string): number {
   if (!name || name === UNNAMED) return 0
   return Math.min(NAME_TAG.maxWidth, fullWidth(fitNameTag(name)))
 }

@@ -13,7 +13,7 @@ const STACKED = 3
 /** tldraw's distance between a toast and the edge of the window, and between two toasts. */
 const EDGE = 8
 
-export interface AppToast {
+interface AppToast {
   /** Showing a toast again under the same id replaces it. */
   id: string
   title: string

@@ -7,7 +7,7 @@ import { DeletionsProvider } from './deletions'
 import { DatabaseNotice } from './databaseNotice'
 import { AppToastsProvider } from './toasts'
 
-export type AppTheme = 'light' | 'dark'
+type AppTheme = 'light' | 'dark'
 /** What the user picked: one of the two themes, or whatever the system shows. */
 export type ColorScheme = AppTheme | 'system'
 
@@ -71,7 +71,7 @@ function storedMoreOptions(): boolean {
   }
 }
 
-/** Light unless something else was chosen, as before there was a choice of "System". */
+/** Light unless dark or "System" was chosen: a first visit opens in tldraw's default. */
 function storedScheme(): ColorScheme {
   try {
     const stored = localStorage.getItem(THEME_KEY)

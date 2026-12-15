@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 import { LOOP_SECONDS, type Format } from '../lib/types'
@@ -107,7 +107,8 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
   live.current.onLogoBox = onLogoBox
   live.current.onLogoLimit = onLogoLimit
 
-  const show = () => stageRef.current?.show((live.current.scene.posterT + live.current.t) % 1)
+  // Reads refs only, so it is the same function for the component's life.
+  const show = useCallback(() => stageRef.current?.show((live.current.scene.posterT + live.current.t) % 1), [])
 
   // A stage is built for one format, logo and theme; anything else updates it in place.
   const key = stageKey(format, logo, settings)
@@ -115,6 +116,8 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     let cancelled = false
     let mounted: Stage | null = null
     let unsubscribe: (() => void) | undefined
+    // The same object for the effect's whole life: it is written to, never replaced.
+    const latest = live.current
     const host = hostRef.current!
     void mountStage(host, { format, scene: live.current.scene, logo, settings, capture, pixelWidth: pixelWidthOf(host) }).then((stage) => {
       if (cancelled) {
@@ -147,18 +150,18 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       mounted?.dispose()
       if (stageRef.current === mounted) {
         stageRef.current = null
-        live.current.onLogoBox?.(null)
-        live.current.onLogoLimit?.(null)
+        latest.onLogoBox?.(null)
+        latest.onLogoLimit?.(null)
       }
     }
+    // `key` stands for format, logo and theme; every other setting reaches the stage through `update` below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, capture])
 
   useEffect(() => {
     stageRef.current?.update({ scene, settings })
     show()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene, settings])
+  }, [scene, settings, show])
 
   const restarted = useRef(restart)
   useEffect(() => {
@@ -166,15 +169,13 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     restarted.current = restart
     live.current.t = 0
     show()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restart])
+  }, [restart, clock, show])
 
   useEffect(() => {
     if (playing || t === undefined || clock) return
     live.current.t = ((t % 1) + 1) % 1
     show()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, playing, clock])
+  }, [t, playing, clock, show])
 
   useEffect(() => {
     if (!playing || clock) return
@@ -192,8 +193,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, clock])
+  }, [playing, clock, show])
 
   return <div ref={hostRef} className="engine-preview" role="img" aria-label={label ?? `Preview, ${format.label} ${format.ratio}`} />
 }

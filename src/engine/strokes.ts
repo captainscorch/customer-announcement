@@ -27,7 +27,7 @@ export const STROKE_WIDTH: Record<Settings['strokeSize'], number> = { s: 2, m: 3
  * its stroke closes. The outline of an "o" so is a hatched disc until its counter, drawn
  * right after it, closes on top and cuts the hole out.
  */
-export function contourFills(contours: FittedContour[], settings: Pick<Settings, 'fill' | 'strokeSize'>): TLDefaultFillStyle[] {
+function contourFills(contours: FittedContour[], settings: Pick<Settings, 'fill' | 'strokeSize'>): TLDefaultFillStyle[] {
   const strokeWidth = STROKE_WIDTH[settings.strokeSize]
   const ink = contours.flatMap((contour, i) => (contour.depth % 2 === 1 ? [] : [i]))
   // One fill for every shape of the logo, as one fill style is set for the whole drawing. A pattern needs room: it is
@@ -87,7 +87,7 @@ export interface Stroke {
   way(t: number): number
 }
 
-export interface StrokeWindow {
+interface StrokeWindow {
   /** The strokes share the time between these two. */
   from: number
   to: number
@@ -623,7 +623,7 @@ export function drawsEveryShape(fitted: FittedLogo, strokes: Stroke[], indices?:
 }
 
 /** One step of a round of drawing, as tldraw's history holds it: the draw tool closes a contour. */
-export interface RoundStep {
+interface RoundStep {
   strokes: Stroke[]
 }
 

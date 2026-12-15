@@ -8,15 +8,15 @@ import { FORMATS } from './types'
 export const SCENE_IDS = ['canvas', 'together', 'sketch', 'connect'] as const
 export type SceneId = (typeof SCENE_IDS)[number]
 
-export const THEMES = ['light', 'dark'] as const
+const THEMES = ['light', 'dark'] as const
 /** The engine's values, see `LOGO_INKS` in `src/engine/ink.ts`. */
 export const LOGO_INKS = ['original', 'ink'] as const
-export const SPEEDS = ['calm', 'normal', 'lively'] as const
-export const STROKE_SIZES = ['s', 'm', 'l', 'xl'] as const
-export const FILLS = ['none', 'semi', 'solid', 'pattern'] as const
-export const DASHES = ['draw', 'solid', 'dashed', 'dotted'] as const
+const SPEEDS = ['calm', 'normal', 'lively'] as const
+const STROKE_SIZES = ['s', 'm', 'l', 'xl'] as const
+const FILLS = ['none', 'semi', 'solid', 'pattern'] as const
+const DASHES = ['draw', 'solid', 'dashed', 'dotted'] as const
 /** On or off. A third, stronger shadow was a quarter more blur and reach, and nobody could tell it from soft. */
-export const TILE_SHADOWS = ['off', 'soft'] as const
+const TILE_SHADOWS = ['off', 'soft'] as const
 
 /**
  * What a user can dial in for one video. The engine reads these; a scene may ignore
@@ -55,7 +55,7 @@ export interface Settings {
 
 export const MAX_CAPTION_LENGTH = 40
 /** The longest name a video takes from its logo's file name, cut at a word (`nameFromLogoFile`). */
-export const MAX_LOGO_NAME_LENGTH = 32
+const MAX_LOGO_NAME_LENGTH = 32
 export const MAX_COLLABORATORS = 3
 export const MAX_COLLABORATOR_NAME_LENGTH = 16
 export const LOGO_SCALE_MIN = 0.6

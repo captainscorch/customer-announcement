@@ -27,7 +27,7 @@ import { toWebp } from '../lib/webp'
 
 // ── Scenes ──
 
-export interface SceneOption {
+interface SceneOption {
   id: SceneId
   name: string
 }
@@ -169,7 +169,7 @@ export type ExportProgress =
   | { formatId: string; status: 'done'; files: ExportedFile[] }
   | { formatId: string; status: 'error'; message: string }
 
-export interface ExportOptions {
+interface ExportOptions {
   /**
    * Also hand out the first frame of every video, the finished logo, as an image, and a 3:4 cover
    * with them if 4:5 or 9:16 is among the videos.

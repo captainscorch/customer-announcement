@@ -31,11 +31,3 @@ export interface Scene {
 /** Public part of a scene, for pickers. */
 export type SceneInfo = Pick<Scene, 'id' | 'name' | 'posterT'>
 
-/** A rounded box the badge stands on. */
-export interface BadgeSurface {
-  x: number
-  y: number
-  w: number
-  h: number
-  radius: number
-}

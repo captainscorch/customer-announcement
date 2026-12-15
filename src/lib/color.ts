@@ -33,10 +33,6 @@ export function contrastRatio(a: RGB, b: RGB): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 
-export function isDark(hex: string): boolean {
-  return luminance(hexToRgb(hex)) < 0.4
-}
-
 export function saturation([r, g, b]: RGB): number {
   const max = Math.max(r, g, b) / 255
   const min = Math.min(r, g, b) / 255

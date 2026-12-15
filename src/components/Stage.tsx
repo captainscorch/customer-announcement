@@ -48,10 +48,6 @@ function zoomStep(scale: number, direction: 1 | -1): number | undefined {
 }
 
 /**
- * The main area: the video at the chosen format with the transport below, or stills of all chosen
- * formats side by side. Holds the playback state, so the sidebar does not re-render every frame.
- */
-/**
  * Whether a dialog or a menu is open. The preview's shortcuts belong to the page behind it, and
  * that page is not what the keys are meant for then.
  */
@@ -62,7 +58,10 @@ function overlayOpen(): boolean {
 /** How long the preview holds its first frame for a reading of the logo's words before it plays without. */
 const READING_WAIT_MS = 3000
 
-
+/**
+ * The main area: the video at the chosen format with the transport below, or stills of all chosen
+ * formats side by side. Holds the playback state, so the sidebar does not re-render every frame.
+ */
 export function Stage({
   settings,
   logo: givenLogo,
@@ -169,7 +168,7 @@ export function Stage({
   }, [])
 
   // With no format ticked there is nothing to preview: the viewport says so instead of playing a 16:9 nobody chose.
-  const shown = formats.length === 0 ? [] : showOverview ? formats : [activeFormat]
+  const shown = useMemo(() => (formats.length === 0 ? [] : showOverview ? formats : [activeFormat]), [formats, showOverview, activeFormat])
 
   // ── All formats, playing ──
   // Stills until the overview is first played or scrubbed; from then on a live preview per format, every one
@@ -223,15 +222,16 @@ export function Stage({
   const onLogoBox = useCallback((measure: LogoMeasure | null) => {
     measureLogo.current = measure
   }, [])
-  // Read from the stage now and then: the scene lays the logo out whenever the settings, the format or the logo change.
+  // Polled: the scene lays the logo out again on any change of settings, format or logo, and says nothing when it does.
   const measureLimit = useRef<(() => number | null) | null>(null)
   const onLogoLimit = useCallback((measure: (() => number | null) | null) => {
     measureLimit.current = measure
   }, [])
   const reportLimit = useRef(onLogoScaleLimit)
   reportLimit.current = onLogoScaleLimit
+  const reportsLimit = !!onLogoScaleLimit
   useEffect(() => {
-    if (!onLogoScaleLimit) return
+    if (!reportsLimit) return
     let last: number | null | undefined
     const read = () => {
       const limit = measureLimit.current?.() ?? null
@@ -241,7 +241,7 @@ export function Stage({
     read()
     const timer = setInterval(read, 400)
     return () => clearInterval(timer)
-  }, [!!onLogoScaleLimit])
+  }, [reportsLimit])
   const canSelect = !readOnly && !!logo && !held && !showOverview && !!onResizeLogo
   const [selected, setSelected] = useState(false)
   const [logoBox, setLogoBox] = useState<Box | null>(null)
@@ -697,7 +697,12 @@ export function Stage({
   )
 }
 
-type Box = { x: number; y: number; w: number; h: number }
+interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
 type LogoMeasure = () => Box | null
 
 /** The corners of tldraw's selection, with the resize cursor each has in tldraw. */
@@ -1004,13 +1009,13 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
     return () => window.removeEventListener('keydown', onKey)
   }, [keys, setPlaying])
 
-  // The preview reads a position only while it stands still. This runs after the preview's own
-  // effects, so by now it has the position a seek gave it.
+  // The preview reads a position only while it stands still. A seek changes `t` and stops the loop; this runs after
+  // the preview's own effects for that render, so the preview has the position.
   useEffect(() => {
     if (!resume.current || holding.current) return
     resume.current = false
     setRunning(wanted.current)
-  })
+  }, [t, playing])
 
   /** A pointer went down on the timeline: the loop waits until it is released, wherever that is. */
   const hold = useCallback(() => {

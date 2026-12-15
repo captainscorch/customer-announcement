@@ -105,7 +105,7 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
 }
 
 /** The largest file taken. A logo is a few hundred KB at most; the samples are under 10 KB. */
-export const MAX_FILE_BYTES = 20 * 1024 * 1024
+const MAX_FILE_BYTES = 20 * 1024 * 1024
 
 /** A file that is not a logo the app can use, with a sentence that says why. */
 export class LogoError extends Error {}

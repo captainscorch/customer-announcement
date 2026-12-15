@@ -42,7 +42,6 @@ function ColorSchemeMenu() {
  *
  * It is an entry of the menu itself. tldraw keeps it one level down, under "Preferences", next to a
  * dozen other preferences; a submenu that holds little but another submenu is a level too many.
- * "More options" was here too and is the last row of the editor's settings now, where it is seen.
  */
 export function PreferenceItems() {
   return (

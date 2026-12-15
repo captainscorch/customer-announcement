@@ -39,7 +39,7 @@ export function supportsElementCapture(): boolean {
   )
 }
 
-export interface StageOptions {
+interface StageOptions {
   format: Format
   scene: Scene
   logo: PreparedLogo | null

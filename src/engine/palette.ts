@@ -9,7 +9,7 @@ import { MAX_LOGO_COLORS } from './trace'
  * the theme show up in the style panel and are valid `color` props, so strokes
  * are drawn in the brand's own hex values instead of the nearest tldraw colour.
  */
-export function logoColorKey(index: number): TLDefaultColorStyle {
+function logoColorKey(index: number): TLDefaultColorStyle {
   return `logo-${index + 1}` as TLDefaultColorStyle
 }
 

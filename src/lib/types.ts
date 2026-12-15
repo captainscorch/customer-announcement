@@ -17,12 +17,9 @@ export interface Format {
 /**
  * Every export format, in the order the editor lists them. The first three are the ones a new
  * video has ticked, for the feeds tldraw posts to (X, LinkedIn and Bluesky): 16:9, 4:5 and 1:1.
- * 9:16 for Stories, Reels, TikTok and Shorts and 4:3, which the brief names, follow. The first
- * ticked format is the one the editor opens on.
- *
- * The prototype also had 1280 × 720 and 1200 × 628 (1.91:1). Both are gone: a second 16:9 at fewer
- * pixels adds nothing, and the preview of a link post is a still, not a video. A video saved with
- * one of them ticked loads without it, see `normalizeSettings`.
+ * 9:16 for Stories, Reels, TikTok and Shorts and 4:3 follow. The first ticked format is the one
+ * the editor opens on. There is no second 16:9 at fewer pixels and no 1.91:1 link post, whose
+ * preview is a still; a video saved with one of those ticked loads without it (`normalizeSettings`).
  */
 export const FORMATS: Format[] = [
   { id: 'landscape', label: 'Landscape', ratio: '16:9', width: 1920, height: 1080, use: 'YouTube, X, LinkedIn' },

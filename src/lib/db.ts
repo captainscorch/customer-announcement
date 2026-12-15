@@ -188,7 +188,7 @@ export function deleteProjectsOnExit(ids: string[]): void {
  * The name of a copy: "Acme copy", then "Acme copy 2", "Acme copy 3". A copy of a copy counts on
  * from the original's name instead of growing into "Acme copy copy".
  */
-export function copyName(name: string, taken: Iterable<string>): string {
+function copyName(name: string, taken: Iterable<string>): string {
   const base = name.replace(/ copy(?: \d+)?$/, '')
   const names = new Set(taken)
   if (!names.has(`${base} copy`)) return `${base} copy`

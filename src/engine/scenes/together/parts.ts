@@ -8,7 +8,7 @@ export interface Box {
 }
 
 /** One piece of the logo that a collaborator brings to the canvas. */
-export interface LogoPart {
+interface LogoPart {
   /** Indices into `trace.contours`: outlines together with everything they enclose. */
   contours: number[]
   /** The part's ink with its antialiased fringe, as fractions of the logo's width and height. */

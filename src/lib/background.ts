@@ -16,7 +16,7 @@ import { luminance, saturation, type RGB } from './color'
  *   it stands on the canvas as a tile.
  * - `none`: the image has transparency already and is left alone.
  */
-export type Backdrop = 'none' | 'removed' | 'tile'
+type Backdrop = 'none' | 'removed' | 'tile'
 
 /** RGB distance below which a pixel is the backdrop itself. */
 const KEY = 28
@@ -83,8 +83,14 @@ function removeBackdrop(data: Uint8ClampedArray, width: number, height: number, 
     outside[p] = 1
     queue[tail++] = p
   }
-  for (let x = 0; x < width; x++) visit(x), visit((height - 1) * width + x)
-  for (let y = 0; y < height; y++) visit(y * width), visit(y * width + width - 1)
+  for (let x = 0; x < width; x++) {
+    visit(x)
+    visit((height - 1) * width + x)
+  }
+  for (let y = 0; y < height; y++) {
+    visit(y * width)
+    visit(y * width + width - 1)
+  }
   for (let head = 0; head < tail; head++) {
     const p = queue[head]
     const x = p % width

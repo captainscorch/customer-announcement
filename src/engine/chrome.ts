@@ -58,7 +58,7 @@ class NoCollaboratorHint extends CollaboratorHintOverlayUtil {
  * A collaborator's selection outline and brush are on the page, like the shapes they are about,
  * but tldraw paints them on its overlay canvas, which the Canvas scenes' plane does not move
  * (`canvas-plane.ts`). While a plane is up, these two paint through its matrix: the same tldraw
- * drawing, laid on the tilted page. Cursors and name tags stay upright, as before.
+ * drawing, laid on the tilted page. Cursors and name tags stay upright.
  */
 class PlaneCollaboratorBrush extends CollaboratorBrushOverlayUtil {
   override render(...args: Parameters<CollaboratorBrushOverlayUtil['render']>) {

@@ -22,7 +22,8 @@ export default async function startServer() {
   const ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Vite did not start within 30 s:\n${output}`)), 30_000)
     const check = () => {
-      // Vite colours the port where the terminal allows it.
+      // Vite colours the port where the terminal allows it: strip its ANSI escapes before reading it.
+      // oxlint-disable-next-line no-control-regex -- the escape character is what is being matched
       if (!output.replace(/\x1b\[[\d;]*m/g, '').includes(`localhost:${E2E_PORT}/`)) return
       clearTimeout(timer)
       vite.stdout.off('data', check)

@@ -295,7 +295,7 @@ export function QuietSlider(props: TLUiSliderProps) {
   )
 }
 
-export interface SliderMark {
+interface SliderMark {
   value: number
   /** One or two letters under the tick. */
   label: string

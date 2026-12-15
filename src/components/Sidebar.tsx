@@ -114,7 +114,7 @@ const THEME_ITEMS: PickerItem<Settings['theme']>[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ]
-// A dial with two stops, named as Steve names them; a strong shadow read as a mockup, not as tldraw.
+// Two stops: a strong shadow reads as a mockup, not as tldraw.
 const SHADOW_ITEMS: PickerItem<Settings['tileShadow']>[] = [
   { value: 'off', label: 'Off' },
   { value: 'soft', label: 'Soft' },
@@ -189,8 +189,8 @@ export function Sidebar({
     return changed ? () => onReset(keys) : undefined
   }
 
-  // Visible are the dials Steve names: style, logo and its color, size, color source, fill, caption,
-  // motion, shadow, formats and export. Everything else waits behind "More options". One that a
+  // In sight: style, logo and its color, size, color source, fill, caption, motion, shadow, formats and
+  // export. Everything else waits behind "More options". One that a
   // video already sets off its default stays in sight, so no setting is out of reach.
   const { moreOptions, setMoreOptions } = useMoreOptions()
   const offDefault = (...keys: (keyof Settings)[]) => keys.some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_SETTINGS[key]))

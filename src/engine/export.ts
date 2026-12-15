@@ -36,7 +36,7 @@ export type ExportProgress =
   | { format: Format; status: 'done'; result: ExportedVideo }
   | { format: Format; status: 'error'; message: string }
 
-export interface ExportVideoOptions {
+interface ExportVideoOptions {
   /** The file the videos are written as. MP4 unless asked otherwise. */
   video?: VideoType
   /** The file the posters are written as. PNG unless asked otherwise, and where the browser cannot write the other. */

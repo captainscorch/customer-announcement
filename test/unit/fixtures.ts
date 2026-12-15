@@ -49,7 +49,7 @@ export function makeTrace(shapes: Shape[], breaks?: WordBreak[]): LogoTrace {
   return { width, height, contours, colors: ['#000000'], breaks }
 }
 
-export const LETTER = { w: 20, h: 40 }
+const LETTER = { w: 20, h: 40 }
 
 /**
  * A line of letters, `LETTER` sized, `gap` apart. `gaps` overrides single gaps by index: `{ 2: 18 }` widens the gap

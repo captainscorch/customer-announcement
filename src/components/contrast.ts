@@ -2,7 +2,7 @@ import { canInk, logoNotice } from '../app/engineAdapter'
 import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 
-export interface ContrastProblem {
+interface ContrastProblem {
   message: string
   /** The ways out, the suggested one first. Each is a change to the video's settings. */
   fixes: { label: string; patch: Partial<Settings> }[]

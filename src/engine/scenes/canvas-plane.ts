@@ -44,7 +44,7 @@ export interface Affine {
   f: number
 }
 
-export interface View {
+interface View {
   /** The page point the camera looks at. */
   focus: Pt
   /** Where that point sits in the editor, in CSS pixels. */
