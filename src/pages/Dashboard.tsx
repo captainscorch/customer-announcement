@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -27,6 +27,9 @@ import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
 import { EMPTY_STILL, stillOf } from '../lib/styleStills'
 import { DEFAULT_SETTINGS, type SceneId, type Settings } from '../lib/settings'
 import { getFormat, type ProjectRecord } from '../lib/types'
+
+/** How a click on a card selects: the card alone added, the card in or out, or every card from the last one clicked. */
+type SelectHow = 'add' | 'toggle' | 'range'
 
 const BatchExportDialog = lazy(() => import('../components/ExportDialog').then((m) => ({ default: m.BatchExportDialog })))
 
@@ -58,16 +61,28 @@ export function Dashboard() {
     return projects.filter((p) => p.name.toLowerCase().includes(q))
   }, [projects, query])
 
-  // Selecting videos to export together, like shapes on tldraw's canvas: "Select" in the bar, or a shift- or
-  // cmd-click on a card, starts it. A narrow window only lists the videos and offers none of it.
+  // Selecting videos to export together, as files in a file browser or shapes on tldraw's canvas: "Select" in the
+  // bar or in a card's menu, a shift- or cmd-click on a card, or a drag on the empty page starts it. A narrow window
+  // only lists the videos and offers none of it.
   const [selection, setSelection] = useState<Set<string> | null>(null)
   const selecting = selection !== null && !compact
-  const toggle = useCallback((id: string) => {
+  // The card clicked last, where a shift-click's range starts. The range runs in the order the grid shows.
+  const anchor = useRef<string | null>(null)
+  const shown = useRef(filtered)
+  shown.current = filtered
+  const select = useCallback((id: string, how: SelectHow) => {
+    const order = (shown.current ?? []).map((p) => p.id)
+    const from = anchor.current && order.includes(anchor.current) ? order.indexOf(anchor.current) : order.indexOf(id)
+    const to = order.indexOf(id)
+    const range = how === 'range' ? order.slice(Math.min(from, to), Math.max(from, to) + 1) : []
     setSelection((current) => {
       const next = new Set(current)
-      if (!next.delete(id)) next.add(id)
+      if (how === 'range') for (const each of range) next.add(each)
+      else if (how === 'toggle' && next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
+    if (how !== 'range') anchor.current = id
   }, [])
   // Ids of videos that are gone meanwhile do not count.
   const selected = useMemo(() => (projects ?? []).filter((p) => selection?.has(p.id)), [projects, selection])
@@ -93,8 +108,52 @@ export function Dashboard() {
     })
   }
 
+  // A drag that starts on the empty page draws tldraw's selection box and selects every card it touches; with shift,
+  // those come on top of the selection there is. A click there without a drag clears the selection.
+  const root = useRef<HTMLDivElement>(null)
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const startMarquee = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (compact || e.pointerType !== 'mouse' || e.button !== 0 || !projects?.length) return
+    if ((e.target as Element).closest('.ca-card, button, a, input, [role="toolbar"], .ca-dashboard__bar')) return
+    const el = e.currentTarget
+    // In the page's own coordinates, which scroll with it.
+    const at = (x: number, y: number) => {
+      const box = el.getBoundingClientRect()
+      return { x: x - box.left + el.scrollLeft, y: y - box.top + el.scrollTop }
+    }
+    const start = at(e.clientX, e.clientY)
+    const base = e.shiftKey && selection ? [...selection] : []
+    const wasSelecting = selecting
+    let dragged = false
+    e.preventDefault()
+    el.setPointerCapture(e.pointerId)
+    const onMove = (event: PointerEvent) => {
+      const end = at(event.clientX, event.clientY)
+      if (!dragged && Math.hypot(end.x - start.x, end.y - start.y) < 4) return
+      dragged = true
+      const box = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) }
+      setMarquee(box)
+      const touched = [...el.querySelectorAll<HTMLElement>('[data-project-id]')].filter((card) => {
+        const rect = card.getBoundingClientRect()
+        const corner = at(rect.left, rect.top)
+        return corner.x < box.x + box.w && corner.x + rect.width > box.x && corner.y < box.y + box.h && corner.y + rect.height > box.y
+      })
+      setSelection(new Set([...base, ...touched.map((card) => card.dataset.projectId!)]))
+    }
+    const onUp = () => {
+      el.removeEventListener('pointermove', onMove)
+      el.removeEventListener('pointerup', onUp)
+      el.removeEventListener('pointercancel', onUp)
+      setMarquee(null)
+      if (!dragged && wasSelecting && !e.shiftKey) setSelection(new Set())
+    }
+    el.addEventListener('pointermove', onMove)
+    el.addEventListener('pointerup', onUp)
+    el.addEventListener('pointercancel', onUp)
+  }
+
   return (
-    <div className="ca-dashboard">
+    <div ref={root} className="ca-dashboard" onPointerDown={startMarquee}>
       {/* tldraw.com's order: the name in the corner with the menu behind three dots after it, the actions at the trailing edge. */}
       <header className="ca-dashboard__bar">
         <div className="ca-dashboard__name">
@@ -155,7 +214,8 @@ export function Dashboard() {
         ) : (
           <ul className="ca-grid">
             {/* Not among the results of a search: those are the videos that match. */}
-            {!query.trim() && !compact && !selecting && <NewVideoCard />}
+            {/* Out of use while selecting, and in its place, so the cards do not move under the pointer. */}
+            {!query.trim() && !compact && <NewVideoCard disabled={selecting} />}
             {filtered!.map((project) => (
               <ProjectCard
                 key={project.id}
@@ -163,12 +223,13 @@ export function Dashboard() {
                 onChange={refresh}
                 readOnly={compact}
                 selected={selecting ? selection.has(project.id) : null}
-                onSelect={compact ? undefined : (id) => (selecting ? toggle(id) : setSelection(new Set([id])))}
+                onSelect={compact ? undefined : select}
               />
             ))}
           </ul>
         )}
       </main>
+      {marquee && <div className="ca-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
       {selecting && (
         <div className="ca-selection-bar" role="toolbar" aria-label="Selected videos">
           <span className="ca-selection-bar__count" role="status">
@@ -492,11 +553,11 @@ function DrawnPlus({ viewBox = '0 0 320 180' }: { viewBox?: string }) {
  * its color and its toolbar are the ones on the cards beside it. A new video is light, whatever
  * theme the app is in.
  */
-function NewVideoCard() {
+function NewVideoCard({ disabled = false }: { disabled?: boolean }) {
   const actions = useProjectActions()
   return (
-    <li className="ca-card ca-card--new">
-      <button type="button" className="ca-card__button" onClick={() => actions.create()}>
+    <li className="ca-card ca-card--new" data-disabled={disabled || undefined}>
+      <button type="button" className="ca-card__button" disabled={disabled} onClick={() => actions.create()}>
         <span className="ca-card__thumb">
           <img src={EMPTY_STILL} alt="" draggable={false} />
           <span className="ca-card__grid" aria-hidden="true" />
@@ -566,8 +627,8 @@ function ProjectCard({
   readOnly: boolean
   /** In or out of the selection while videos are being selected; null otherwise. */
   selected: boolean | null
-  /** A click while selecting, or a shift- or cmd-click before, which starts it. */
-  onSelect?: (id: string) => void
+  /** A click while selecting, a shift- or cmd-click, or "Select" in the card's menu. */
+  onSelect?: (id: string, how: SelectHow) => void
 }) {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null)
   const [cardRef, near] = useNearView<HTMLLIElement>()
@@ -610,17 +671,18 @@ function ProjectCard({
     </>
   )
 
-  // tldraw adds a shape to the selection with shift; cmd and ctrl do the same here.
+  // As in a file browser: shift selects the range from the card clicked last, cmd or ctrl adds or removes one card.
+  const how = (e: MouseEvent): SelectHow => (e.shiftKey ? 'range' : 'toggle')
   const onLinkClick = (e: MouseEvent) => {
     if (!onSelect || !(e.shiftKey || e.metaKey || e.ctrlKey)) return
     e.preventDefault()
-    onSelect(project.id)
+    onSelect(project.id, how(e))
   }
 
   return (
-    <li ref={cardRef} className={readOnly ? 'ca-card ca-card--plain' : 'ca-card'} data-selected={selected || undefined}>
+    <li ref={cardRef} className={readOnly ? 'ca-card ca-card--plain' : 'ca-card'} data-project-id={project.id} data-selected={selected || undefined}>
       {selecting ? (
-        <button type="button" role="checkbox" aria-checked={selected} className="ca-card__link ca-card__button" onClick={() => onSelect?.(project.id)}>
+        <button type="button" role="checkbox" aria-checked={selected} className="ca-card__link ca-card__button" onClick={(e) => onSelect?.(project.id, how(e))}>
           {content}
         </button>
       ) : (
@@ -629,12 +691,12 @@ function ProjectCard({
         </Link>
       )}
       {/* Rename, duplicate and delete change things; a narrow window only shows them, and selecting puts them away. */}
-      {!readOnly && !selecting && <CardMenu project={project} onChange={onChange} />}
+      {!readOnly && !selecting && <CardMenu project={project} onChange={onChange} onSelect={onSelect && (() => onSelect(project.id, 'add'))} />}
     </li>
   )
 }
 
-function CardMenu({ project, onChange }: { project: ProjectRecord; onChange: () => void }) {
+function CardMenu({ project, onChange, onSelect }: { project: ProjectRecord; onChange: () => void; onSelect?: () => void }) {
   const actions = useProjectActions()
   return (
     <div className="ca-card__menu">
@@ -646,6 +708,13 @@ function CardMenu({ project, onChange }: { project: ProjectRecord; onChange: () 
         </TldrawUiDropdownMenuTrigger>
         <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
           <TldrawUiDropdownMenuGroup>
+            {onSelect && (
+              <TldrawUiDropdownMenuItem>
+                <TldrawUiButton type="menu" onClick={onSelect}>
+                  <TldrawUiButtonLabel>Select</TldrawUiButtonLabel>
+                </TldrawUiButton>
+              </TldrawUiDropdownMenuItem>
+            )}
             <TldrawUiDropdownMenuItem>
               <TldrawUiButton type="menu" onClick={() => actions.rename(project, onChange)}>
                 <TldrawUiButtonLabel>Rename…</TldrawUiButtonLabel>

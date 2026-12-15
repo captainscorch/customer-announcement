@@ -651,6 +651,7 @@ export function Editor() {
         onExport={startExport}
         onPreviewPosters={() => setOverview(true)}
         logoScaleLimit={logoScaleLimit}
+        videoName={name}
       />
       <Stage
         settings={videoSettings}

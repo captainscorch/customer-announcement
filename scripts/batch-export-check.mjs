@@ -155,11 +155,11 @@ try {
   await page.waitForSelector('.ca-dashboard .ca-grid')
   await wait(1500)
 
-  // A shift-click starts the selection with that card; in selection mode a plain click adds a card.
+  // A cmd-click starts the selection with that card; in selection mode a plain click adds a card.
   const card = (name) => page.evaluateHandle((name) => [...document.querySelectorAll('.ca-card')].find((el) => el.querySelector('.ca-card__title')?.textContent === name)?.querySelector('.ca-card__link'), name)
-  await page.keyboard.down('Shift')
+  await page.keyboard.down('Meta')
   await (await card(videos[0].logo)).asElement().click()
-  await page.keyboard.up('Shift')
+  await page.keyboard.up('Meta')
   await page.waitForSelector('.ca-selection-bar')
   await wait(300)
   await page.screenshot({ path: path.join(outDir, 'selection-start.png') })

@@ -350,6 +350,8 @@ export function ValueSlider({
   reach?: number
 }) {
   const beyond = (v: number) => reach !== undefined && v > reach + step / 2
+  // Where the thumb's center is at this share of the range: the thumb stays inside the track.
+  const at = (share: number) => `calc(${SLIDER_PADDING + THUMB / 2}px + ${share} * (100% - ${SLIDER_PADDING * 2 + THUMB}px))`
   const steps = Math.round((max - min) / step)
   const index = Math.round((value - min) / step)
   // Set while a pointer is down on the slider: only a drag or a click on the track snaps.
@@ -392,11 +394,14 @@ export function ValueSlider({
           onKeyDownCapture={() => (dragging.current = false)}
         >
           {slider}
+          {reach !== undefined && reach < max && (
+            // The range stops at what the value can reach: past it the track shows as unfilled, with a tick at the stop.
+            // The thumb stays above it, where the setting is.
+            <div className="ca-slider__beyond" style={{ left: at((Math.max(reach, min) - min) / (max - min)) }} />
+          )}
           <div className="ca-slider__marks">
             {marks.map((mark) => {
-              const share = (mark.value - min) / (max - min)
-              // Where the thumb's center is at this value: the thumb stays inside the track.
-              const left = `calc(${SLIDER_PADDING + THUMB / 2}px + ${share} * (100% - ${SLIDER_PADDING * 2 + THUMB}px))`
+              const left = at((mark.value - min) / (max - min))
               return (
                 <button
                   key={mark.label}

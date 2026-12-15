@@ -427,8 +427,24 @@ body {
 /* ── Dashboard ── */
 
 .ca-dashboard {
+  position: relative;
   height: 100%;
   overflow-y: auto;
+}
+
+/* The box a drag on the empty dashboard draws: tldraw's brush (`brushFill`, `brushStroke` in its themes), gray
+   like the one on the canvas, so the tool stays apart from the blue of what it selects. */
+.ca-marquee {
+  position: absolute;
+  z-index: 2;
+  border: 1px solid hsl(0, 0%, 56%, 25.1%);
+  background: hsl(0, 0%, 56%, 10.2%);
+  pointer-events: none;
+}
+
+/* "New video" while videos are selected: in its place, out of use. */
+.ca-card--new[data-disabled] {
+  opacity: 0.5;
 }
 
 /*
@@ -1395,6 +1411,34 @@ body {
   background: var(--tl-color-text-3);
   opacity: 0.45;
   transition: opacity 120ms ease;
+}
+
+.ca-slider__beyond {
+  position: absolute;
+  /* On tldraw's line: its track is 40 px high, the line at 50 % less 2 px. */
+  top: 18px;
+  right: 12px;
+  height: 3px;
+  border-radius: 0 14px 14px 0;
+  /* tldraw's track color is see-through: on the panel's color it covers the range. */
+  background: linear-gradient(var(--tl-color-muted-1), var(--tl-color-muted-1)), var(--tl-color-panel);
+  pointer-events: none;
+}
+
+/* The tick where the range stops. */
+.ca-slider__beyond::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: -1px;
+  width: 2px;
+  height: 11px;
+  border-radius: 1px;
+  background: var(--tl-color-text-3);
+}
+
+.ca-slider__marked .tlui-slider > span:has(> .tlui-slider__thumb) {
+  z-index: 1;
 }
 
 .ca-slider__mark[data-beyond] {

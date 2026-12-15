@@ -44,6 +44,7 @@ import {
   cleanCaption,
   type SceneId,
   type Settings,
+  UNTITLED,
 } from '../lib/settings'
 import { stillOf } from '../lib/styleStills'
 import { FORMATS, getFormat, needsCover } from '../lib/types'
@@ -147,6 +148,7 @@ export function Sidebar({
   onExport,
   onPreviewPosters,
   logoScaleLimit = null,
+  videoName,
 }: {
   header: ReactNode
   settings: Settings
@@ -174,6 +176,8 @@ export function Sidebar({
   onPreviewPosters?: () => void
   /** The largest size setting that still makes the logo larger in the format on show; null while unknown. */
   logoScaleLimit?: number | null
+  /** The video's name, for the caption's example. */
+  videoName?: string
 }) {
   const uses = (control: Parameters<typeof sceneUses>[1]) => sceneUses(settings.sceneId, control)
   // Only a limit inside the slider's range is one to show.
@@ -413,7 +417,7 @@ export function Sidebar({
         <Section title="Caption" aside="Optional" onReset={resetFor('caption')}>
           <TextField
             ariaLabel="Caption"
-            placeholder="One line under the logo"
+            placeholder={`Welcome to tldraw, ${videoName?.trim() && videoName.trim() !== UNTITLED ? videoName.trim() : 'Acme'}`}
             value={settings.caption}
             maxLength={MAX_CAPTION_LENGTH}
             onChange={(v) => update('caption', cleanCaption(v))}

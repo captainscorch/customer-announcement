@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
 const require = createRequire(import.meta.url)
@@ -36,8 +36,30 @@ function ocrFiles(): Plugin {
   }
 }
 
-export default defineConfig({
-  plugins: [react(), ocrFiles()],
+/**
+ * Link previews need the preview image at an absolute URL: Slack and X ignore a relative one. The site's
+ * address comes from `VITE_SITE_URL` at build time; without it the page has no preview image.
+ */
+function previewImage(siteUrl: string | undefined): Plugin {
+  return {
+    name: 'preview-image',
+    transformIndexHtml() {
+      if (!siteUrl) return []
+      const image = new URL('/og.png', siteUrl).href
+      const meta = (attrs: Record<string, string>) => ({ tag: 'meta', attrs, injectTo: 'head' as const })
+      return [
+        meta({ property: 'og:url', content: new URL('/', siteUrl).href }),
+        meta({ property: 'og:image', content: image }),
+        meta({ property: 'og:image:width', content: '1200' }),
+        meta({ property: 'og:image:height', content: '630' }),
+        meta({ name: 'twitter:image', content: image }),
+      ]
+    },
+  }
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), ocrFiles(), previewImage(loadEnv(mode, process.cwd()).VITE_SITE_URL)],
   // tldraw's asset package imports its files with `?url`, which the dependency
   // optimizer cannot load. Serve it unbundled instead. The WebP encoder finds its
   // .wasm file beside its own script, which it is not once the optimizer has bundled it.
@@ -56,4 +78,4 @@ export default defineConfig({
     // The tldraw chunk alone is about 2 MB; Vite's 500 kB warning cannot be met by splitting the app.
     chunkSizeWarningLimit: 2500,
   },
-})
+}))
