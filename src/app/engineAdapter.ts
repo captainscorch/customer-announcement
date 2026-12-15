@@ -119,6 +119,15 @@ export type LoopClock = engine.LoopClock
  */
 export const safeZone = engine.safeZone
 
+/**
+ * The size, in CSS pixels, of the tldraw editor a format's frames are rendered in. What tldraw lays out in that
+ * editor, its license notice for one, shows in a preview at the preview's width divided by this one.
+ */
+export const stageSize = (format: Format) => {
+  const { width, height } = engine.stageLayout(format)
+  return { width, height }
+}
+
 // ── Poster ──
 
 export interface PosterOptions {

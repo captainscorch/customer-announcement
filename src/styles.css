@@ -1397,6 +1397,10 @@ body {
   transition: opacity 120ms ease;
 }
 
+.ca-slider__mark[data-beyond] {
+  opacity: 0.4;
+}
+
 .ca-slider__mark[aria-pressed='true'] {
   color: var(--tl-color-text-1);
 }
@@ -2203,6 +2207,16 @@ body {
    place and style it; this only lifts it above the safe zone's lines, as in the editor. */
 .ca-app .ca-license-notice {
   z-index: 3 !important;
+}
+
+/* The stage editor's box, scaled to the frame: tldraw's styles place the notice in it as in the picture. */
+.ca-license-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 
 /* tldraw's selection round the logo in the preview: the selection color's 1.5 px outline and its

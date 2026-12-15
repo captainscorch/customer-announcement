@@ -46,7 +46,7 @@ import {
   type Settings,
 } from '../lib/settings'
 import { stillOf } from '../lib/styleStills'
-import { FORMATS, needsCover } from '../lib/types'
+import { FORMATS, getFormat, needsCover } from '../lib/types'
 import {
   FormatIcon,
   IconPicker,
@@ -146,6 +146,7 @@ export function Sidebar({
   onImageType,
   onExport,
   onPreviewPosters,
+  logoScaleLimit = null,
 }: {
   header: ReactNode
   settings: Settings
@@ -171,8 +172,12 @@ export function Sidebar({
   onExport: () => void
   /** Shows the posters over the preview, as its button of the same name does. */
   onPreviewPosters?: () => void
+  /** The largest size setting that still makes the logo larger in the format on show; null while unknown. */
+  logoScaleLimit?: number | null
 }) {
   const uses = (control: Parameters<typeof sceneUses>[1]) => sceneUses(settings.sceneId, control)
+  // Only a limit inside the slider's range is one to show.
+  const reach = logoScaleLimit !== null && logoScaleLimit < LOGO_SCALE_MAX ? Math.max(LOGO_SCALE_MIN, logoScaleLimit) : undefined
 
   /** A reset handler for a section, present only while one of its settings is off its default. */
   const resetFor = (...keys: (keyof Settings)[]) => {
@@ -316,7 +321,12 @@ export function Sidebar({
             valueText={(v) => logoScaleLabel(v, 'long')}
             resetTo={DEFAULT_SETTINGS.logoScale}
             onChange={(v) => update('logoScale', v)}
+            reach={reach}
           />
+          {/* Past the largest size the logo fits, the slider says so instead of moving a picture that stays as it is. */}
+          {reach !== undefined && settings.logoScale > reach + LOGO_SCALE_STEP / 2 && (
+            <p className="ca-section__hint">Largest this logo fits in {getFormat(activeFormatId ?? 'landscape').ratio}</p>
+          )}
         </Section>
 
         <Section title="Look" onReset={resetFor(...lookKeys)}>
@@ -496,7 +506,7 @@ const NOTICE_COPY: Record<Exclude<LogoNotice, 'light' | 'dark'>, string> = {
   tile: 'This image has a background. Upload a transparent PNG or an SVG to see the logo drawn exactly.',
   lowRes: 'This image is small and will look soft. Upload an SVG or a larger PNG.',
   liveText: 'This SVG has text that is not converted to outlines. Fonts may differ.',
-  intricate: 'This logo has very many parts. Only a few are drawn; the rest appear with the finished logo. A simpler version draws better.',
+  intricate: 'This logo is made of many small parts. The largest are drawn; the rest appear with the finished logo. A simpler version draws better.',
   faint: 'The lines of this logo are very thin and may vanish in the video.',
 }
 

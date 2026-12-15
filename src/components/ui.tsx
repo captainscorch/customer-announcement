@@ -328,6 +328,7 @@ export function ValueSlider({
   snap = 0,
   valueText = format,
   resetTo,
+  reach,
 }: {
   title: string
   value: number
@@ -342,7 +343,13 @@ export function ValueSlider({
   valueText?: (value: number) => string
   /** A double click on the slider goes back to this value. */
   resetTo?: number
+  /**
+   * The largest value that still has an effect. Past it the value shows what is reached, and the marks beyond it
+   * are dimmed; they can still be chosen.
+   */
+  reach?: number
 }) {
+  const beyond = (v: number) => reach !== undefined && v > reach + step / 2
   const steps = Math.round((max - min) / step)
   const index = Math.round((value - min) / step)
   // Set while a pointer is down on the slider: only a drag or a click on the track snaps.
@@ -395,6 +402,7 @@ export function ValueSlider({
                   key={mark.label}
                   type="button"
                   className="ca-slider__mark"
+                  data-beyond={beyond(mark.value) || undefined}
                   style={{ left }}
                   aria-label={`${title} — ${mark.name}, ${format(mark.value)}`}
                   aria-pressed={isAt(mark)}
@@ -410,7 +418,7 @@ export function ValueSlider({
       ) : (
         slider
       )}
-      <span className="ca-slider__value">{format(value)}</span>
+      <span className="ca-slider__value">{format(beyond(value) ? reach! : value)}</span>
     </div>
   )
 }

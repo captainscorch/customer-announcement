@@ -100,6 +100,10 @@ export function Editor() {
   const [activeFormatId, setActiveFormatId] = useState<string | null>(null)
   const [showSafeZone, setShowSafeZone] = useState(false)
   const [withPoster, setWithPoster] = useState(true)
+  // The export dialog is open: it says what the preview's notice about a logo hard to see would say.
+  const [exporting, setExporting] = useState(false)
+  // The largest size setting that still makes the logo larger in the format on show, as the preview's stage finds it.
+  const [logoScaleLimit, setLogoScaleLimit] = useState<number | null>(null)
   const [videoType, setVideoType] = useState<VideoType>(DEFAULT_VIDEO_TYPE)
   const [imageType, setImageType] = useState<ImageType>(DEFAULT_IMAGE_TYPE)
 
@@ -505,8 +509,10 @@ export function Editor() {
   const current = { id: project.id, name: name.trim() || UNTITLED }
 
   const startExport = () => {
+    setExporting(true)
     addDialog({
       preventBackgroundClose: true,
+      onClose: () => setExporting(false),
       component: ({ onClose }) => (
         <Suspense fallback={null}>
           <ExportDialog
@@ -644,6 +650,7 @@ export function Editor() {
         onImageType={setImageType}
         onExport={startExport}
         onPreviewPosters={() => setOverview(true)}
+        logoScaleLimit={logoScaleLimit}
       />
       <Stage
         settings={videoSettings}
@@ -659,6 +666,8 @@ export function Editor() {
         onChange={update}
         onResizeLogo={resizeLogo}
         overview={overview}
+        hideContrastNotice={exporting}
+        onLogoScaleLimit={setLogoScaleLimit}
         onOverview={setOverview}
       />
     </div>

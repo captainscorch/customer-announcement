@@ -11,7 +11,7 @@ import type { Format } from '../lib/types'
 import { VIDEO_OPTIONS, videoChrome, videoOverlays } from './chrome'
 import { syncLocalCursor } from './cursor'
 import './engine.css'
-import { measureFrame, setFrame } from './frame'
+import { getFrame, logoScaleLimit, measureFrame, setFrame } from './frame'
 import { stageLayout, type StageLayout } from './layout'
 import { dressed } from './ink'
 import { watchLicense } from './license'
@@ -75,6 +75,8 @@ export interface Stage {
   render(t: number): Promise<boolean>
   /** Where the whole logo stands in the frame on show, as shares of the picture (0 – 1), or null where it is not whole there. */
   logoBox(): { x: number; y: number; w: number; h: number } | null
+  /** The largest size setting that still makes the logo larger in this format; null before the logo is laid out. */
+  logoScaleLimit(): number | null
   dispose(): void
 }
 
@@ -319,6 +321,10 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       const settled = await settle(editor, stage)
       await painter.paint()
       return settled
+    },
+    logoScaleLimit() {
+      if (disposed || !shown.logo) return null
+      return logoScaleLimit(getFrame(editor)) ?? null
     },
     logoBox() {
       if (disposed || !shown.logo) return null

@@ -162,5 +162,19 @@ export function logoSize(frame: Frame, logo: { width: number; height: number }, 
   const stacked = (frame.safe.h - reserve - 2 * REST.below) / (1 + 2 * CLEAR_SHARE)
   const flanked = (frame.safe.w / 2 - REST.beside) / (aspect / 2 + CLEAR_SHARE)
   const roomy = Math.min(h * fit, Math.max(1, stacked, flanked))
+  // The setting at which the caps stop the logo, for the size control to show: the uncapped height grows with the
+  // setting, every cap above does not.
+  const capped = Math.min((frame.safe.w * max.w) / aspect, frame.safe.h * max.h - reserve, Math.max(1, stacked, flanked))
+  scaleLimits.set(frame, (capped / h) * scale)
   return { w: roomy * aspect, h: roomy }
+}
+
+const scaleLimits = new WeakMap<Frame, number>()
+
+/**
+ * The largest size setting that still makes the logo larger in this frame, as the scene's last layout found it:
+ * above it the logo stays as it is (`logoSize`). Undefined before a scene has laid the logo out.
+ */
+export function logoScaleLimit(frame: Frame): number | undefined {
+  return scaleLimits.get(frame)
 }

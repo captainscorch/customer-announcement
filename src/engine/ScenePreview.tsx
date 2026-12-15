@@ -74,6 +74,8 @@ export interface ScenePreviewProps {
   label?: string
   /** Where the whole logo stands in the frame on show (see `Stage.logoBox`), while a stage is mounted. */
   onLogoBox?: (measure: (() => { x: number; y: number; w: number; h: number } | null) | null) => void
+  /** The largest size setting that still makes the logo larger in this format (see `Stage.logoScaleLimit`), while a stage is mounted. */
+  onLogoLimit?: (measure: (() => number | null) | null) => void
 }
 
 /** A preview is painted for at most this many device pixels per CSS pixel, and never wider than this. */
@@ -93,16 +95,17 @@ function pixelWidthOf(host: HTMLElement): number {
  * and at 100 % alike, where a canvas at export size would be scaled by the
  * browser. It fills its parent, which should have the format's aspect ratio.
  */
-export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, clock, capture, label, onLogoBox }: ScenePreviewProps) {
+export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, clock, capture, label, onLogoBox, onLogoLimit }: ScenePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Stage | null>(null)
   const scene = getScene(sceneId)
   // Latest values for the clock and for a stage that finishes mounting later.
-  const live = useRef({ t: clock?.t ?? t ?? 0, scene, settings, onTime, onLogoBox, clock })
+  const live = useRef({ t: clock?.t ?? t ?? 0, scene, settings, onTime, onLogoBox, onLogoLimit, clock })
   live.current.scene = scene
   live.current.settings = settings
   live.current.onTime = onTime
   live.current.onLogoBox = onLogoBox
+  live.current.onLogoLimit = onLogoLimit
 
   const show = () => stageRef.current?.show((live.current.scene.posterT + live.current.t) % 1)
 
@@ -125,6 +128,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       stage.resize(pixelWidthOf(host))
       show()
       live.current.onLogoBox?.(() => stage.logoBox())
+      live.current.onLogoLimit?.(() => stage.logoScaleLimit())
       unsubscribe = live.current.clock?.subscribe((next) => {
         live.current.t = next
         show()
@@ -144,6 +148,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       if (stageRef.current === mounted) {
         stageRef.current = null
         live.current.onLogoBox?.(null)
+        live.current.onLogoLimit?.(null)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

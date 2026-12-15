@@ -15,7 +15,7 @@ import {
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
-import { createLoopClock, renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
+import { createLoopClock, renderPoster, safeZone, ScenePreview, stageSize, useUnlicensed } from '../app/engineAdapter'
 import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
 import { LOGO_SCALE_MAX, LOGO_SCALE_MIN, logoScaleLabel, magneticLogoScale, type Settings } from '../lib/settings'
@@ -79,6 +79,8 @@ export function Stage({
   readOnly = false,
   overview: givenOverview,
   onOverview,
+  hideContrastNotice = false,
+  onLogoScaleLimit,
 }: {
   settings: Settings
   logo: PreparedLogo | null
@@ -103,6 +105,10 @@ export function Stage({
   /** The posters side by side instead of the playing video, where the editor holds it (the sidebar opens it too). */
   overview?: boolean
   onOverview?: (overview: boolean) => void
+  /** Leaves the notice about a logo hard to see out, while a dialog says it instead. */
+  hideContrastNotice?: boolean
+  /** The largest size setting that still makes the logo larger in the format on show; null while unknown. */
+  onLogoScaleLimit?: (limit: number | null) => void
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -217,6 +223,25 @@ export function Stage({
   const onLogoBox = useCallback((measure: LogoMeasure | null) => {
     measureLogo.current = measure
   }, [])
+  // Read from the stage now and then: the scene lays the logo out whenever the settings, the format or the logo change.
+  const measureLimit = useRef<(() => number | null) | null>(null)
+  const onLogoLimit = useCallback((measure: (() => number | null) | null) => {
+    measureLimit.current = measure
+  }, [])
+  const reportLimit = useRef(onLogoScaleLimit)
+  reportLimit.current = onLogoScaleLimit
+  useEffect(() => {
+    if (!onLogoScaleLimit) return
+    let last: number | null | undefined
+    const read = () => {
+      const limit = measureLimit.current?.() ?? null
+      const rounded = limit === null ? null : Math.round(limit * 100) / 100
+      if (rounded !== last) reportLimit.current?.((last = rounded))
+    }
+    read()
+    const timer = setInterval(read, 400)
+    return () => clearInterval(timer)
+  }, [!!onLogoScaleLimit])
   const canSelect = !readOnly && !!logo && !held && !showOverview && !!onResizeLogo
   const [selected, setSelected] = useState(false)
   const [logoBox, setLogoBox] = useState<Box | null>(null)
@@ -570,11 +595,12 @@ export function Stage({
                         restart={restart}
                         label={`Preview of the video, ${format.label} ${format.ratio}`}
                         onLogoBox={onLogoBox}
+                        onLogoLimit={onLogoLimit}
                       />
                     )}
                     {selected && logoBox && !showOverview && <LogoHandles box={logoBox} onDrag={dragHandle} />}
                     {showSafeZone && <SafeZone format={format} />}
-                    {index === 0 && !showOverview && <LicenseNotice />}
+                    {index === 0 && !showOverview && <LicenseNotice format={format} width={width} />}
                     {!logo && !showOverview && (
                       <div className="ca-frame__empty">
                         <strong>{readOnly ? 'No logo yet' : 'Drop a logo here'}</strong>
@@ -603,7 +629,7 @@ export function Stage({
                     </button>
                     {index === 0 && (
                       <div className="ca-frames__over" style={{ width, height }}>
-                        <LicenseNotice />
+                        <LicenseNotice format={format} width={width} />
                       </div>
                     )}
                   </div>
@@ -612,7 +638,7 @@ export function Stage({
             </div>
           )}
         </div>
-        {!readOnly && onChange && <ContrastNotice logo={logo} settings={settings} onChange={onChange} />}
+        {!readOnly && onChange && !hideContrastNotice && <ContrastNotice logo={logo} settings={settings} onChange={onChange} />}
         {!showOverview && formats.length > 0 && (
           <div className="ca-stage__caption">
             {activeFormat.label} · {activeFormat.ratio} · {activeFormat.width} × {activeFormat.height}
@@ -1019,22 +1045,26 @@ const LICENSE_URL = 'https://tldraw.dev/pricing?utm_source=sdk&utm_medium=organi
 /**
  * tldraw's notice for a missing license key, live. The SDK puts it into every editor, and so into
  * every frame of the preview and the export, but those editors work out of sight and inert: the
- * notice in the picture cannot be clicked. This is the same notice once more, over the first
- * preview: the SDK's class, markup, text, tooltip and link, so tldraw's own styles lay it out and
- * the picture's copy stays as it is.
+ * notice in the picture cannot be clicked. This is the same notice once more: the SDK's class,
+ * markup, text, tooltip and link, laid out by tldraw's own styles in a box of the stage editor's
+ * size and scaled as the frame is. So it stands exactly over the notice in the picture, and the
+ * two read as one, at every zoom of the preview.
  */
-function LicenseNotice() {
+function LicenseNotice({ format, width }: { format: Format; width: number }) {
   const unlicensed = useUnlicensed()
   if (!unlicensed) return null
+  const stage = stageSize(format)
   return (
-    <div className="tl-watermark_SEE-LICENSE ca-license-notice" data-unlicensed="true" data-testid="ca-license-notice">
-      <button
-        type="button"
-        title="The tldraw SDK requires a license key to work in production. You can get a free 100-day trial license at tldraw.dev/pricing."
-        onClick={() => window.open(LICENSE_URL, '_blank')}
-      >
-        Get a license for production
-      </button>
+    <div className="ca-license-layer" style={{ width: stage.width, height: stage.height, transform: `scale(${width / stage.width})` }}>
+      <div className="tl-watermark_SEE-LICENSE ca-license-notice" data-unlicensed="true" data-testid="ca-license-notice">
+        <button
+          type="button"
+          title="The tldraw SDK requires a license key to work in production. You can get a free 100-day trial license at tldraw.dev/pricing."
+          onClick={() => window.open(LICENSE_URL, '_blank')}
+        >
+          Get a license for production
+        </button>
+      </div>
     </div>
   )
 }
