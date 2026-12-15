@@ -20,7 +20,7 @@ export interface Box {
   h: number
 }
 
-export interface Centred {
+interface Centred {
   logo: Box
   caption: CaptionBox | null
   /** Lower edge of logo and caption together. */
@@ -53,17 +53,6 @@ const TAG_BELOW = NAME_TAG.top + NAME_TAG.height
 /** Below, the frame's safe area keeps 16 px from tldraw's toolbar. A name tag may use most of that. */
 const BORROW = 12
 
-/**
- * A resting place for a cursor with a name tag: the first of `wishes` at
- * which arrow and tag are inside the picture's free part, outside every box
- * of `keep` (each with its own air around it) and not on top of somebody who
- * rests already. Where no wish fits, the first one is pushed into the picture.
- */
-export function restingPlace(frame: Frame, name: string, wishes: Pt[], keep: { box: Box; air: number }[], taken: { at: Pt; name: string }[]): Pt {
-  const found = freePlace(frame, name, wishes, keep, taken) ?? pushedIn(frame, name, wishes[0])
-  return { x: Math.round(found.x), y: Math.round(found.y) }
-}
-
 /** The first wish pushed into the picture's safe area. */
 function pushedIn(frame: Frame, name: string, wish: Pt): Pt {
   const { safe } = frame
@@ -74,7 +63,11 @@ function pushedIn(frame: Frame, name: string, wish: Pt): Pt {
   }
 }
 
-/** `restingPlace` without its last resort: null where no place in the safe area fits. */
+/**
+ * A resting place for a cursor with a name tag: the first of `wishes` at which arrow and tag are inside the picture's
+ * safe area, outside every box of `keep` (each with its own air around it) and not on top of somebody who rests
+ * already, else the free place nearest the first; null where none fits.
+ */
 function freePlace(frame: Frame, name: string, wishes: Pt[], keep: { box: Box; air: number }[], taken: { at: Pt; name: string }[]): Pt | null {
   const { safe } = frame
   const reach = cursorReach(name)
@@ -128,7 +121,7 @@ const LOCKUP_AIR_SHARE = 0.5
 export const restAir = (logo: { h: number }) => Math.max(LOCKUP_AIR_MIN, Math.round(logo.h * LOCKUP_AIR_SHARE))
 
 /** The box around all parts of a lockup. */
-export function hullOf(boxes: Box[]): Box {
+function hullOf(boxes: Box[]): Box {
   const x = Math.min(...boxes.map((b) => b.x))
   const y = Math.min(...boxes.map((b) => b.y))
   return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y }
@@ -142,9 +135,9 @@ export function hullOf(boxes: Box[]): Box {
  * A wish is a corner or a point. At a corner one rests beyond it, beside the lockup at its top or bottom edge, or
  * above or below it at its side edge, the first of those that is free. A point is taken straight out of the lockup's
  * air, to the nearest of its four sides: for a scene whose ways are too long from the corners, a place on the edge
- * nearest the work. Where none is in the safe area, the free place nearest the first (`restingPlace`), so that
+ * nearest the work. Where none is in the safe area, the free place nearest the first (`freePlace`), so that
  * everybody stays on their side of the lockup; where there is none at all, the same with the tight air, which still
- * keeps the logo's clear space; with `close`, with the tight air at once. `others` rest already and are kept clear of.
+ * keeps the logo's clear space, then beside the lockup's other parts; with `close`, with the tight air at once. `others` rest already and are kept clear of.
  */
 export function lockupRests(frame: Frame, names: string[], wishes: (Corner | Pt)[], parts: Box[], logo: Box, others: { at: Pt; name: string }[] = [], close = false): Pt[] {
   const hull = hullOf(parts)
@@ -152,11 +145,18 @@ export function lockupRests(frame: Frame, names: string[], wishes: (Corner | Pt)
   // Where the lockup leaves no room for its full air (a square picture with a tall lockup), the tight air: the
   // logo's clear space and a little more, and a little room from the rest of the lockup.
   const roomy = { air: restAir(logo), keep: [{ box: hull, air: restAir(logo) }] }
-  const tight = { air: TIGHT_AIR, keep: [{ box: hull, air: TIGHT_AIR }, { box: logo, air: clearSpace(logo) + TIGHT_AIR }] }
+  const logoAir = { box: logo, air: clearSpace(logo) + TIGHT_AIR }
+  const tight = { air: TIGHT_AIR, keep: [{ box: hull, air: TIGHT_AIR }, logoAir] }
+  // Where even that leaves no room (a square picture with a caption, a tall logo whose clear space takes the middle),
+  // a place beside the arrow or the caption: never inside the logo's clear space, never on any part of the lockup.
+  const loose = [logoAir, ...parts.map((box) => ({ box, air: 4 }))]
   return names.map((name, who) => {
+    const tightPlaces = placesFor(name, wishes[who], hull, tight.air)
     const found =
       (close ? null : freePlace(frame, name, placesFor(name, wishes[who], hull, roomy.air), roomy.keep, taken)) ??
-      restingPlace(frame, name, placesFor(name, wishes[who], hull, tight.air), tight.keep, taken)
+      freePlace(frame, name, tightPlaces, tight.keep, taken) ??
+      freePlace(frame, name, tightPlaces, loose, taken) ??
+      pushedIn(frame, name, tightPlaces[0])
     const at = { x: Math.round(found.x), y: Math.round(found.y) }
     taken.push({ at, name })
     return at

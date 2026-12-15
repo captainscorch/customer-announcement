@@ -175,7 +175,7 @@ const FOLLOW = 0.05
 /** Whoever comes over to watch sets off this long after the first stroke, and every next one this much later. */
 const WATCH = { after: 0.5, every: 0.6 }
 /** A hand that moves over the plane while the plane itself moves keeps this share of a cursor's speed, so the two together stay under the limit. */
-export const ON_PLANE = 0.7
+const ON_PLANE = 0.7
 /** The eraser's hand keeps this share of its speed: the plane turns under it. */
 const ERASING = 0.8
 /** The second pen starts this long after the first, so the two are seen to set on one after the other. */
@@ -253,7 +253,7 @@ export interface Site {
 }
 
 /** The grid of tiles in the editor's coordinates, for a scene that puts something on the neighbours. */
-export interface Grid {
+interface Grid {
   /** The middle of the tile the loop starts on. */
   home: Pt
   period: Pt
@@ -262,7 +262,7 @@ export interface Grid {
 }
 
 /** What a Canvas scene may add to the stage besides its build. */
-export interface SceneOptions {
+interface SceneOptions {
   /**
    * Shapes on the neighbouring tiles, the same in every frame. The camera travels one tile per loop, so a row's
    * tiles must all carry the same, and the row of the logo stays blank: that is what makes `t → 1` show `t = 0`.

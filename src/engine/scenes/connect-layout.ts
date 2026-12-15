@@ -157,8 +157,6 @@ export function labelShape(box: Box, text: string): TLShapePartial {
 }
 
 export const middleOf = (box: Box): Pt => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
-/** Where the label "builds with" lies, about: on the arrow's middle, in tldraw's hand-drawn font at size m. */
-export const labelBox = (mid: Pt): Box => ({ x: mid.x - 66, y: mid.y - 18, w: 132, h: 36 })
 export const between = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
 export const toward = (a: Pt, b: Pt, d: number): Pt => {
   const l = distance(a, b) || 1
@@ -197,23 +195,6 @@ function segmentDistance(p: Pt, a: Pt, b: Pt): number {
   const dy = b.y - a.y
   const k = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0
   return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k)
-}
-
-/**
- * Where tldraw draws the end of an arrow bound to `box`: where the line from
- * `start` to the box's middle meets the box, `GAP` short of it (tldraw's
- * `getStraightArrowInfo` for an image, which has no stroke of its own).
- */
-export function boundEnd(start: Pt, box: Box): Pt {
-  const c = middleOf(box)
-  const dx = c.x - start.x
-  const dy = c.y - start.y
-  // The line enters the box where the later of its two slab entries is.
-  const tx = dx ? (dx > 0 ? box.x - start.x : box.x + box.w - start.x) / dx : -Infinity
-  const ty = dy ? (dy > 0 ? box.y - start.y : box.y + box.h - start.y) / dy : -Infinity
-  const t = Math.max(tx, ty)
-  const edge = { x: start.x + dx * t, y: start.y + dy * t }
-  return toward(edge, start, GAP)
 }
 
 // ─────────────────────────── Shapes ───────────────────────────

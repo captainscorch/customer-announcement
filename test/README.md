@@ -24,6 +24,9 @@ These start their own Vite dev server on port 5190 (`--strictPort --bypass-lock`
 
 - `motion.test.ts`: every style in every format with the Google sample, measured as `scripts/motion-check.mjs` measures it (both share `scripts/measure-motion.mjs`). Frame 0 shows the finished logo, frame 239 is pixel for pixel frame 0, no cursor moves more than 60 px per frame of the export, nobody stands in the logo's clear space on frame 0, no fill covers a counter, and no image shows without its picture.
 - `logos.test.ts`: every logo in `test/fixtures/logos` prepares, gets the notice it should (`logoWarnings`), and plays in every style without an error on the page.
+- `spacing.test.ts`: frame 0 with a caption in square and vertical, for the fixtures with the least room around their lockup: no cursor or name tag in the logo's clear space, none on the caption, the badge, the license notice or the toolbar (`scripts/measure-spacing.mjs`, shared with `scripts/spacing-check.mjs`).
 - `export.test.ts`: the app itself: a new video from a sample logo, another style, one MP4 export. With `ffprobe` on the path, the file is checked to be 1920 × 1080, 30 fps, 240 frames and 8 s.
 
-`E2E_QUICK=1` runs the motion checks in 16:9 and 9:16 only and the fixture logos in the Canvas style only.
+`E2E_QUICK=1` runs the motion checks in 16:9 and 9:16 only, the fixture logos in the Canvas style only and the spacing checks in square only.
+
+For a wider look at frame 0, `node scripts/spacing-check.mjs <out-dir>` measures every style, format and sample logo (plus `--logo-dir=<folder>`) with the caption off and on, and writes `spacing.csv`, `spacing.md` and one contact sheet per style, worst frames first. Besides the clear space and the overlaps it lists cursors under 1.5 clear spaces from the ink (cramped) and over 6 (lost). Needs `npm run dev` or `ENGINE_URL`.
