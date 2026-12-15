@@ -23,7 +23,7 @@ The rules every style follows:
 - **The logo stands still for 2.0–2.6 s** across the loop's seam. The build takes the rest.
 - **Cursors move like a hand,** never faster than 60 px per frame at 1080p. Whoever is done rests beside the logo, outside its clear space.
 - **Everything stays inside the safe zone:** 6 % of the short side on every edge, and in 9:16 the top 14 % and bottom 35 % that Stories and Reels cover.
-- **The "Made with tldraw" badge sits top right in every style and format.** The toolbar owns the bottom, Reels cover the bottom, and one place makes a series of posts look like a series.
+- **The "Made with tldraw" badge, when it is on, sits top right in every style and format.** The toolbar owns the bottom, Reels cover the bottom, and one place makes a series of posts look like a series. It is off by default, and Connect never shows it: tldraw's own logo is already in that picture.
 - **The logo keeps its own colors.** Nothing is recolored behind the user's back. A logo that is hard to see gets a warning and two ways out (draw it in black, use the dark canvas).
 
 A caption is optional. It is typed with tldraw's text tool, a character at a time, in every style.
@@ -39,7 +39,7 @@ The interface is built from tldraw's own UI components, tokens and icons. Videos
 
 ## How it's built
 
-The app is Steve's prototype stack (Vite, React, React Router, IndexedDB), with his canvas renderer replaced by a real `<Tldraw>` editor.
+The stack is Vite, React, React Router and IndexedDB: the prototype's, and the right one for a tool that runs in the browser beside a React SDK, with no server and the marketer's files staying on their machine. The prototype's own canvas renderer is replaced by a real `<Tldraw>` editor.
 
 - **`src/engine/`** renders the video. A scene is a pure function of time: `apply(editor, t, logo, settings)` sets the editor's store to the frame at loop position `t`. The same `t` always gives the same frame, which is what makes every loop seamless and every export match its preview.
 - **Capture:** Chrome paints the live editor into a canvas with HTML-in-canvas (`drawElementImage`). Other browsers use a slower fallback built from tldraw's SVG export, close but not pixel-identical.
@@ -66,7 +66,15 @@ The SDK's license notice is never hidden. In the preview the app lays tldraw's o
 
 The scripts in `scripts/` drive a local Chrome against `npm run dev` for looking at the output by hand: stills of any scene and format, the motion of a scene frame by frame, and the export and batch export in the real app. `/harness.html?logo=google&format=landscape&scene=canvas&t=0.25` shows one frame in the dev server.
 
+## Next
+
+- **Ask marketing what they use,** and cut the rest. Playing all formats at once is the first candidate.
+- **Sound** only if tldraw's posts start playing unmuted; X and LinkedIn play them muted.
+- **What I'd do differently:** turn the check scripts into a runnable suite from day one, and agree on the essentials with the marketing team before the first build.
+
 ## Original brief
+
+Steve's task, as it stood in the README of the prototype. The prototype's own notes are in the repository's first commit.
 
 Hey, this is Steve. I'd like you to work on a new design for tldraw's customer announcement media assets.
 
