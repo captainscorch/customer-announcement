@@ -594,8 +594,6 @@ export function Editor() {
         onFile={handleFile}
         onSample={handleSample}
         stylePosters={stylePosters}
-        showSafeZone={showSafeZone}
-        onShowSafeZone={setShowSafeZone}
         activeFormatId={formats.length ? activeFormat.id : null}
         onToggleFormat={toggleFormat}
         withPoster={withPoster}
@@ -616,6 +614,7 @@ export function Editor() {
         activeFormat={activeFormat}
         onSelectFormat={setActiveFormatId}
         showSafeZone={showSafeZone}
+        onShowSafeZone={setShowSafeZone}
         onDropFile={handleFile}
         onChange={update}
         onResizeLogo={resizeLogo}

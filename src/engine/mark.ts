@@ -71,10 +71,17 @@ export function createMark(): HTMLCanvasElement {
  * null, and leaves the mark hidden, if the license shows tldraw's own
  * watermark: then the badge is in the picture already.
  *
+ * Given a rounded surface (Canvas's resting tile), the badge stands in that
+ * surface's corner instead, as far from its rounded edge as `CLEARANCE`: a
+ * badge half in the gap between two tiles reads as lost, not placed. The
+ * stage gives every style that surface, so the badge never moves between
+ * styles of one format.
+ *
  * @param scale Bitmap pixels per CSS pixel.
  * @param safe The safe zone's margins in CSS pixels.
+ * @param surface What the badge stands on.
  */
-export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: number, safe: Margins): Promise<Box | null> {
+export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: number, safe: Margins, surface?: Box & { radius: number }): Promise<Box | null> {
   const container = editor.getContainer()
   if (container.querySelector('[data-testid="tl-watermark-licensed"]')) return null
 
@@ -85,8 +92,19 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
     .filter((r) => r.width > 16 && r.height > 16)
     .map((r) => ({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top }))
 
-  const right = Math.floor((container.offsetWidth - safe.right - INSET) * scale) / scale
-  const bottom = Math.floor((container.offsetHeight - safe.bottom - INSET) * scale) / scale
+  const snap = (v: number) => Math.floor(v * scale) / scale
+  const safeRight = snap(container.offsetWidth - safe.right - INSET)
+  let bottom = snap(container.offsetHeight - safe.bottom - INSET)
+  let right = safeRight
+  let topEdge = safe.top + INSET
+  if (surface) {
+    const corner = cornerMargin(surface.radius)
+    bottom = Math.min(bottom, snap(surface.y + surface.h - corner))
+    // Below, the badge stays on the toolbar's line where the surface reaches past it, and so may sit nearer its
+    // bottom edge than its right one: the rounded corner then decides how far in from the right it stands.
+    right = Math.min(safeRight, snap(surface.x + surface.w - edgeMargin(surface.radius, surface.y + surface.h - bottom)))
+    topEdge = Math.max(topEdge, surface.y + corner)
+  }
   // What stands beside the badge's place and reaches into it: the toolbar, in a narrow picture.
   const beside = obstacles.filter((o) => o.top < bottom + AIR && o.bottom > bottom - MARK.height - AIR && o.left < right && o.right > right - MARK.width - AIR)
   const below = beside.length === 0
@@ -97,9 +115,10 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   const width = widthPx / scale
   const height = heightPx / scale
 
-  const left = right - width
   // Bottom right where nothing crowds it, or top right, `INSET` from the safe zone's edges either way.
-  let top = below ? bottom - height : Math.ceil((safe.top + INSET) * scale) / scale
+  if (!below && surface) right = Math.min(safeRight, snap(surface.x + surface.w - cornerMargin(surface.radius)))
+  const left = right - width
+  let top = below ? bottom - height : Math.ceil(topEdge * scale) / scale
   // Clear of whatever else of tldraw's stands there (the license notice): up from the bottom, down from the top.
   for (let step = 0; step <= obstacles.length; step++) {
     const hit = obstacles.find((o) => o.left < right + CLEARANCE && o.right > left - CLEARANCE && o.top < top + height + CLEARANCE && o.bottom > top - CLEARANCE)
@@ -125,4 +144,16 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
   const y = Math.round(top * scale) / scale
   el.style.transform = `translate(${x}px, ${y}px)`
   return { x, y, w: width, h: height }
+}
+
+/** How far in from both edges of a rounded corner a box's corner stands, `CLEARANCE` off the curve. */
+function cornerMargin(radius: number): number {
+  return Math.max(INSET, Math.ceil(radius - (radius - CLEARANCE) / Math.SQRT2))
+}
+
+/** How far in from one edge a box's corner stands, `CLEARANCE` off the curve, when it is `other` in from the edge beside it. */
+function edgeMargin(radius: number, other: number): number {
+  if (other >= radius) return INSET
+  const reach = (radius - CLEARANCE) ** 2 - (radius - other) ** 2
+  return Math.max(INSET, Math.ceil(radius - Math.sqrt(Math.max(0, reach))))
 }

@@ -16,6 +16,7 @@ import { stageLayout, type StageLayout } from './layout'
 import { dressed } from './ink'
 import { watchLicense } from './license'
 import { createMark, placeMark } from './mark'
+import { restingTile } from './scenes/canvas'
 import { canvasColor, logoThemes } from './palette'
 import { nextFrame, settle } from './settle'
 import { clearScene, LOGO_ASSET_ID, setTool } from './store'
@@ -227,10 +228,24 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
   setTool(editor, 'draw')
   await nextFrame()
   await nextFrame()
-  const markBox = await placeMark(editor, mark, size.width / layout.width, layout.safe)
+  // Measured before the badge is placed: the badge stands on Canvas's resting tile, which is laid out round the toolbar.
+  // Every style puts it there, so a feed of announcements shows the badge in one place whatever the style.
+  const bare = measureFrame(editor, size.width / layout.width, layout.safe)
+  const withMark = (box: { x: number; y: number; w: number; h: number } | null) => ({ ...bare, reserved: box ? [box, ...bare.reserved] : bare.reserved })
+  const tile = restingTile(editor, bare)
+  const surface = { ...tile.box, radius: tile.radius }
+  const markBox = await placeMark(editor, mark, size.width / layout.width, layout.safe, surface)
   const hasMark = !!markBox
-  const frame = measureFrame(editor, size.width / layout.width, layout.safe, markBox ? [markBox] : [])
+  let frame = withMark(markBox)
   setFrame(editor, frame)
+  /** Draw the badge anew at `ratio`, and keep scenes clear of where it stands. */
+  const replaceMark = async (ratio: number) => {
+    const box = await placeMark(editor, mark, ratio, layout.safe, surface)
+    if (disposed) return
+    frame = { ...withMark(box), pixelRatio: ratio }
+    setFrame(editor, frame)
+    paintSoon()
+  }
 
   const parts: StageParts = { editor, canvas, stage, cursor, mark, layout, background, size: () => size }
   const painter: Painter = hybrid ? hybrid.createHybridPainter(parts) : createElementPainter(parts, source!)
@@ -283,15 +298,14 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
       size = next
       const ratio = size.width / layout.width
       // A scene that paints a bitmap of its own (the Canvas scene's tiles) reads the ratio from the frame.
-      setFrame(editor, { ...frame, pixelRatio: ratio })
+      frame = { ...frame, pixelRatio: ratio }
+      setFrame(editor, frame)
       if (source) {
         source.width = size.width
         source.height = size.height
       }
       // The badge is a bitmap too. Until it is drawn anew, the old one is painted scaled.
-      void placeMark(editor, mark, ratio, layout.safe).then(() => {
-        if (!disposed) paintSoon()
-      })
+      void replaceMark(ratio)
       paintSoon()
     },
     show(t) {

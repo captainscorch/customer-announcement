@@ -161,9 +161,9 @@ const SEAM = 0.1
  * While the eraser is over the logo, the logo is dimmed the way tldraw dims
  * shapes under the eraser (32 %). That is tldraw's picture for the one who
  * erases: for a collaborator's eraser it shows only the trail, in their
- * colour at 10 % opacity, and then the shape is gone. Kept on purpose, see
- * `docs/decisions-motion.md`: without the dim the trail is a hairline and
- * the logo disappears without a visible cause.
+ * colour at 10 % opacity, and then the shape is gone. Kept on purpose:
+ * without the dim the trail is a hairline and the logo disappears without a
+ * visible cause.
  */
 const ERASE_DIM = true
 
@@ -954,13 +954,13 @@ interface Layout {
 /** The plane's width for a rectangle at full tilt and zoom 1: the isometric view turns it by 30°. */
 const tiltedWidth = (box: { w: number; h: number }) => box.w * Math.cos(Math.PI / 6) + box.h * Math.sin(Math.PI / 6)
 
+const tileRadius = (w: number, h: number) => Math.round(Math.min(w, h) * 0.07)
+
 /**
- * Where things sit. The tile takes the frame's shape, so it is large in every
- * format; the logo is sized like in every scene (`logoSize`) and only made
- * smaller where the tile leaves less room than the frame.
+ * The tile the flat view rests on, in the editor's screen pixels: the frame's
+ * shape, large in every format, with a strip of each neighbour around it.
  */
-function composition(editor: Editor, logo: PreparedLogo, settings: Settings, plan: Plan, tallTilt?: number): Layout {
-  const frame = getFrame(editor)
+export function restingTile(editor: Editor, frame: Pick<Frame, 'width' | 'height' | 'inset' | 'toolbar'>) {
   const stage = stageRect(editor)
   // The middle of what a platform leaves free: of the picture, or of a 9:16 clip's safe zone.
   const anchor = { x: Math.round(frame.width / 2), y: Math.round((frame.inset.top + frame.height - frame.inset.bottom) / 2) }
@@ -983,6 +983,19 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
   const { toolbar } = frame
   const reach = toolbar ? toolbar.y + toolbar.h + Math.max(10, gap * 0.35) : 0
   const deeper = even(Math.max(0, reach - (anchor.y + h / 2)))
+  return { anchor, gap, w, h, deeper, box: { x: anchor.x - w / 2, y: anchor.y - h / 2, w, h: h + deeper }, radius: tileRadius(w, h) }
+}
+
+/**
+ * Where things sit. The tile takes the frame's shape, so it is large in every
+ * format; the logo is sized like in every scene (`logoSize`) and only made
+ * smaller where the tile leaves less room than the frame.
+ */
+function composition(editor: Editor, logo: PreparedLogo, settings: Settings, plan: Plan, tallTilt?: number): Layout {
+  const frame = getFrame(editor)
+  const stage = stageRect(editor)
+  const { anchor, gap, w, h, deeper } = restingTile(editor, frame)
+  const { toolbar } = frame
   const period = { x: w + even(gap), y: h + deeper + even(gap) }
   const home = { x: anchor.x - period.x / 2, y: anchor.y }
 
@@ -1172,7 +1185,7 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
     home,
     period,
     tiles,
-    radius: Math.round(Math.min(w, h) * 0.07),
+    radius: tileRadius(w, h),
     tiltedZoom,
     tile: { w, h },
     logo: logoBox,

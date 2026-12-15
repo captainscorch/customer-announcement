@@ -71,6 +71,7 @@ export function Stage({
   activeFormat,
   onSelectFormat,
   showSafeZone,
+  onShowSafeZone,
   onDropFile,
   onChange,
   onResizeLogo,
@@ -89,6 +90,8 @@ export function Stage({
   activeFormat: Format
   onSelectFormat: (id: string) => void
   showSafeZone: boolean
+  /** Shows or hides the safe zone over the preview. Without it the preview offers no switch. */
+  onShowSafeZone?: (show: boolean) => void
   onDropFile: (file: File) => void
   /** Changes a setting: the contrast notice's ways out. */
   onChange?: <K extends keyof Settings>(key: K, value: Settings[K]) => void
@@ -460,6 +463,18 @@ export function Stage({
               <TldrawUiButtonIcon icon="pack" />
               <TldrawUiButtonLabel>{postersLabel(formats.length)}</TldrawUiButtonLabel>
             </TldrawUiToolbarButton>
+            {onShowSafeZone && (
+              <TldrawUiToolbarButton
+                type="icon"
+                title="Show what feeds crop or cover"
+                isActive={showSafeZone}
+                aria-pressed={showSafeZone}
+                onClick={() => onShowSafeZone(!showSafeZone)}
+              >
+                <TldrawUiButtonIcon icon="corners" />
+                <TldrawUiButtonLabel>Safe zone</TldrawUiButtonLabel>
+              </TldrawUiToolbarButton>
+            )}
           </TldrawUiToolbar>
         )}
       </div>
@@ -892,7 +907,9 @@ function usePlayback(restart: string) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
-      if (e.code !== 'Space' || /INPUT|TEXTAREA|BUTTON/.test(target.tagName) || target.isContentEditable || overlayOpen()) return
+      // A button that was clicked keeps the focus, but Space still means play: only a button reached with the keyboard keeps its Space.
+      const keyboardButton = target.tagName === 'BUTTON' && target.matches(':focus-visible')
+      if (e.code !== 'Space' || /INPUT|TEXTAREA|SELECT/.test(target.tagName) || keyboardButton || target.isContentEditable || overlayOpen()) return
       e.preventDefault()
       setPlaying(!wanted.current)
     }

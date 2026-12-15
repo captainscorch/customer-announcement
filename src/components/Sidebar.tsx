@@ -136,8 +136,6 @@ export function Sidebar({
   onFile,
   onSample,
   stylePosters,
-  showSafeZone,
-  onShowSafeZone,
   activeFormatId,
   onToggleFormat,
   withPoster,
@@ -162,8 +160,6 @@ export function Sidebar({
   onFile: (file: File) => void
   onSample: (fileName: string) => void
   stylePosters: Partial<Record<SceneId, string>>
-  showSafeZone: boolean
-  onShowSafeZone: (show: boolean) => void
   activeFormatId: string | null
   onToggleFormat: (id: string) => void
   withPoster: boolean
@@ -321,7 +317,6 @@ export function Sidebar({
             resetTo={DEFAULT_SETTINGS.logoScale}
             onChange={(v) => update('logoScale', v)}
           />
-          <Toggle label="Show safe zone" checked={showSafeZone} onChange={onShowSafeZone} />
         </Section>
 
         <Section title="Look" onReset={resetFor(...lookKeys)}>
