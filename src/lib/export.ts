@@ -1,3 +1,4 @@
+import { zipSync } from 'fflate'
 import type { Format } from './types'
 
 export function canExportVideo(): boolean {
@@ -76,14 +77,24 @@ export async function encodeVideo(...args: Parameters<typeof import('./encode').
  * "cafe"), every other letter stays, in any script: "Größe" gives "große", "東京" stays "東京".
  */
 function baseNameFor(projectName: string, format: Format): string {
-  const slug =
+  return `${projectSlug(projectName)}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}`
+}
+
+/** A project's name as the start of a file name. */
+function projectSlug(projectName: string): string {
+  return (
     projectName
       .normalize('NFKD')
       .replace(/\p{M}+/gu, '')
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, '-')
       .replace(/^-|-$/g, '') || 'logo-loop'
-  return `${slug}-${format.ratio.replace(':', 'x')}-${format.width}x${format.height}`
+  )
+}
+
+/** The archive that holds every file of one export. */
+export function zipNameFor(projectName: string): string {
+  return `${projectSlug(projectName)}.zip`
 }
 
 export function fileNameFor(projectName: string, format: Format, type: VideoType = DEFAULT_VIDEO_TYPE): string {
@@ -109,4 +120,14 @@ export function downloadBlob(blob: Blob, fileName: string) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+/**
+ * Several files as one zip, stored without compression: MP4, WebM, PNG and WebP are compressed
+ * already, and deflating them again costs time for a percent or two.
+ */
+export async function zipFiles(files: { fileName: string; blob: Blob }[]): Promise<Blob> {
+  const entries: Record<string, [Uint8Array, { level: 0 }]> = {}
+  for (const file of files) entries[file.fileName] = [new Uint8Array(await file.blob.arrayBuffer()), { level: 0 }]
+  return new Blob([zipSync(entries)], { type: 'application/zip' })
 }

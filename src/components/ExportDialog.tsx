@@ -19,7 +19,7 @@ import {
   type ImageType,
   type VideoType,
 } from '../app/engineAdapter'
-import { downloadBlob } from '../lib/export'
+import { downloadBlob, zipFiles, zipNameFor } from '../lib/export'
 import { COVER_FORMAT, FPS, LOOP_SECONDS, type Format } from '../lib/types'
 import { withWords } from '../lib/wordBreaks'
 import { FormatIcon } from './ui'
@@ -144,9 +144,16 @@ export function ExportDialog({
   // The title counts videos; the cover is a still that comes with them.
   const done = formats.filter((format) => jobs[format.id].status === 'done').length
 
-  const downloadAll = () => {
-    // Spaced out, because browsers drop downloads that start in the same instant.
-    files.forEach((file, i) => setTimeout(() => downloadBlob(file.blob, file.fileName), i * 250))
+  // Several files go out as one zip: browsers ask about, or drop, a burst of downloads.
+  const [zipping, setZipping] = useState(false)
+  const downloadAll = async () => {
+    if (files.length === 1) return downloadBlob(files[0].blob, files[0].fileName)
+    setZipping(true)
+    try {
+      downloadBlob(await zipFiles(files), zipNameFor(source.current.project.name))
+    } finally {
+      setZipping(false)
+    }
   }
 
   return (
@@ -254,8 +261,8 @@ export function ExportDialog({
         <TldrawUiButton type="normal" onClick={finished ? onClose : cancel}>
           <TldrawUiButtonLabel>{finished ? 'Close' : 'Cancel'}</TldrawUiButtonLabel>
         </TldrawUiButton>
-        <TldrawUiButton type="primary" disabled={!finished || files.length === 0} onClick={downloadAll}>
-          <TldrawUiButtonLabel>Download all</TldrawUiButtonLabel>
+        <TldrawUiButton type="primary" disabled={!finished || files.length === 0 || zipping} onClick={() => void downloadAll()}>
+          <TldrawUiButtonLabel>{files.length > 1 ? 'Download all as zip' : 'Download all'}</TldrawUiButtonLabel>
         </TldrawUiButton>
       </TldrawUiDialogFooter>
     </>

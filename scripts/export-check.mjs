@@ -1,6 +1,7 @@
 // Drives the real app in headless Chrome: creates a video, picks a sample logo
 // and a style, plays the live preview, ticks the formats and exports. The
-// downloads land in <out-dir>. Exits with 1 if the page logged an error.
+// downloads land in <out-dir>: one zip named after the video, unpacked there for
+// the check. Exits with 1 if the page logged an error.
 //
 //   node scripts/export-check.mjs <out-dir> [--logo=Google] [--style=Sketch] [--formats=landscape,portrait,square]
 //                                 [--play=8] [--video=MP4|WebM] [--image=PNG|WebP]
@@ -11,6 +12,7 @@
 // and format=duration.
 import fs from 'node:fs'
 import path from 'node:path'
+import { unzipSync } from 'fflate'
 import { BASE, launch } from './browser.mjs'
 
 const args = process.argv.slice(2)
@@ -152,11 +154,23 @@ try {
   console.log(`exported in ${Math.round((Date.now() - started) / 1000)} s`)
   await page.screenshot({ path: path.join(outDir, 'export-dialog.png') })
 
+  // Several files come as one zip, named after the video.
+  const zipName = `${logo.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-')}.zip`
+  const zipPath = path.join(outDir, zipName)
+  fs.rmSync(zipPath, { force: true })
   await clickText('[role="dialog"] button', 'Download all')
   const deadline = Date.now() + 60_000
-  while (exported().length < formats.length * 2 && Date.now() < deadline) await wait(500)
+  while (!fs.existsSync(zipPath) && Date.now() < deadline) await wait(500)
   await wait(1000)
-  for (const file of exported().sort()) console.log(' ', file, fs.statSync(path.join(outDir, file)).size)
+  if (!fs.existsSync(zipPath)) throw new Error(`No ${zipName} was downloaded.`)
+  const entries = unzipSync(new Uint8Array(fs.readFileSync(zipPath)))
+  console.log(`${zipName}, ${fs.statSync(zipPath).size} bytes:`)
+  for (const [name, data] of Object.entries(entries)) {
+    console.log(' ', name, data.length)
+    fs.writeFileSync(path.join(outDir, name), data)
+  }
+  const strays = fs.readdirSync(outDir).filter((f) => f.endsWith('.crdownload'))
+  if (strays.length) throw new Error(`Downloads besides the zip: ${strays.join(', ')}`)
   if (exported().length < formats.length * 2) throw new Error('Not every file was downloaded.')
   if (errors.length) {
     console.log(`${errors.length} error(s) on the page`)

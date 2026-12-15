@@ -5,6 +5,46 @@ import { LOOP_SECONDS, type Format } from '../lib/types'
 import { getScene } from './scenes'
 import { mountStage, stageKey, type CaptureMode, type Stage } from './stage'
 
+/**
+ * One loop position for several previews, so they show the same frame. A preview paints every
+ * position the clock is set to, from the moment its stage is mounted; it then ignores its own `t`,
+ * `playing` and `restart`.
+ */
+export interface LoopClock {
+  readonly t: number
+  /** How many previews have a stage and paint along. */
+  readonly size: number
+  set(t: number): void
+  subscribe(paint: (t: number) => void): () => void
+}
+
+/** `onSize` hears how many previews paint along, whenever that changes. */
+export function createLoopClock(onSize?: (size: number) => void): LoopClock {
+  let t = 0
+  const painters = new Set<(t: number) => void>()
+  return {
+    get t() {
+      return t
+    },
+    get size() {
+      return painters.size
+    },
+    set(next) {
+      t = next
+      for (const paint of painters) paint(t)
+    },
+    subscribe(paint) {
+      painters.add(paint)
+      paint(t)
+      onSize?.(painters.size)
+      return () => {
+        painters.delete(paint)
+        onSize?.(painters.size)
+      }
+    },
+  }
+}
+
 export interface ScenePreviewProps {
   sceneId: string
   /** Without a logo the preview shows the empty tldraw canvas. */
@@ -26,6 +66,8 @@ export interface ScenePreviewProps {
    * app passes what the viewer just switched: the style and the format.
    */
   restart?: unknown
+  /** A clock shared with other previews. Set, it alone says which frame is shown. */
+  clock?: LoopClock
   /** Force a capture path, for testing the fallback. */
   capture?: CaptureMode
   /** What the preview shows, for screen readers: it is a picture to them. */
@@ -51,12 +93,12 @@ function pixelWidthOf(host: HTMLElement): number {
  * and at 100 % alike, where a canvas at export size would be scaled by the
  * browser. It fills its parent, which should have the format's aspect ratio.
  */
-export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, capture, label, onLogoBox }: ScenePreviewProps) {
+export function ScenePreview({ sceneId, logo, settings, format, t, playing = true, onTime, restart, clock, capture, label, onLogoBox }: ScenePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<Stage | null>(null)
   const scene = getScene(sceneId)
   // Latest values for the clock and for a stage that finishes mounting later.
-  const live = useRef({ t: t ?? 0, scene, settings, onTime, onLogoBox })
+  const live = useRef({ t: clock?.t ?? t ?? 0, scene, settings, onTime, onLogoBox, clock })
   live.current.scene = scene
   live.current.settings = settings
   live.current.onTime = onTime
@@ -69,6 +111,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
   useEffect(() => {
     let cancelled = false
     let mounted: Stage | null = null
+    let unsubscribe: (() => void) | undefined
     const host = hostRef.current!
     void mountStage(host, { format, scene: live.current.scene, logo, settings, capture, pixelWidth: pixelWidthOf(host) }).then((stage) => {
       if (cancelled) {
@@ -82,6 +125,10 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
       stage.resize(pixelWidthOf(host))
       show()
       live.current.onLogoBox?.(() => stage.logoBox())
+      unsubscribe = live.current.clock?.subscribe((next) => {
+        live.current.t = next
+        show()
+      })
     })
     // The box changes with the window and the preview size, the pixel ratio with the screen the window is on.
     const fit = () => stageRef.current?.resize(pixelWidthOf(host))
@@ -90,6 +137,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     window.addEventListener('resize', fit)
     return () => {
       cancelled = true
+      unsubscribe?.()
       observer.disconnect()
       window.removeEventListener('resize', fit)
       mounted?.dispose()
@@ -109,7 +157,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
 
   const restarted = useRef(restart)
   useEffect(() => {
-    if (restarted.current === restart) return
+    if (restarted.current === restart || clock) return
     restarted.current = restart
     live.current.t = 0
     show()
@@ -117,14 +165,14 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
   }, [restart])
 
   useEffect(() => {
-    if (playing || t === undefined) return
+    if (playing || t === undefined || clock) return
     live.current.t = ((t % 1) + 1) % 1
     show()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, playing])
+  }, [t, playing, clock])
 
   useEffect(() => {
-    if (!playing) return
+    if (!playing || clock) return
     let raf = 0
     let last = performance.now()
     const tick = (now: number) => {
@@ -140,7 +188,7 @@ export function ScenePreview({ sceneId, logo, settings, format, t, playing = tru
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing])
+  }, [playing, clock])
 
   return <div ref={hostRef} className="engine-preview" role="img" aria-label={label ?? `Preview, ${format.label} ${format.ratio}`} />
 }

@@ -553,6 +553,18 @@ export function Editor() {
         <TldrawUiDropdownMenuContent className="ca-menu" side="bottom" align="end" alignOffset={0} sideOffset={0}>
           <TldrawUiDropdownMenuGroup>
             <TldrawUiDropdownMenuItem>
+              {/* A new logo here would replace this video's: another customer gets a video of its own. */}
+              <TldrawUiButton
+                type="menu"
+                onClick={async () => {
+                  await flushSave()
+                  actions.create()
+                }}
+              >
+                <TldrawUiButtonLabel>New video</TldrawUiButtonLabel>
+              </TldrawUiButton>
+            </TldrawUiDropdownMenuItem>
+            <TldrawUiDropdownMenuItem>
               <TldrawUiButton
                 type="menu"
                 onClick={async () => {

@@ -15,7 +15,7 @@ import {
   TldrawUiToolbarToggleGroup,
   TldrawUiToolbarToggleItem,
 } from 'tldraw'
-import { canInk, logoNotice, renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
+import { canInk, createLoopClock, logoNotice, renderPoster, safeZone, ScenePreview, useUnlicensed } from '../app/engineAdapter'
 import { useAppToasts } from '../app/toasts'
 import type { PreparedLogo } from '../lib/logo'
 import { LOGO_SCALE_MAX, LOGO_SCALE_MIN, logoScaleLabel, magneticLogoScale, type Settings } from '../lib/settings'
@@ -136,7 +136,11 @@ export function Stage({
   // if the loop was paused: whoever changes the logo wants to see it drawn. So does the end of the
   // wait for a reading.
   const restart = `${settings.sceneId}|${activeFormat.id}|${logoVersion}${held ? '|held' : ''}`
-  const { t, playing: running, setPlaying, seek, hold, onTime } = usePlayback(restart)
+  const showOverview = overview && formats.length > 0
+  const single = usePlayback(restart, { autoplay: true, keys: !showOverview })
+  // The overview opens on stills and plays only when asked, all formats on one clock.
+  const all = usePlayback(String(showOverview), { autoplay: false, keys: showOverview })
+  const { t, playing: running, setPlaying, seek, hold, onTime } = showOverview ? all : single
   const playing = running && !held
   const lastT = useRef(0)
   const onLoopTime = useCallback(
@@ -157,9 +161,40 @@ export function Stage({
     return () => observer.disconnect()
   }, [])
 
-  const showOverview = overview && formats.length > 0
   // With no format ticked there is nothing to preview: the viewport says so instead of playing a 16:9 nobody chose.
   const shown = formats.length === 0 ? [] : showOverview ? formats : [activeFormat]
+
+  // ── All formats, playing ──
+  // Stills until the overview is first played or scrubbed; from then on a live preview per format, every one
+  // painting the position of one clock, so they start, run and scrub together. The clock waits
+  // until every preview has its stage, and the stills stay over them until then. It runs on the
+  // time that has passed, so where painting cannot keep up a preview skips frames, never falls behind.
+  const [live, setLive] = useState(false)
+  if (showOverview && (playing || t > 0) && !live) setLive(true)
+  if (!showOverview && live) setLive(false)
+  const [painting, setPainting] = useState(0)
+  const [clock] = useState(() => createLoopClock(setPainting))
+  const ready = painting >= shown.length
+  useEffect(() => {
+    if (!live || !playing) return
+    let raf = 0
+    let last = performance.now()
+    const tick = (now: number) => {
+      if (clock.size >= shown.length) {
+        const next = (clock.t + (now - last) / 1000 / LOOP_SECONDS) % 1
+        clock.set(next)
+        onLoopTime(next)
+      }
+      last = now
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [live, playing, clock, shown.length, onLoopTime])
+  // Stopped, the clock takes the timeline's position, also the 0 the overview opens at.
+  useEffect(() => {
+    if (!playing) clock.set(t)
+  }, [playing, t, clock])
 
   const highlight = useTabHighlight(`${showOverview ? '' : activeFormat.id}|${formats.map((format) => format.id).join()}`)
   const room = { w: box.w - PADDING * 2, h: box.h - PADDING * 2 }
@@ -507,7 +542,20 @@ export function Stage({
                 const height = Math.floor(format.height * scale)
                 const frame = (
                   <div className="ca-frame" style={{ width, height }} onPointerDown={showOverview ? undefined : onFramePointerDown}>
-                    {showOverview ? (
+                    {showOverview && live ? (
+                      <>
+                        <ScenePreview
+                          sceneId={settings.sceneId}
+                          logo={logo}
+                          settings={settings}
+                          format={format}
+                          playing={false}
+                          clock={clock}
+                          label={`Preview of the video, ${format.label} ${format.ratio}`}
+                        />
+                        {!ready && <Poster logo={logo} settings={settings} format={format} width={width} over />}
+                      </>
+                    ) : showOverview ? (
                       <Poster logo={logo} settings={settings} format={format} width={width} />
                     ) : (
                       <ScenePreview
@@ -525,7 +573,7 @@ export function Stage({
                     )}
                     {selected && logoBox && !showOverview && <LogoHandles box={logoBox} onDrag={dragHandle} />}
                     {showSafeZone && <SafeZone format={format} />}
-                    {index === 0 && <LicenseNotice />}
+                    {index === 0 && !showOverview && <LicenseNotice />}
                     {!logo && !showOverview && (
                       <div className="ca-frame__empty">
                         <strong>{readOnly ? 'No logo yet' : 'Drop a logo here'}</strong>
@@ -535,21 +583,29 @@ export function Stage({
                   </div>
                 )
                 if (!showOverview) return <div key={format.id}>{frame}</div>
+                // The license notice has a button of its own, which may not sit inside the frame's
+                // button: it lies over the frame as the button's sibling instead.
                 return (
-                  <button
-                    key={format.id}
-                    className="ca-frames__item"
-                    title={`Preview ${format.label}`}
-                    onClick={() => {
-                      setOverview(false)
-                      onSelectFormat(format.id)
-                    }}
-                  >
-                    {frame}
-                    <span className="ca-frames__label" style={{ height: LABEL }}>
-                      {format.label} <span className="ca-muted">{format.ratio}</span>
-                    </span>
-                  </button>
+                  <div key={format.id} className="ca-frames__cell">
+                    <button
+                      className="ca-frames__item"
+                      title={`Preview ${format.label}`}
+                      onClick={() => {
+                        setOverview(false)
+                        onSelectFormat(format.id)
+                      }}
+                    >
+                      {frame}
+                      <span className="ca-frames__label" style={{ height: LABEL }}>
+                        {format.label} <span className="ca-muted">{format.ratio}</span>
+                      </span>
+                    </button>
+                    {index === 0 && (
+                      <div className="ca-frames__over" style={{ width, height }}>
+                        <LicenseNotice />
+                      </div>
+                    )}
+                  </div>
                 )
               })}
             </div>
@@ -565,41 +621,44 @@ export function Stage({
       </div>
 
       <div ref={dock} className="ca-stage__bottom">
+        <div className="ca-panel ca-transport">
+          <TldrawUiButton
+            type="icon"
+            className="ca-transport__play"
+            title={playing ? 'Pause (Space)' : 'Play (Space)'}
+            aria-label={playing ? 'Pause' : 'Play'}
+            // While the preview waits for a reading, Play stops the wait and plays with the cut it has; in the overview it also plays.
+            onClick={() => {
+              if (held) setGaveUpOn(givenLogo)
+              if (!held || showOverview) setPlaying(!playing)
+            }}
+          >
+            <TldrawUiButtonIcon icon={playing ? 'pause' : 'play'} />
+          </TldrawUiButton>
+          {/* A press holds the loop for as long as it lasts, also on the thumb itself, where no value changes. */}
+          <div className="ca-transport__scrub" onPointerDownCapture={hold}>
+            <QuietSlider
+              title="Timeline"
+              label={`${seconds.toFixed(1)} s`}
+              steps={FRAME_COUNT}
+              value={Math.round(t * FRAME_COUNT)}
+              onValueChange={(frame) => seek(frame / FRAME_COUNT)}
+            />
+          </div>
+          <span className="ca-transport__time">
+            {seconds.toFixed(1)} / {LOOP_SECONDS.toFixed(1)} s
+          </span>
+        </div>
         {showOverview ? (
           <div className="ca-panel ca-panel--note">
-            {formats.length > 1 ? 'Stills of the finished logo. Pick a format to play it.' : 'A still of the finished logo. Click it to play.'}
+            {formats.length > 1
+              ? `${live ? '' : 'Stills of the finished logo. '}Click a format to open it.`
+              : `${live ? '' : 'A still of the finished logo. '}Click it to open the format.`}
           </div>
         ) : (
-          <>
-            <div className="ca-panel ca-transport">
-              <TldrawUiButton
-                type="icon"
-                className="ca-transport__play"
-                title={playing ? 'Pause (Space)' : 'Play (Space)'}
-                aria-label={playing ? 'Pause' : 'Play'}
-                // While the preview waits for a reading, Play stops the wait and plays with the cut it has.
-                onClick={() => (held ? setGaveUpOn(givenLogo) : setPlaying(!playing))}
-              >
-                <TldrawUiButtonIcon icon={playing ? 'pause' : 'play'} />
-              </TldrawUiButton>
-              {/* A press holds the loop for as long as it lasts, also on the thumb itself, where no value changes. */}
-              <div className="ca-transport__scrub" onPointerDownCapture={hold}>
-                <QuietSlider
-                  title="Timeline"
-                  label={`${seconds.toFixed(1)} s`}
-                  steps={FRAME_COUNT}
-                  value={Math.round(t * FRAME_COUNT)}
-                  onValueChange={(frame) => seek(frame / FRAME_COUNT)}
-                />
-              </div>
-              <span className="ca-transport__time">
-                {seconds.toFixed(1)} / {LOOP_SECONDS.toFixed(1)} s
-              </span>
-            </div>
-            <div className="ca-panel ca-zoom">
-              <ZoomMenu scale={scale} zoomIn={zoomIn} zoomOut={zoomOut} onZoom={zoomTo} onZoomToSelection={selected && logoBox ? zoomToSelection : undefined} />
-            </div>
-          </>
+          <div className="ca-panel ca-zoom">
+            <ZoomMenu scale={scale} zoomIn={zoomIn} zoomOut={zoomOut} onZoom={zoomTo} onZoomToSelection={selected && logoBox ? zoomToSelection : undefined} />
+          </div>
         )}
       </div>
       {readout && (
@@ -720,11 +779,11 @@ function ZoomMenu({
 }
 
 /**
- * The finished-logo frame of one format as a still. The overview shows these instead of live
- * previews: the engine renders them one after the other on editors it reuses, where a live preview
- * per format would keep one tldraw editor per format drawing at once.
+ * The finished-logo frame of one format as a still. The overview shows these until it is played:
+ * the engine renders them one after the other on editors it reuses, where a live preview per
+ * format keeps one tldraw editor per format drawing at once. `over` lays it over a live preview.
  */
-function Poster({ logo, settings, format, width }: { logo: PreparedLogo | null; settings: Settings; format: Format; width: number }) {
+function Poster({ logo, settings, format, width, over = false }: { logo: PreparedLogo | null; settings: Settings; format: Format; width: number; over?: boolean }) {
   const [url, setUrl] = useState<string | null>(null)
   const shown = useRef<string | null>(null)
   const pixelWidth = Math.round(width * (window.devicePixelRatio || 1))
@@ -755,7 +814,7 @@ function Poster({ logo, settings, format, width }: { logo: PreparedLogo | null; 
     [],
   )
 
-  return url ? <img className="ca-frame__poster" src={url} alt="" draggable={false} /> : null
+  return url ? <img className={over ? 'ca-frame__poster ca-frame__poster--over' : 'ca-frame__poster'} src={url} alt="" draggable={false} /> : null
 }
 
 /** The area that platform chrome leaves free, drawn over a frame. */
@@ -877,13 +936,13 @@ function fitScale(formats: Format[], width: number, height: number, label: numbe
  * point, paused stays paused. A drag holds the loop for as long as it lasts, so the frame under
  * the thumb can be read, and lets go of it in the state it took it in. Space and the play button
  * are the only things that play or pause. When `restart` changes, the loop is back at its first
- * frame, the scene's poster, and playing.
+ * frame, the scene's poster, and playing if `autoplay`. Space plays and pauses while `keys` is set.
  */
-function usePlayback(restart: string) {
+function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; keys: boolean }) {
   const [t, setT] = useState(0)
-  const [playing, setRunning] = useState(true)
+  const [playing, setRunning] = useState(autoplay)
   /** What the user asked for, play or pause. The loop itself also stands still during a drag and for the moment of a seek. */
-  const wanted = useRef(true)
+  const wanted = useRef(autoplay)
   /** True while a pointer is down on the timeline. */
   const holding = useRef(false)
   /** Set by a seek that stopped a playing loop to move it; the loop plays on once the preview has the position. */
@@ -894,8 +953,8 @@ function usePlayback(restart: string) {
   if (started !== restart) {
     setStarted(restart)
     setT(0)
-    setRunning(true)
-    wanted.current = true
+    setRunning(autoplay)
+    wanted.current = autoplay
   }
 
   const setPlaying = useCallback((play: boolean) => {
@@ -905,6 +964,7 @@ function usePlayback(restart: string) {
   }, [])
 
   useEffect(() => {
+    if (!keys) return
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       // A button that was clicked keeps the focus, but Space still means play: only a button reached with the keyboard keeps its Space.
@@ -915,7 +975,7 @@ function usePlayback(restart: string) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [setPlaying])
+  }, [keys, setPlaying])
 
   // The preview reads a position only while it stands still. This runs after the preview's own
   // effects, so by now it has the position a seek gave it.

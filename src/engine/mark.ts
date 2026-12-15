@@ -5,28 +5,19 @@ import type { Margins } from './layout'
 import badgeUrl from './assets/made-with-tldraw.svg?url'
 
 /**
- * The sender's mark: tldraw's badge, bottom right, in the size and tone the SDK
+ * The sender's mark: tldraw's badge, top right, in the size and tone the SDK
  * gives its own watermark, so the customer's logo stays the hero.
  */
 const MARK = { width: 96, height: 32, opacity: 0.38 }
 /** Clear space between the mark and whatever tldraw has in that corner. */
 const CLEARANCE = 8
 /**
- * How far the mark stays inside the safe zone, the same to the right and
- * below: what tldraw's toolbar keeps from the zone's bottom edge (`--tl-sab`
- * plus its own 8 px, see engine.css). Badge and toolbar so stand on one line.
+ * How far the mark stays inside the safe zone: what tldraw's toolbar keeps
+ * from the zone's bottom edge (`--tl-sab` plus its own 8 px, see engine.css).
  * The badge's outline runs to the very edge of its artwork, so on the safe
  * zone's corner it would sit on the line a platform crops or covers at.
  */
 const INSET = 8
-/**
- * The air a badge needs beside the toolbar to read as its own thing, not as
- * one more button of it: the badge's height. A square or upright picture has
- * less room beside the centred toolbar than that, so there the badge stands in
- * the top right corner of the safe zone instead, at full size. Decided once per
- * stage (format, scene and toolbar), so it never changes corner within a loop.
- */
-const AIR = MARK.height
 
 /** What may not be covered: the SDK's license notice above all, and tldraw's UI. */
 const OBSTACLES = [
@@ -55,27 +46,23 @@ export function createMark(): HTMLCanvasElement {
 }
 
 /**
- * Draw the badge in the theme's text colour and put it into the bottom right
- * corner of the safe zone, `INSET` away from both of its edges, beside
- * tldraw's toolbar. One rule for every format: a feed that rounds or crops
- * the corners, or a reel that covers the bottom strip, leaves the sender's
- * mark in the picture, and its padding is the same to the right and below.
- * Where the centred toolbar leaves less than `AIR` beside it (4:5, 1:1 and
- * 9:16 with the toolbar shown) it stands in the top right corner, as far
- * from the top as from the right. The badge is an overlay of
- * the stage: tldraw's toolbar never moves for it. Only if something else of
- * tldraw's stands in that corner (the license notice of an unlicensed build)
- * does the badge move aside, above or below it. The SDK's license
- * notice is not the engine's to move and stays in the corner of the editor.
+ * Draw the badge in the theme's text colour and put it into the top right
+ * corner of the safe zone, in every format and every style: tldraw's toolbar
+ * owns the bottom edge, the badge the top right, so a feed of announcements
+ * shows it in one place and it never reads as one more button of the toolbar.
+ *
+ * Given a rounded surface (Canvas's resting tile), the badge stands in that
+ * surface's corner, as far from its rounded edge as `CLEARANCE`: a badge half
+ * in the gap between two tiles reads as lost, not placed. The stage gives
+ * every style that surface, so the badge never moves between styles of one
+ * format.
+ *
+ * The badge is an overlay of the stage. Only if something of tldraw's stands
+ * in that corner (the license notice of an unlicensed build) does it move
+ * down, clear of it; the SDK's license notice is not the engine's to move.
  * Resolves to where the mark stands, in CSS pixels of the stage. Resolves to
  * null, and leaves the mark hidden, if the license shows tldraw's own
  * watermark: then the badge is in the picture already.
- *
- * Given a rounded surface (Canvas's resting tile), the badge stands in that
- * surface's corner instead, as far from its rounded edge as `CLEARANCE`: a
- * badge half in the gap between two tiles reads as lost, not placed. The
- * stage gives every style that surface, so the badge never moves between
- * styles of one format.
  *
  * @param scale Bitmap pixels per CSS pixel.
  * @param safe The safe zone's margins in CSS pixels.
@@ -93,37 +80,25 @@ export async function placeMark(editor: Editor, el: HTMLCanvasElement, scale: nu
     .map((r) => ({ left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top }))
 
   const snap = (v: number) => Math.floor(v * scale) / scale
-  const safeRight = snap(container.offsetWidth - safe.right - INSET)
-  let bottom = snap(container.offsetHeight - safe.bottom - INSET)
-  let right = safeRight
+  let right = snap(container.offsetWidth - safe.right - INSET)
   let topEdge = safe.top + INSET
   if (surface) {
     const corner = cornerMargin(surface.radius)
-    bottom = Math.min(bottom, snap(surface.y + surface.h - corner))
-    // Below, the badge stays on the toolbar's line where the surface reaches past it, and so may sit nearer its
-    // bottom edge than its right one: the rounded corner then decides how far in from the right it stands.
-    right = Math.min(safeRight, snap(surface.x + surface.w - edgeMargin(surface.radius, surface.y + surface.h - bottom)))
+    right = Math.min(right, snap(surface.x + surface.w - corner))
     topEdge = Math.max(topEdge, surface.y + corner)
   }
-  // What stands beside the badge's place and reaches into it: the toolbar, in a narrow picture.
-  const beside = obstacles.filter((o) => o.top < bottom + AIR && o.bottom > bottom - MARK.height - AIR && o.left < right && o.right > right - MARK.width - AIR)
-  const below = beside.length === 0
-  // In whole export pixels and in the badge's own 3:1, both outer edges rounded down alike: the gap
-  // below is then exactly the gap to the right, where a CSS pixel split by the scale cost half a pixel.
+  // In whole export pixels and in the badge's own 3:1.
   const heightPx = Math.floor(MARK.height * scale)
   const widthPx = (heightPx * MARK.width) / MARK.height
   const width = widthPx / scale
   const height = heightPx / scale
 
-  // Bottom right where nothing crowds it, or top right, `INSET` from the safe zone's edges either way.
-  if (!below && surface) right = Math.min(safeRight, snap(surface.x + surface.w - cornerMargin(surface.radius)))
   const left = right - width
-  let top = below ? bottom - height : Math.ceil(topEdge * scale) / scale
-  // Clear of whatever else of tldraw's stands there (the license notice): up from the bottom, down from the top.
+  let top = Math.ceil(topEdge * scale) / scale
   for (let step = 0; step <= obstacles.length; step++) {
     const hit = obstacles.find((o) => o.left < right + CLEARANCE && o.right > left - CLEARANCE && o.top < top + height + CLEARANCE && o.bottom > top - CLEARANCE)
     if (!hit) break
-    top = below ? hit.top - CLEARANCE - height : hit.bottom + CLEARANCE
+    top = hit.bottom + CLEARANCE
   }
 
   const image = new Image()
@@ -151,9 +126,3 @@ function cornerMargin(radius: number): number {
   return Math.max(INSET, Math.ceil(radius - (radius - CLEARANCE) / Math.SQRT2))
 }
 
-/** How far in from one edge a box's corner stands, `CLEARANCE` off the curve, when it is `other` in from the edge beside it. */
-function edgeMargin(radius: number, other: number): number {
-  if (other >= radius) return INSET
-  const reach = (radius - CLEARANCE) ** 2 - (radius - other) ** 2
-  return Math.max(INSET, Math.ceil(radius - Math.sqrt(Math.max(0, reach))))
-}

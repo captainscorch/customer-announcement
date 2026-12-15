@@ -107,6 +107,10 @@ export const useUnlicensed = engine.useUnlicensed
 /** A live preview of one format, filling the box it is put in. The caller gives that box the format's ratio. */
 export const ScenePreview = engine.ScenePreview
 
+/** One loop position for several previews: the overview plays every format on it, frame for frame together. */
+export const createLoopClock = engine.createLoopClock
+export type LoopClock = engine.LoopClock
+
 // ── Safe zone ──
 
 /**

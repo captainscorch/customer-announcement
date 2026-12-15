@@ -1772,6 +1772,12 @@ body {
   height: 100%;
 }
 
+/* Over a live preview whose stage is still mounting. */
+.ca-frame__poster--over {
+  position: absolute;
+  inset: 0;
+}
+
 .ca-frame__empty {
   position: absolute;
   inset: 0;
@@ -1804,6 +1810,23 @@ body {
 .ca-frame__empty strong {
   font-weight: 600;
   color: hsl(0, 0%, 18%);
+}
+
+.ca-frames__cell {
+  position: relative;
+}
+
+/* Lies on the frame inside the cell's button, passing clicks through to it but for its own controls. */
+.ca-frames__over {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.ca-frames__over .ca-license-notice button {
+  pointer-events: auto;
 }
 
 .ca-frames__item {
