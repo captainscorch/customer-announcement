@@ -818,6 +818,16 @@ function schedule(
 		corners.includes('close')
 	)
 
+	// Steve rests where he typed the label, a little further right, so his last way is short and stays beside it.
+	const steveRest = {
+		x: Math.min(labelOff.x + 24, frame.safe.x + frame.safe.w - cursorReach(names[0]).right),
+		y: labelOff.y,
+	}
+	const restClear = rests.every(
+		(at, who) => who === 0 || distance(at, steveRest) > NAME_TAG.height + 40
+	)
+	if (restClear) rests[0] = steveRest
+
 	// ── 1. Steve drags the selection over everything and deletes it ──
 	const clearFrom = reset + (distance(rests[0], clearA) < 1 ? 0.05 : go(rests[0], clearA))
 	const clearTo = clearFrom + brushTime(clearA, clearB)
