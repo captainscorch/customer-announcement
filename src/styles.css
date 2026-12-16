@@ -1659,24 +1659,37 @@ body {
 	overflow: hidden;
 }
 
-/* A card whose frame is not drawn yet: a plain gray skeleton, neutral in either theme. */
-.ca-style__poster[data-loading] {
-	background: hsl(0, 0%, 92%);
+/* A card whose frame is not drawn yet: the logo alone on the canvas, as frame 0 shows it, until the frame replaces it. */
+.ca-style__logo {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 }
 
-.tl-theme__dark .ca-style__poster[data-loading] {
-	background: hsl(0, 0%, 16%);
+.ca-style__logo canvas {
+	height: 100%;
+	aspect-ratio: 1;
+}
+
+.ca-style__logo[data-ink='light'] canvas {
+	filter: brightness(0);
+}
+
+.ca-style__logo[data-ink='dark'] canvas {
+	filter: brightness(0) invert(0.95);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.ca-style__poster[data-loading] {
-		animation: ca-skeleton 1.6s ease-in-out infinite;
+	.ca-style__poster img {
+		animation: ca-style-in 0.2s ease-out;
 	}
 }
 
-@keyframes ca-skeleton {
-	50% {
-		opacity: 0.55;
+@keyframes ca-style-in {
+	from {
+		opacity: 0;
 	}
 }
 

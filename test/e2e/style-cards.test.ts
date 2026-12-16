@@ -4,24 +4,27 @@ import { expect, test } from 'vitest'
 import { BASE } from '../../scripts/browser.mjs'
 import { useBrowser } from './browser'
 
-// A style card whose frame is not drawn yet is a gray skeleton that pulses, still where motion is reduced.
+// A style card whose frame is not drawn yet shows the logo alone on the canvas, never an empty gray block.
 const browser = useBrowser({ width: 1600, height: 1000 })
 const LOGO = path.resolve('test/fixtures/logos/wide-wordmark.svg')
 
 interface Seen {
-	animation: string
+	logo: boolean
 	background: string
 }
 
-/** Records every skeleton card as it is first seen, from the page's first paint on. */
-async function watchSkeletons(page: Page) {
+/** Records every card that waits for its frame, from the page's first paint on. */
+async function watchWaiting(page: Page) {
 	await page.evaluateOnNewDocument(() => {
 		const seen: Seen[] = []
-		Object.assign(window, { skeletons: seen })
+		Object.assign(window, { waiting: seen })
 		const look = () => {
 			for (const poster of document.querySelectorAll('.ca-style__poster[data-loading]')) {
 				const style = getComputedStyle(poster)
-				seen.push({ animation: style.animationName, background: style.backgroundColor })
+				seen.push({
+					logo: !!poster.querySelector('.ca-style__logo canvas'),
+					background: style.backgroundColor,
+				})
 			}
 		}
 		new MutationObserver(look).observe(document, {
@@ -32,10 +35,10 @@ async function watchSkeletons(page: Page) {
 	})
 }
 
-const skeletons = (page: Page) =>
-	page.evaluate(() => (window as unknown as { skeletons: Seen[] }).skeletons)
+const waitingCards = (page: Page) =>
+	page.evaluate(() => (window as unknown as { waiting: Seen[] }).waiting)
 
-/** Every card shows the engine's frame of the logo, and none is a skeleton. */
+/** Every card shows the engine's frame of the logo, and none waits for it. */
 const allDrawn = (page: Page) =>
 	page.waitForFunction(
 		() =>
@@ -46,18 +49,12 @@ const allDrawn = (page: Page) =>
 		{ timeout: 30_000 }
 	)
 
-/** A gray with no hue: red, green and blue alike. */
-const neutral = (color: string) => {
-	const [r, g, b] = color.match(/\d+/g)!.map(Number)
-	return r === g && g === b
-}
-
 test(
-	'a style card is a gray skeleton until its frame is drawn',
+	'a style card shows the logo on the canvas until its frame is drawn',
 	{ timeout: 2 * 60_000 },
 	async () => {
 		const page = await browser().newPage()
-		await watchSkeletons(page)
+		await watchWaiting(page)
 		await page.goto(BASE, { waitUntil: 'domcontentloaded' })
 		await page.waitForFunction(() =>
 			[...document.querySelectorAll('.ca-dashboard__bar .ca-solid')].some((el) =>
@@ -70,28 +67,21 @@ test(
 				.click()
 		)
 		await page.waitForSelector('[role="dialog"] input')
-		await page.keyboard.type('Skeleton')
+		await page.keyboard.type('Waiting')
 		await page.keyboard.press('Enter')
 		await page.waitForSelector('.ca-editor')
 		const input = await page.waitForSelector('.ca-sidebar input[type="file"]')
 		await input!.uploadFile(LOGO)
 		await page.waitForSelector('.engine-preview canvas')
 		await allDrawn(page)
-		// Saved, so the reload opens the video with its logo and the cards start as skeletons.
+		// Saved, so the reload opens the video with its logo and the cards start without their frames.
 		await page.waitForSelector('.ca-save--saved')
 
 		await page.reload({ waitUntil: 'domcontentloaded' })
 		await allDrawn(page)
-		const moving = await skeletons(page)
-		expect(moving.length).toBeGreaterThan(0)
-		expect(moving.every((s) => s.animation === 'ca-skeleton' && neutral(s.background))).toBe(true)
-
-		await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
-		await page.reload({ waitUntil: 'domcontentloaded' })
-		await allDrawn(page)
-		const still = await skeletons(page)
-		expect(still.length).toBeGreaterThan(0)
-		expect(still.every((s) => s.animation === 'none' && neutral(s.background))).toBe(true)
+		const waiting = await waitingCards(page)
+		expect(waiting.length).toBeGreaterThan(0)
+		expect(waiting.every((s) => s.logo && s.background === waiting[0].background)).toBe(true)
 		await page.close()
 	}
 )
