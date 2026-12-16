@@ -1117,17 +1117,17 @@ export function halves(trace: LogoTrace): Half[] {
 	// A row, or a gap wide enough for a mark beside its wordmark: clean without a reading (`isCleanColumn`).
 	const apart = (cut: Cut) => cut.axis === 1 || cut.gap >= Math.max(minGap, usual * SYMBOL_GAP)
 	const evenest = (list: Cut[]) => list.sort((p, q) => q.least - p.least)[0]
-	// With a reading: a word space first, a natural gap next, then a case change (Black · Rock). Where a case change
-	// was read, only a gap that is clean on its own goes before it: one merely wider than the letter spacing may run
-	// inside a word ("ru · nway"). Without a reading, the gaps alone decide.
+	// A word space first, then a gap that is clean on its own (a mark beside or above its wordmark), then a case
+	// change (Black · Rock). Only then a gap merely wider than the letter spacing, which may run inside a word
+	// ("ru · nway"), and last the most even gap between letters.
 	const read = (kind: WordBreak['kind']) =>
 		cuts.filter((c) => c.word?.kind === kind && c.least >= WORD_BALANCED)
 	const naturals = cuts.filter((c) => natural(c) && c.least >= BALANCED)
-	const cases = read('case')
 	const cut =
 		evenest(read('space')) ??
-		evenest(cases.length ? naturals.filter(apart) : naturals) ??
-		evenest(cases) ??
+		evenest(naturals.filter(apart)) ??
+		evenest(read('case')) ??
+		evenest(naturals) ??
 		evenest(cuts.filter((c) => c.least >= BALANCED)) ??
 		evenest(cuts.filter((c) => c.least >= 0.12))
 

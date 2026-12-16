@@ -13,6 +13,7 @@ E2E_QUICK=1 npm run test:e2e   # smaller matrix, about 1.5 min
 Pure logic, in Node, no browser:
 
 - `clean-cut.test.ts`: where a logo is cut in two (`halves`, `hasCleanCut`, `isCleanColumn`, `breakIn` in `src/engine/scenes/canvas.ts` and `src/engine/trace.ts`). A cut is clean at a word break or at a gap of at least 3× the letter spacing; a row cut is for a mark above its name and is never taken when a mark stands beside its wordmark. The traces are rectangles built in `fixtures.ts`.
+- `together-parts.test.ts`: where Together cuts a logo in up to three parts (`cutLogo` in `src/engine/scenes/together/parts.ts`). Never inside a word: a logo with a clean place to cut (a read word break, a row, a mark beside its wordmark) is cut only there; only a single word comes apart at its letter gaps.
 - `word-breaks.test.ts`: how a reading becomes word breaks (`readLogo` in `src/lib/ocr.ts`), with Tesseract replaced by made-up readings. No breaks from a line with a word under confidence 60; a case change only in a word read at 80 or more.
 - `layout.test.ts`: safe zones per format, the stage layout, logo sizing (`logoSize`) and `offReserved`.
 - `motion.test.ts`: the paces and their peak speeds, the speed limits, `moveTime` and the path helpers.

@@ -26,6 +26,13 @@ describe('a wordmark without a reading', () => {
 		expect(hasCleanCut(trace)).toBe(false)
 	})
 
+	test('a mark gap wins over a more even gap under 3× the letter spacing', () => {
+		// A 3× gap after the second letter and a 2× gap after the seventh, which shares the ink more evenly.
+		const trace = makeTrace(letters(10, { gaps: { 1: 18, 6: 12 } }))
+		expect(halves(trace)[0].contours).toEqual(range(0, 2))
+		expect(hasCleanCut(trace)).toBe(true)
+	})
+
 	test('a single shape is one part and has no clean cut', () => {
 		const trace = makeTrace([{ x: 0, y: 0, w: 100, h: 100 }])
 		expect(halves(trace)).toHaveLength(1)
