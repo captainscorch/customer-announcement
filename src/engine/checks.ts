@@ -20,21 +20,25 @@ const LOW_RES = 400
 
 /** The warnings for a logo, in the order above. Empty for a logo that needs none, and for no logo. */
 export function logoWarnings(logo: PreparedLogo | null): LogoWarning[] {
-  if (!logo) return []
-  const warnings: LogoWarning[] = []
-  if (isLightLogo(logo)) warnings.push('light')
-  if (logo.isTile || logo.hasBackdrop) warnings.push('tile')
-  const { contours, width, height } = logo.trace
-  // Ink is what the outlines enclose less what the counters take out; over half its edge that is its mean width.
-  const ink = contours.reduce((sum, contour) => sum + (contour.depth % 2 ? -contour.area : contour.area), 0)
-  const edge = contours.reduce((sum, contour) => sum + contour.length, 0)
-  if (!logo.isTile && edge > 0 && (2 * ink) / edge / Math.max(width, height) < FAINT) warnings.push('faint')
-  if (contours.length > INTRICATE) warnings.push('intricate')
-  if (Math.max(logo.width, logo.height) < LOW_RES) warnings.push('lowRes')
-  return warnings
+	if (!logo) return []
+	const warnings: LogoWarning[] = []
+	if (isLightLogo(logo)) warnings.push('light')
+	if (logo.isTile || logo.hasBackdrop) warnings.push('tile')
+	const { contours, width, height } = logo.trace
+	// Ink is what the outlines enclose less what the counters take out; over half its edge that is its mean width.
+	const ink = contours.reduce(
+		(sum, contour) => sum + (contour.depth % 2 ? -contour.area : contour.area),
+		0
+	)
+	const edge = contours.reduce((sum, contour) => sum + contour.length, 0)
+	if (!logo.isTile && edge > 0 && (2 * ink) / edge / Math.max(width, height) < FAINT)
+		warnings.push('faint')
+	if (contours.length > INTRICATE) warnings.push('intricate')
+	if (Math.max(logo.width, logo.height) < LOW_RES) warnings.push('lowRes')
+	return warnings
 }
 
 /** Whether an SVG has live text: it renders in whatever font the browser has, maybe not the designer's. */
 export function hasLiveText(svg: string): boolean {
-  return /<text[\s>]/i.test(svg)
+	return /<text[\s>]/i.test(svg)
 }

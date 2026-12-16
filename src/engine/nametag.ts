@@ -8,33 +8,35 @@ let ruler: CanvasRenderingContext2D | null = null
 
 /** Width a tag would need for the whole name, padding included, in CSS pixels. */
 function fullWidth(name: string): number {
-  let width = widths.get(name)
-  if (width === undefined) {
-    ruler ??= document.createElement('canvas').getContext('2d')!
-    // The stage's font. Measured a weight up, so the tag is never wider than this.
-    ruler.font = "500 12px 'Inter', sans-serif"
-    width = Math.ceil(ruler.measureText(name).width) + 12
-    widths.set(name, width)
-  }
-  return width
+	let width = widths.get(name)
+	if (width === undefined) {
+		ruler ??= document.createElement('canvas').getContext('2d')!
+		// The stage's font. Measured a weight up, so the tag is never wider than this.
+		ruler.font = "500 12px 'Inter', sans-serif"
+		width = Math.ceil(ruler.measureText(name).width) + 12
+		widths.set(name, width)
+	}
+	return width
 }
 
 /** The name cut at a word to fit its tag, where tldraw would cut mid-word with an ellipsis; a too-wide first word is left to tldraw. */
 export function fitNameTag(name: string): string {
-  const words = name.trim().split(/\s+/)
-  while (words.length > 1 && fullWidth(words.join(' ')) > NAME_TAG.maxWidth) words.pop()
-  return words.join(' ')
+	const words = name.trim().split(/\s+/)
+	while (words.length > 1 && fullWidth(words.join(' ')) > NAME_TAG.maxWidth) words.pop()
+	return words.join(' ')
 }
 
 /** Width of the name tag in CSS pixels; 0 for a cursor without a name. */
 function nameTagWidth(name: string): number {
-  if (!name || name === UNNAMED) return 0
-  return Math.min(NAME_TAG.maxWidth, fullWidth(fitNameTag(name)))
+	if (!name || name === UNNAMED) return 0
+	return Math.min(NAME_TAG.maxWidth, fullWidth(fitNameTag(name)))
 }
 
 /** How far a cursor with this name reaches to the right of its tip and below it. */
 export function cursorReach(name: string): { right: number; below: number } {
-  const width = nameTagWidth(name)
-  // The arrow alone is about 12 × 16 px.
-  return width ? { right: NAME_TAG.left + width, below: NAME_TAG.top + NAME_TAG.height } : { right: 12, below: 16 }
+	const width = nameTagWidth(name)
+	// The arrow alone is about 12 × 16 px.
+	return width
+		? { right: NAME_TAG.left + width, below: NAME_TAG.top + NAME_TAG.height }
+		: { right: 12, below: 16 }
 }

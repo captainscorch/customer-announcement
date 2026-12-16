@@ -3,23 +3,34 @@ import type { PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
 
 interface ContrastProblem {
-  message: string
-  /** The ways out, the suggested one first. Each is a change to the video's settings. */
-  fixes: { label: string; patch: Partial<Settings> }[]
+	message: string
+	/** The ways out, the suggested one first. Each is a change to the video's settings. */
+	fixes: { label: string; patch: Partial<Settings> }[]
 }
 
 /**
  * A logo lost on its canvas and the ways out, shared by preview notice and export dialog. Inking is
  * suggested first since it keeps the chosen canvas (one-color logos only). Null when visible.
  */
-export function contrastProblem(logo: PreparedLogo | null, settings: Settings): ContrastProblem | null {
-  const about = logoNotice(logo, settings)
-  if (about !== 'light' && about !== 'dark') return null
-  const light = about === 'light'
-  const ink = { label: light ? 'Draw it in black' : 'Draw it in white', patch: { logoInk: 'ink' } as Partial<Settings> }
-  const canvas = { label: light ? 'Use dark canvas' : 'Use light canvas', patch: { theme: light ? 'dark' : 'light' } as Partial<Settings> }
-  return {
-    message: light ? 'This logo is light and hard to see on the light canvas.' : 'This logo is dark and hard to see on the dark canvas.',
-    fixes: canInk(logo) ? [ink, canvas] : [canvas],
-  }
+export function contrastProblem(
+	logo: PreparedLogo | null,
+	settings: Settings
+): ContrastProblem | null {
+	const about = logoNotice(logo, settings)
+	if (about !== 'light' && about !== 'dark') return null
+	const light = about === 'light'
+	const ink = {
+		label: light ? 'Draw it in black' : 'Draw it in white',
+		patch: { logoInk: 'ink' } as Partial<Settings>,
+	}
+	const canvas = {
+		label: light ? 'Use dark canvas' : 'Use light canvas',
+		patch: { theme: light ? 'dark' : 'light' } as Partial<Settings>,
+	}
+	return {
+		message: light
+			? 'This logo is light and hard to see on the light canvas.'
+			: 'This logo is dark and hard to see on the dark canvas.',
+		fixes: canInk(logo) ? [ink, canvas] : [canvas],
+	}
 }

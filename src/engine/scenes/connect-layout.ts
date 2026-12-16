@@ -1,4 +1,12 @@
-import { AssetRecordType, toRichText, createShapeId, type Editor, type TLArrowBinding, type TLAssetId, type TLShapePartial } from 'tldraw'
+import {
+	AssetRecordType,
+	toRichText,
+	createShapeId,
+	type Editor,
+	type TLArrowBinding,
+	type TLAssetId,
+	type TLShapePartial,
+} from 'tldraw'
 import type { PreparedLogo } from '../../lib/logo'
 import type { Settings } from '../../lib/settings'
 import tldrawLogoSvg from '../assets/tldraw-logo.svg?raw'
@@ -26,9 +34,9 @@ import { captionRoom, type Box } from './placing'
  * what that saves is the pens'.
  */
 export const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
-  calm: { reset: 1.2, holdFrom: 6.6 },
-  normal: { reset: 1, holdFrom: 6.7 },
-  lively: { reset: 0.85, holdFrom: 6.85 },
+	calm: { reset: 1.2, holdFrom: 6.6 },
+	normal: { reset: 1, holdFrom: 6.7 },
+	lively: { reset: 0.85, holdFrom: 6.85 },
 }
 export const LABEL = 'builds with'
 /** Keys per second on the arrow's label. */
@@ -61,163 +69,243 @@ export const TEAM = ['connect-1', 'connect-2', 'connect-3']
 /** tldraw's logo in ink, and in white for the dark canvas. */
 const markSvg = tldrawLogoSvg.slice(tldrawLogoSvg.indexOf('<svg'))
 const MARK_SRC = {
-  light: `data:image/svg+xml;base64,${btoa(markSvg)}`,
-  dark: `data:image/svg+xml;base64,${btoa(markSvg.replaceAll('fill="black"', 'fill="white"'))}`,
+	light: `data:image/svg+xml;base64,${btoa(markSvg)}`,
+	dark: `data:image/svg+xml;base64,${btoa(markSvg.replaceAll('fill="black"', 'fill="white"'))}`,
 }
-const MARK_ASSET = { light: 'asset:tldraw-logo' as TLAssetId, dark: 'asset:tldraw-logo-dark' as TLAssetId }
+const MARK_ASSET = {
+	light: 'asset:tldraw-logo' as TLAssetId,
+	dark: 'asset:tldraw-logo-dark' as TLAssetId,
+}
 
 // ─────────────────────────── Layout ───────────────────────────
 
 export interface Layout {
-  logo: Box
-  /** tldraw's logo, centred below the customer's. */
-  mark: Box
-  /** "builds with", centred between the arrow's tip and tldraw's logo. */
-  label: Box
-  /** Where the arrow ends: above the label, on the lockup's middle. */
-  arrowEnd: Pt
-  caption: CaptionBox | null
-  /** Always true: tldraw's logo sits below the customer's, for every logo and format. */
-  upright: boolean
-  /** Lower edge of everything. */
-  bottom: number
+	logo: Box
+	/** tldraw's logo, centred below the customer's. */
+	mark: Box
+	/** "builds with", centred between the arrow's tip and tldraw's logo. */
+	label: Box
+	/** Where the arrow ends: above the label, on the lockup's middle. */
+	arrowEnd: Pt
+	caption: CaptionBox | null
+	/** Always true: tldraw's logo sits below the customer's, for every logo and format. */
+	upright: boolean
+	/** Lower edge of everything. */
+	bottom: number
 }
 
 /** The stack, centred in the safe zone for every logo and format: the customer's logo as large as in the other scenes where the frame has room, smaller where the stack needs it. */
 export function layoutOf(frame: Frame, logo: PreparedLogo, settings: Settings): Layout {
-  const { safe } = frame
-  const room = captionRoom(frame, settings)
-  const below = room.gap + room.height
-  const wish = logoSize(frame, logo, settings.logoScale, below)
-  // tldraw's logo is sized to the customer's as it would be shown at full size, so the two keep their balance.
-  const markH = Math.round(Math.min(MARK_HEIGHT.max, Math.max(MARK_HEIGHT.min, Math.sqrt((MARK_HEIGHT.share * wish.w * wish.h) / MARK_RATIO))))
-  const markW = Math.round(markH * MARK_RATIO)
-  const k = Math.max(0.1, Math.min(1, safe.w / wish.w, (safe.h - below - LANE.down - markH) / wish.h))
-  const w = Math.round(wish.w * k)
-  const h = Math.round(wish.h * k)
-  const middle = Math.round(frame.width / 2)
-  const captionWidth = Math.min(frame.width - 48, 560)
+	const { safe } = frame
+	const room = captionRoom(frame, settings)
+	const below = room.gap + room.height
+	const wish = logoSize(frame, logo, settings.logoScale, below)
+	// tldraw's logo is sized to the customer's as it would be shown at full size, so the two keep their balance.
+	const markH = Math.round(
+		Math.min(
+			MARK_HEIGHT.max,
+			Math.max(MARK_HEIGHT.min, Math.sqrt((MARK_HEIGHT.share * wish.w * wish.h) / MARK_RATIO))
+		)
+	)
+	const markW = Math.round(markH * MARK_RATIO)
+	const k = Math.max(
+		0.1,
+		Math.min(1, safe.w / wish.w, (safe.h - below - LANE.down - markH) / wish.h)
+	)
+	const w = Math.round(wish.w * k)
+	const h = Math.round(wish.h * k)
+	const middle = Math.round(frame.width / 2)
+	const captionWidth = Math.min(frame.width - 48, 560)
 
-  const top = Math.round(safe.y + (safe.h - below - h - LANE.down - markH) / 2)
-  const labelY = Math.round(top + h + GAP + DOWN.arrow + DOWN.toLabel)
-  const mark = { x: Math.round(middle - markW / 2), y: top + h + Math.round(LANE.down), w: markW, h: markH }
-  return {
-    logo: { x: Math.round(middle - w / 2), y: top, w, h },
-    mark,
-    label: { x: Math.round(middle - LABEL_W / 2), y: labelY, w: LABEL_W, h: DOWN.label },
-    arrowEnd: { x: middle, y: labelY - DOWN.toLabel },
-    caption: room.height ? { x: Math.round(middle - captionWidth / 2), y: Math.round(mark.y + mark.h + room.gap), w: captionWidth, size: room.size } : null,
-    upright: true,
-    bottom: mark.y + mark.h + below,
-  }
+	const top = Math.round(safe.y + (safe.h - below - h - LANE.down - markH) / 2)
+	const labelY = Math.round(top + h + GAP + DOWN.arrow + DOWN.toLabel)
+	const mark = {
+		x: Math.round(middle - markW / 2),
+		y: top + h + Math.round(LANE.down),
+		w: markW,
+		h: markH,
+	}
+	return {
+		logo: { x: Math.round(middle - w / 2), y: top, w, h },
+		mark,
+		label: { x: Math.round(middle - LABEL_W / 2), y: labelY, w: LABEL_W, h: DOWN.label },
+		arrowEnd: { x: middle, y: labelY - DOWN.toLabel },
+		caption: room.height
+			? {
+					x: Math.round(middle - captionWidth / 2),
+					y: Math.round(mark.y + mark.h + room.gap),
+					w: captionWidth,
+					size: room.size,
+				}
+			: null,
+		upright: true,
+		bottom: mark.y + mark.h + below,
+	}
 }
 
 /** "builds with" as text, as tldraw's text tool writes it: hand-drawn font, size m, centred in its box. */
 export function labelShape(box: Box, text: string): TLShapePartial {
-  return {
-    id: LABEL_ID,
-    type: 'text',
-    x: box.x,
-    y: box.y,
-    index: orderKey(3),
-    props: { color: 'black', size: 'm', font: 'draw', textAlign: 'middle', w: box.w, richText: toRichText(text), scale: 1, autoSize: false },
-  } as TLShapePartial
+	return {
+		id: LABEL_ID,
+		type: 'text',
+		x: box.x,
+		y: box.y,
+		index: orderKey(3),
+		props: {
+			color: 'black',
+			size: 'm',
+			font: 'draw',
+			textAlign: 'middle',
+			w: box.w,
+			richText: toRichText(text),
+			scale: 1,
+			autoSize: false,
+		},
+	} as TLShapePartial
 }
 
 export const middleOf = (box: Box): Pt => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
-export const between = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
+export const between = (a: Pt, b: Pt): Box => ({
+	x: Math.min(a.x, b.x),
+	y: Math.min(a.y, b.y),
+	w: Math.abs(b.x - a.x),
+	h: Math.abs(b.y - a.y),
+})
 export const toward = (a: Pt, b: Pt, d: number): Pt => {
-  const l = distance(a, b) || 1
-  return { x: a.x + ((b.x - a.x) * d) / l, y: a.y + ((b.y - a.y) * d) / l }
+	const l = distance(a, b) || 1
+	return { x: a.x + ((b.x - a.x) * d) / l, y: a.y + ((b.y - a.y) * d) / l }
 }
 
 /** Where the arrow starts: on the way from the customer's logo to tldraw's, `GAP` off the traced outline, so a mark with empty corners gets the arrow as close as a word that fills its box. */
 export function startOf(logo: PreparedLogo, box: Box, target: Pt): Pt {
-  const { trace } = logo
-  const k = box.w / trace.width
-  const points: Pt[] = []
-  for (const contour of trace.contours) {
-    if (contour.depth !== 0) continue
-    const step = Math.max(1, Math.floor(contour.points.length / 400))
-    for (let i = 0; i < contour.points.length; i += step) points.push({ x: box.x + contour.points[i].x * k, y: box.y + contour.points[i].y * k })
-  }
-  const from = middleOf(box)
-  const far = Math.hypot(box.w, box.h) / 2 + GAP + 2
-  // Only the outline near the way can be too close to a point on it; a logo of thousands of shapes has a lot elsewhere.
-  const end = toward(from, target, far)
-  const near = points.filter((q) => segmentDistance(q, from, end) < GAP + 1)
-  const clear = (p: Pt) => near.every((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 >= GAP * GAP)
-  // From outside the box inwards, a pixel at a time, to the last point that is still clear of the outline.
-  let d = far
-  while (d > 0 && clear(toward(from, target, d - 1))) d -= 1
-  return toward(from, target, Math.min(d, distance(from, target) - 40))
+	const { trace } = logo
+	const k = box.w / trace.width
+	const points: Pt[] = []
+	for (const contour of trace.contours) {
+		if (contour.depth !== 0) continue
+		const step = Math.max(1, Math.floor(contour.points.length / 400))
+		for (let i = 0; i < contour.points.length; i += step)
+			points.push({ x: box.x + contour.points[i].x * k, y: box.y + contour.points[i].y * k })
+	}
+	const from = middleOf(box)
+	const far = Math.hypot(box.w, box.h) / 2 + GAP + 2
+	// Only the outline near the way can be too close to a point on it; a logo of thousands of shapes has a lot elsewhere.
+	const end = toward(from, target, far)
+	const near = points.filter((q) => segmentDistance(q, from, end) < GAP + 1)
+	const clear = (p: Pt) => near.every((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 >= GAP * GAP)
+	// From outside the box inwards, a pixel at a time, to the last point that is still clear of the outline.
+	let d = far
+	while (d > 0 && clear(toward(from, target, d - 1))) d -= 1
+	return toward(from, target, Math.min(d, distance(from, target) - 40))
 }
 
 function segmentDistance(p: Pt, a: Pt, b: Pt): number {
-  const dx = b.x - a.x
-  const dy = b.y - a.y
-  const k = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0
-  return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k)
+	const dx = b.x - a.x
+	const dy = b.y - a.y
+	const k =
+		dx || dy
+			? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)))
+			: 0
+	return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k)
 }
 
 // ─────────────────────────── Shapes ───────────────────────────
 
 export function markShape(editor: Editor, box: Box, theme: 'light' | 'dark'): TLShapePartial {
-  const id = MARK_ASSET[theme]
-  if (!editor.getAsset(id)) {
-    editor.createAssets([AssetRecordType.create({ id, type: 'image', props: { name: 'tldraw', src: MARK_SRC[theme], w: 6530, h: 1601, mimeType: 'image/svg+xml', isAnimated: false } })])
-  }
-  return {
-    id: MARK_ID,
-    type: 'image',
-    x: box.x,
-    y: box.y,
-    index: orderKey(1),
-    opacity: 1,
-    props: { w: box.w, h: box.h, assetId: id, playing: true, url: '', crop: null, flipX: false, flipY: false, altText: 'tldraw' },
-  } as TLShapePartial
+	const id = MARK_ASSET[theme]
+	if (!editor.getAsset(id)) {
+		editor.createAssets([
+			AssetRecordType.create({
+				id,
+				type: 'image',
+				props: {
+					name: 'tldraw',
+					src: MARK_SRC[theme],
+					w: 6530,
+					h: 1601,
+					mimeType: 'image/svg+xml',
+					isAnimated: false,
+				},
+			}),
+		])
+	}
+	return {
+		id: MARK_ID,
+		type: 'image',
+		x: box.x,
+		y: box.y,
+		index: orderKey(1),
+		opacity: 1,
+		props: {
+			w: box.w,
+			h: box.h,
+			assetId: id,
+			playing: true,
+			url: '',
+			crop: null,
+			flipX: false,
+			flipY: false,
+			altText: 'tldraw',
+		},
+	} as TLShapePartial
 }
 
 /** The arrow from `start` to `tip`, above both logos as tldraw puts a bound arrow. Where its end is bound, tldraw draws it to the logo itself, and `tip` is that point. */
 export function arrowShape(start: Pt, tip: Pt, label: string): TLShapePartial {
-  const x = Math.round(start.x * 10) / 10
-  const y = Math.round(start.y * 10) / 10
-  return {
-    id: ARROW_ID,
-    type: 'arrow',
-    x,
-    y,
-    index: orderKey(3),
-    props: {
-      kind: 'arc',
-      color: 'black',
-      labelColor: 'black',
-      fill: 'none',
-      dash: 'draw',
-      size: 'm',
-      arrowheadStart: 'none',
-      arrowheadEnd: 'arrow',
-      font: 'draw',
-      start: { x: 0, y: 0 },
-      end: { x: Math.round((tip.x - x) * 10) / 10, y: Math.round((tip.y - y) * 10) / 10 },
-      bend: 0,
-      richText: toRichText(label),
-      labelPosition: 0.5,
-      scale: 1,
-      elbowMidPoint: 0.5,
-    },
-  } as TLShapePartial
+	const x = Math.round(start.x * 10) / 10
+	const y = Math.round(start.y * 10) / 10
+	return {
+		id: ARROW_ID,
+		type: 'arrow',
+		x,
+		y,
+		index: orderKey(3),
+		props: {
+			kind: 'arc',
+			color: 'black',
+			labelColor: 'black',
+			fill: 'none',
+			dash: 'draw',
+			size: 'm',
+			arrowheadStart: 'none',
+			arrowheadEnd: 'arrow',
+			font: 'draw',
+			start: { x: 0, y: 0 },
+			end: { x: Math.round((tip.x - x) * 10) / 10, y: Math.round((tip.y - y) * 10) / 10 },
+			bend: 0,
+			richText: toRichText(label),
+			labelPosition: 0.5,
+			scale: 1,
+			elbowMidPoint: 0.5,
+		},
+	} as TLShapePartial
 }
 
 /** The arrow's end binding as the arrow tool makes it: to the middle of tldraw's logo, so the arrow ends at its edge. `create` adds or removes it. */
 export function setBindings(editor: Editor, bound: boolean, create: boolean) {
-  if (!editor.getShape(ARROW_ID)) return
-  const have = editor.getBindingsFromShape(ARROW_ID, 'arrow') as TLArrowBinding[]
-  if (!create) {
-    for (const binding of have) if (!bound || binding.props.terminal !== 'end' || binding.toId !== MARK_ID) editor.deleteBinding(binding)
-    return
-  }
-  if (bound && !have.some((binding) => binding.props.terminal === 'end' && binding.toId === MARK_ID)) {
-    editor.createBinding({ type: 'arrow', fromId: ARROW_ID, toId: MARK_ID, props: { terminal: 'end', normalizedAnchor: { x: 0.5, y: 0.5 }, isExact: false, isPrecise: false, snap: 'none' } })
-  }
+	if (!editor.getShape(ARROW_ID)) return
+	const have = editor.getBindingsFromShape(ARROW_ID, 'arrow') as TLArrowBinding[]
+	if (!create) {
+		for (const binding of have)
+			if (!bound || binding.props.terminal !== 'end' || binding.toId !== MARK_ID)
+				editor.deleteBinding(binding)
+		return
+	}
+	if (
+		bound &&
+		!have.some((binding) => binding.props.terminal === 'end' && binding.toId === MARK_ID)
+	) {
+		editor.createBinding({
+			type: 'arrow',
+			fromId: ARROW_ID,
+			toId: MARK_ID,
+			props: {
+				terminal: 'end',
+				normalizedAnchor: { x: 0.5, y: 0.5 },
+				isExact: false,
+				isPrecise: false,
+				snap: 'none',
+			},
+		})
+	}
 }

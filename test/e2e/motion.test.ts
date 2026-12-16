@@ -11,19 +11,33 @@ const formats = QUICK ? ['landscape', 'vertical'] : FORMATS.map((f) => f.id)
 const browser = useBrowser()
 
 describe.each(SCENE_IDS)('%s', (scene) => {
-  test.each(formats)('%s', async (format) => {
-    const errors: string[] = []
-    const page = await openHarness(browser(), { logo: 'google', format, scene, settings: JSON.stringify({ sceneId: scene }) }, { errors })
-    const motion = await measureMotion(page, scene)
-    await page.close()
+	test.each(formats)('%s', async (format) => {
+		const errors: string[] = []
+		const page = await openHarness(
+			browser(),
+			{ logo: 'google', format, scene, settings: JSON.stringify({ sceneId: scene }) },
+			{ errors }
+		)
+		const motion = await measureMotion(page, scene)
+		await page.close()
 
-    expect.soft(motion.poster, 'frame 0 shows the finished logo').not.toBeNull()
-    expect.soft(motion.seam, 'pixels that differ between frame 239 and frame 0').toBe(0)
-    expect.soft(motion.travel.v, `fastest cursor (${motion.travel.id} at ${motion.travel.second?.toFixed(2)} s), px/frame`).toBeLessThanOrEqual(SPEED_CAP)
-    expect.soft(motion.pen.v, `fastest pen (${motion.pen.id} at ${motion.pen.second?.toFixed(2)} s), px/frame`).toBeLessThanOrEqual(SPEED_CAP)
-    expect.soft(motion.crowding, 'cursors in the logo’s clear space on frame 0').toEqual([])
-    expect.soft(motion.covered, 'frames with a fill over a counter').toBe(0)
-    expect.soft(motion.unloaded, 'image shapes shown without their picture').toEqual([])
-    expect.soft(errors, 'errors on the page').toEqual([])
-  })
+		expect.soft(motion.poster, 'frame 0 shows the finished logo').not.toBeNull()
+		expect.soft(motion.seam, 'pixels that differ between frame 239 and frame 0').toBe(0)
+		expect
+			.soft(
+				motion.travel.v,
+				`fastest cursor (${motion.travel.id} at ${motion.travel.second?.toFixed(2)} s), px/frame`
+			)
+			.toBeLessThanOrEqual(SPEED_CAP)
+		expect
+			.soft(
+				motion.pen.v,
+				`fastest pen (${motion.pen.id} at ${motion.pen.second?.toFixed(2)} s), px/frame`
+			)
+			.toBeLessThanOrEqual(SPEED_CAP)
+		expect.soft(motion.crowding, 'cursors in the logo’s clear space on frame 0').toEqual([])
+		expect.soft(motion.covered, 'frames with a fill over a counter').toBe(0)
+		expect.soft(motion.unloaded, 'image shapes shown without their picture').toEqual([])
+		expect.soft(errors, 'errors on the page').toEqual([])
+	})
 })

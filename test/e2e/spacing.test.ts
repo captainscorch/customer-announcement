@@ -14,14 +14,21 @@ const cases = SCENE_IDS.flatMap((scene) => formats.map((format) => [scene, forma
 const browser = useBrowser()
 
 describe.each(LOGOS)('%s', (logo) => {
-  test.each(cases)('%s, %s: nobody in the clear space on frame 0', async (scene, format) => {
-    const settings = { sceneId: scene, showTldrawMark: true, caption: 'Welcome to tldraw, Acme' }
-    const page = await openHarness(browser(), { logo, format, scene, settings: JSON.stringify(settings) })
-    const spacing = await measureSpacing(page, scene)
-    await page.close()
+	test.each(cases)('%s, %s: nobody in the clear space on frame 0', async (scene, format) => {
+		const settings = { sceneId: scene, showTldrawMark: true, caption: 'Welcome to tldraw, Acme' }
+		const page = await openHarness(browser(), {
+			logo,
+			format,
+			scene,
+			settings: JSON.stringify(settings),
+		})
+		const spacing = await measureSpacing(page, scene)
+		await page.close()
 
-    expect(spacing.logo).not.toBeNull()
-    const wrong = spacingFlags(spacing).filter((flag: { kind: string }) => flag.kind === 'inside' || flag.kind === 'overlap')
-    expect(wrong.map((flag: { text: string }) => flag.text)).toEqual([])
-  })
+		expect(spacing.logo).not.toBeNull()
+		const wrong = spacingFlags(spacing).filter(
+			(flag: { kind: string }) => flag.kind === 'inside' || flag.kind === 'overlap'
+		)
+		expect(wrong.map((flag: { text: string }) => flag.text)).toEqual([])
+	})
 })

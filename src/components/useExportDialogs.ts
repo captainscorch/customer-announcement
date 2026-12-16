@@ -11,25 +11,29 @@ type ExportDialogs = typeof import('./ExportDialog')
  * overlay until the editor unmounted.
  */
 export function useExportDialogs() {
-  const toasts = useAppToasts()
-  const loading = useRef(false)
-  return useCallback(
-    async (open: (dialogs: ExportDialogs) => void) => {
-      // A second click while the code loads would open a second dialog.
-      if (loading.current) return
-      loading.current = true
-      let dialogs: ExportDialogs
-      try {
-        dialogs = await import('./ExportDialog')
-      } catch {
-        // Usually a deploy since the page loaded: the old chunk is gone.
-        toasts.show({ id: 'export-unavailable', title: 'The export could not load. Reload the page and try again.', tone: 'danger' })
-        return
-      } finally {
-        loading.current = false
-      }
-      open(dialogs)
-    },
-    [toasts],
-  )
+	const toasts = useAppToasts()
+	const loading = useRef(false)
+	return useCallback(
+		async (open: (dialogs: ExportDialogs) => void) => {
+			// A second click while the code loads would open a second dialog.
+			if (loading.current) return
+			loading.current = true
+			let dialogs: ExportDialogs
+			try {
+				dialogs = await import('./ExportDialog')
+			} catch {
+				// Usually a deploy since the page loaded: the old chunk is gone.
+				toasts.show({
+					id: 'export-unavailable',
+					title: 'The export could not load. Reload the page and try again.',
+					tone: 'danger',
+				})
+				return
+			} finally {
+				loading.current = false
+			}
+			open(dialogs)
+		},
+		[toasts]
+	)
 }

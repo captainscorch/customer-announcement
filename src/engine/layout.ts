@@ -8,10 +8,10 @@ const SHORT_SIDE = 720
 
 /** Margins as shares of a picture's width and height, or in CSS pixels of its stage. */
 export interface Margins {
-  top: number
-  right: number
-  bottom: number
-  left: number
+	top: number
+	right: number
+	bottom: number
+	left: number
 }
 
 /** What feeds crop or cover at any post's edges, as a share of the short side, so it is equal in pixels on all sides. */
@@ -26,32 +26,34 @@ const isStory = (format: Pick<Format, 'width' | 'height'>) => format.width / for
 
 /** The safe zone as shares of width and height: the editor draws it as a guide, the stage composes by it. */
 export function safeZone(format: Pick<Format, 'width' | 'height'>): Margins {
-  const edge = EDGE * Math.min(format.width, format.height)
-  const x = edge / format.width
-  const y = edge / format.height
-  return isStory(format) ? { top: STORY.top, right: x, bottom: STORY.bottom, left: x } : { top: y, right: x, bottom: y, left: x }
+	const edge = EDGE * Math.min(format.width, format.height)
+	const x = edge / format.width
+	const y = edge / format.height
+	return isStory(format)
+		? { top: STORY.top, right: x, bottom: STORY.bottom, left: x }
+		: { top: y, right: x, bottom: y, left: x }
 }
 
 export interface StageLayout {
-  /** Size of the stage in CSS pixels. */
-  width: number
-  height: number
-  /** Export pixels per CSS pixel. */
-  scale: number
-  /** The safe zone in CSS px: logo, caption, resting cursors, badge and toolbar stay inside it. */
-  safe: Margins
+	/** Size of the stage in CSS pixels. */
+	width: number
+	height: number
+	/** Export pixels per CSS pixel. */
+	scale: number
+	/** The safe zone in CSS px: logo, caption, resting cursors, badge and toolbar stay inside it. */
+	safe: Margins
 }
 
 export function stageLayout(format: Format): StageLayout {
-  const scale = Math.min(format.width, format.height) / SHORT_SIDE
-  const width = Math.round(format.width / scale)
-  const height = Math.round(format.height / scale)
-  const zone = safeZone(format)
-  const safe = {
-    top: Math.round(height * zone.top),
-    right: Math.round(width * zone.right),
-    bottom: Math.round(height * zone.bottom),
-    left: Math.round(width * zone.left),
-  }
-  return { width, height, scale, safe }
+	const scale = Math.min(format.width, format.height) / SHORT_SIDE
+	const width = Math.round(format.width / scale)
+	const height = Math.round(format.height / scale)
+	const zone = safeZone(format)
+	const safe = {
+		top: Math.round(height * zone.top),
+		right: Math.round(width * zone.right),
+		bottom: Math.round(height * zone.bottom),
+		left: Math.round(width * zone.left),
+	}
+	return { width, height, scale, safe }
 }

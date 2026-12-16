@@ -1,10 +1,43 @@
 import { createShapeId, type TLShapeId, type TLShapePartial } from 'tldraw'
-import { along, bowAround, clearSpace, entering, leaving, moveTime, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../motion'
+import {
+	along,
+	bowAround,
+	clearSpace,
+	entering,
+	leaving,
+	moveTime,
+	PEAK,
+	resolveFade,
+	span,
+	SPEED,
+	steady,
+	TEMPO,
+	travelTime,
+	type Leg,
+} from '../motion'
 import { logoImageShape, orderKey } from '../store'
 import { planStrokes } from '../strokes'
 import type { Pt } from '../trace'
 import type { Scene } from '../types'
-import { byShapes, canvasScene, halves, hasCleanCut, LOGO_ID, penBounds, penJob, STAGGER, RESOLVE, sketchBuild, strokeId, strokeShapes, type Act, type Build, type Half, type Job, type Site } from './canvas'
+import {
+	byShapes,
+	canvasScene,
+	halves,
+	hasCleanCut,
+	LOGO_ID,
+	penBounds,
+	penJob,
+	STAGGER,
+	RESOLVE,
+	sketchBuild,
+	strokeId,
+	strokeShapes,
+	type Act,
+	type Build,
+	type Half,
+	type Job,
+	type Site,
+} from './canvas'
 import { project, type Rect } from './canvas-plane'
 import { cropShape } from './together'
 import type { Box } from './together/parts'
@@ -21,19 +54,24 @@ import type { Box } from './together/parts'
  * Selection and brush are tldraw's, painted through the plane's matrix (`chrome.ts`).
  */
 export const canvas: Scene = canvasScene(
-  'canvas',
-  'Canvas',
-  // The tile above the one ahead holds the part that lies ready to be fetched; every other tile is empty.
-  (site) => buildOf(site),
-  { tallTilt: 0.62 },
+	'canvas',
+	'Canvas',
+	// The tile above the one ahead holds the part that lies ready to be fetched; every other tile is empty.
+	(site) => buildOf(site),
+	{ tallTilt: 0.62 }
 )
 
 function buildOf(site: Site): Build & { fetchedFrom?: 1 | -1 } {
-  if (site.hands < 2 || site.settings.drawWholeLogo || !hasCleanCut(site.logo.trace)) return sketchBuild(site)
-  const parts = halves(site.logo.trace)
-  if (parts.length !== 2 || !parts[0].box || !parts[1].box) return sketchBuild(site)
-  // Every action alone first if the flight has time; ways too long even so: the logo is drawn, not left half built.
-  return fromParts(site, parts[0] as Part, parts[1] as Part, ALONE) ?? fromParts(site, parts[0] as Part, parts[1] as Part, 0.1) ?? sketchBuild(site)
+	if (site.hands < 2 || site.settings.drawWholeLogo || !hasCleanCut(site.logo.trace))
+		return sketchBuild(site)
+	const parts = halves(site.logo.trace)
+	if (parts.length !== 2 || !parts[0].box || !parts[1].box) return sketchBuild(site)
+	// Every action alone first if the flight has time; ways too long even so: the logo is drawn, not left half built.
+	return (
+		fromParts(site, parts[0] as Part, parts[1] as Part, ALONE) ??
+		fromParts(site, parts[0] as Part, parts[1] as Part, 0.1) ??
+		sketchBuild(site)
+	)
 }
 
 type Part = Half & { box: Box }
@@ -48,7 +86,11 @@ const NUDGE = { x: 18, y: 12, time: 0.35 }
 const GLIDING = 0.9
 
 /** What a hand does at this speed setting besides the action itself. */
-const MANNER = { calm: { aside: false, nudge: false }, normal: { aside: true, nudge: false }, lively: { aside: false, nudge: true } }
+const MANNER = {
+	calm: { aside: false, nudge: false },
+	normal: { aside: true, nudge: false },
+	lively: { aside: false, nudge: true },
+}
 
 /** The fetched piece of the logo: above the strokes, below the real logo. */
 const FETCHED_ID = createShapeId('canvas-fetched')
@@ -58,148 +100,213 @@ const FETCHED_LAYER = 19000
 const STAND = 0.8
 
 /** Two parts: the right one drawn (by two pens with three pairs of hands), the left one fetched; a selection over both makes them one. */
-function fromParts(site: Site, left: Part, right: Part, alone: number, delay = 0): (Build & { fetchedFrom: 1 | -1 }) | null {
-  const { settings, plan, next, fitted, view } = site
-  const manner = MANNER[settings.speed]
-  // Hands on a plane that only glides on under them by now: they keep most of their speed.
-  const limit = plan.limit * GLIDING
-  const dragLimit = SPEED.cap * 0.97 * TEMPO[settings.speed].haste * GLIDING
-  const go = (a: Pt, b: Pt, min?: number) => travelTime(a, b, min, limit)
-  const boxOf = (part: Part): Rect => ({ x: next.x + part.box.x * next.w, y: next.y + part.box.y * next.h, w: part.box.w * next.w, h: part.box.h * next.h })
-  const carried = boxOf(left)
-  const drawn = boxOf(right)
+function fromParts(
+	site: Site,
+	left: Part,
+	right: Part,
+	alone: number,
+	delay = 0
+): (Build & { fetchedFrom: 1 | -1 }) | null {
+	const { settings, plan, next, fitted, view } = site
+	const manner = MANNER[settings.speed]
+	// Hands on a plane that only glides on under them by now: they keep most of their speed.
+	const limit = plan.limit * GLIDING
+	const dragLimit = SPEED.cap * 0.97 * TEMPO[settings.speed].haste * GLIDING
+	const go = (a: Pt, b: Pt, min?: number) => travelTime(a, b, min, limit)
+	const boxOf = (part: Part): Rect => ({
+		x: next.x + part.box.x * next.w,
+		y: next.y + part.box.y * next.h,
+		w: part.box.w * next.w,
+		h: part.box.h * next.h,
+	})
+	const carried = boxOf(left)
+	const drawn = boxOf(right)
 
-  // ── The fetched part: it lies finished on the tile above the one ahead and is dragged straight across the gap ──
-  const dragFrom = plan.drawFrom + alone + delay
-  const grab = { x: carried.w * 0.6, y: carried.h * 0.55 }
-  const seenAt = view(dragFrom)
-  const home = { x: carried.x + grab.x, y: carried.y + grab.y }
-  // From the tile above: every tile has its toolbar at the bottom, and a part carried up from below would pass over it.
-  const side = -1 as const
-  // Near the lower edge of the tile above, its own x: in sight while the camera travels, and a short way down to the logo.
-  const { grid } = site
-  const aboveBottom = grid.home.y + side * grid.period.y + grid.tile.h / 2
-  const lying = { ...carried, y: aboveBottom - Math.min(grid.tile.w, grid.tile.h) * 0.1 - carried.h }
-  // Set down where it belongs, or a little short of it and too high, to be pushed home later.
-  const short = { ...carried, x: carried.x - NUDGE.x, y: carried.y - NUDGE.y }
-  const pickUp = { x: lying.x + grab.x, y: lying.y + grab.y }
-  const dragTo = dragFrom + Math.max(0.75, moveTime(Math.hypot(project(seenAt, home).x - project(seenAt, pickUp).x, project(seenAt, home).y - project(seenAt, pickUp).y), 0, dragLimit, PEAK.entering))
+	// ── The fetched part: it lies finished on the tile above the one ahead and is dragged straight across the gap ──
+	const dragFrom = plan.drawFrom + alone + delay
+	const grab = { x: carried.w * 0.6, y: carried.h * 0.55 }
+	const seenAt = view(dragFrom)
+	const home = { x: carried.x + grab.x, y: carried.y + grab.y }
+	// From the tile above: every tile has its toolbar at the bottom, and a part carried up from below would pass over it.
+	const side = -1 as const
+	// Near the lower edge of the tile above, its own x: in sight while the camera travels, and a short way down to the logo.
+	const { grid } = site
+	const aboveBottom = grid.home.y + side * grid.period.y + grid.tile.h / 2
+	const lying = {
+		...carried,
+		y: aboveBottom - Math.min(grid.tile.w, grid.tile.h) * 0.1 - carried.h,
+	}
+	// Set down where it belongs, or a little short of it and too high, to be pushed home later.
+	const short = { ...carried, x: carried.x - NUDGE.x, y: carried.y - NUDGE.y }
+	const pickUp = { x: lying.x + grab.x, y: lying.y + grab.y }
+	const dragTo =
+		dragFrom +
+		Math.max(
+			0.75,
+			moveTime(
+				Math.hypot(
+					project(seenAt, home).x - project(seenAt, pickUp).x,
+					project(seenAt, home).y - project(seenAt, pickUp).y
+				),
+				0,
+				dragLimit,
+				PEAK.entering
+			)
+		)
 
-  // ── The selection over both parts: bottom right up to top left, ending on its owner's side for a short way home ──
-  const brushFrom = { x: next.x + next.w + 16, y: next.y + next.h + 14 }
-  const brushTo = { x: next.x - 18, y: next.y - 18 }
-  const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
-  // The logo is one image at the end of the drawing time, if the moves before allow.
-  const planned = plan.drawTo + 0.15 - 0.03 - brushTime
-  const centre = { x: next.x + next.w / 2, y: next.y + next.h / 2 }
-  // Aside: below the logo's left end, clear of it.
-  const aside = { x: next.x - 20, y: next.y + next.h + clearSpace(next) + 10 }
+	// ── The selection over both parts: bottom right up to top left, ending on its owner's side for a short way home ──
+	const brushFrom = { x: next.x + next.w + 16, y: next.y + next.h + 14 }
+	const brushTo = { x: next.x - 18, y: next.y - 18 }
+	const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
+	// The logo is one image at the end of the drawing time, if the moves before allow.
+	const planned = plan.drawTo + 0.15 - 0.03 - brushTime
+	const centre = { x: next.x + next.w / 2, y: next.y + next.h / 2 }
+	// Aside: below the logo's left end, clear of it.
+	const aside = { x: next.x - 20, y: next.y + next.h + clearSpace(next) + 10 }
 
-  // ── What whoever fetched does between setting the part down and the selection ──
-  const between = (steps: { aside: boolean; nudge: boolean }) => {
-    const setDown = steps.nudge ? { x: short.x + grab.x, y: short.y + grab.y } : home
-    const legs: Leg[] = [{ from: dragFrom, to: dragTo, a: pickUp, b: setDown, pace: entering, bow: 0 }]
-    let at = setDown
-    let free = dragTo + 0.1
-    let nudgeFrom = dragTo
-    let nudgeTo = dragTo
-    if (steps.aside) {
-      legs.push({ from: free, to: free + go(at, aside), a: at, b: aside })
-      free += go(at, aside) + 0.3
-      at = aside
-    }
-    if (steps.nudge) {
-      // A look at it, then the push.
-      nudgeFrom = free + 0.35
-      nudgeTo = nudgeFrom + NUDGE.time
-      legs.push({ from: nudgeFrom, to: nudgeTo, a: setDown, b: home, bow: 0 })
-      at = home
-      free = nudgeTo + 0.15
-    }
-    return { legs, at, free, nudgeFrom, nudgeTo, toBrush: go(at, brushFrom), steps }
-  }
-  // The round with all of the speed setting's manners, or with as many of them as the flight has time for.
-  const fits = (round: ReturnType<typeof between>) => round.free + round.toBrush + 0.05 <= Math.max(planned, plan.travel.to - 0.3 - brushTime)
-  const round = [between(manner), between({ aside: false, nudge: manner.nudge }), between({ aside: false, nudge: false })].find(fits)
-  if (!round) return null
-  const { legs, nudgeFrom, nudgeTo } = round
-  const dropped = round.steps.nudge ? short : carried
-  const brushStart = Math.max(planned, round.free + round.toBrush + 0.05)
-  // Nobody stands by for long: the fetch comes later, so the part is set down shortly before the selection.
-  const standing = brushStart - round.free - round.toBrush
-  if (delay === 0 && standing > STAND + 0.1) {
-    const later = fromParts(site, left, right, alone, standing - STAND)
-    if (later) return later
-  }
-  const brushEnd = brushStart + brushTime
-  const merge = brushEnd + 0.03
-  // Over to where the selection starts, around the logo: at once for a calm hand, which waits there; just in time for the others.
-  const toCorner = settings.speed === 'calm' ? round.free : Math.max(round.free, brushStart - 0.15 - round.toBrush)
-  legs.push(
-    { from: toCorner, to: toCorner + round.toBrush, a: round.at, b: brushFrom, bow: bowAround(round.at, brushFrom, centre) },
-    { from: brushStart, to: brushEnd, a: brushFrom, b: brushTo, pace: steady, bow: 0 },
-  )
-  const holder = (s: number) => along(legs, s)
-  const inHand = (s: number) => (s >= dragFrom && s < dragTo) || (s >= nudgeFrom && s < nudgeTo && nudgeTo > dragTo)
+	// ── What whoever fetched does between setting the part down and the selection ──
+	const between = (steps: { aside: boolean; nudge: boolean }) => {
+		const setDown = steps.nudge ? { x: short.x + grab.x, y: short.y + grab.y } : home
+		const legs: Leg[] = [
+			{ from: dragFrom, to: dragTo, a: pickUp, b: setDown, pace: entering, bow: 0 },
+		]
+		let at = setDown
+		let free = dragTo + 0.1
+		let nudgeFrom = dragTo
+		let nudgeTo = dragTo
+		if (steps.aside) {
+			legs.push({ from: free, to: free + go(at, aside), a: at, b: aside })
+			free += go(at, aside) + 0.3
+			at = aside
+		}
+		if (steps.nudge) {
+			// A look at it, then the push.
+			nudgeFrom = free + 0.35
+			nudgeTo = nudgeFrom + NUDGE.time
+			legs.push({ from: nudgeFrom, to: nudgeTo, a: setDown, b: home, bow: 0 })
+			at = home
+			free = nudgeTo + 0.15
+		}
+		return { legs, at, free, nudgeFrom, nudgeTo, toBrush: go(at, brushFrom), steps }
+	}
+	// The round with all of the speed setting's manners, or with as many of them as the flight has time for.
+	const fits = (round: ReturnType<typeof between>) =>
+		round.free + round.toBrush + 0.05 <= Math.max(planned, plan.travel.to - 0.3 - brushTime)
+	const round = [
+		between(manner),
+		between({ aside: false, nudge: manner.nudge }),
+		between({ aside: false, nudge: false }),
+	].find(fits)
+	if (!round) return null
+	const { legs, nudgeFrom, nudgeTo } = round
+	const dropped = round.steps.nudge ? short : carried
+	const brushStart = Math.max(planned, round.free + round.toBrush + 0.05)
+	// Nobody stands by for long: the fetch comes later, so the part is set down shortly before the selection.
+	const standing = brushStart - round.free - round.toBrush
+	if (delay === 0 && standing > STAND + 0.1) {
+		const later = fromParts(site, left, right, alone, standing - STAND)
+		if (later) return later
+	}
+	const brushEnd = brushStart + brushTime
+	const merge = brushEnd + 0.03
+	// Over to where the selection starts, around the logo: at once for a calm hand, which waits there; just in time for the others.
+	const toCorner =
+		settings.speed === 'calm' ? round.free : Math.max(round.free, brushStart - 0.15 - round.toBrush)
+	legs.push(
+		{
+			from: toCorner,
+			to: toCorner + round.toBrush,
+			a: round.at,
+			b: brushFrom,
+			bow: bowAround(round.at, brushFrom, centre),
+		},
+		{ from: brushStart, to: brushEnd, a: brushFrom, b: brushTo, pace: steady, bow: 0 }
+	)
+	const holder = (s: number) => along(legs, s)
+	const inHand = (s: number) =>
+		(s >= dragFrom && s < dragTo) || (s >= nudgeFrom && s < nudgeTo && nudgeTo > dragTo)
 
-  // ── The drawn part: strokes, done as the selection starts, so the pens are not left standing ──
-  const penTo = brushStart - 0.05
-  // With three pairs of hands, two pens share the drawn part, shape by shape; the second sets on a moment later.
-  const pens = site.hands === 3 ? byShapes(site.logo.trace, right.contours) : [right.contours]
-  const windows = pens.map((indices, k) => {
-    const from = plan.drawFrom + k * STAGGER
-    const to = penTo - k * 0.12
-    return { indices, from, to, ...penBounds(site, from, to) }
-  })
-  // A mark too long to draw in time even at the pen's limit is drawn in place: select and move would cost pen time.
-  const length = (indices: number[]) => indices.reduce((sum, index) => sum + fitted.contours[index].length, 0)
-  if (windows.some((pen) => length(pen.indices) / pen.limit > pen.to - pen.from)) return null
-  const penPlans = windows.map(({ indices, from, to, limit, seen }) => ({ from, strokes: planStrokes(fitted, settings, { from, to, indices, limit, seen }) }))
-  const strokes = penPlans.flatMap((pen) => pen.strokes)
-  // The fetched part is finished: the real logo's piece, a crop of its image, as Together's fetched parts are.
-  const ids = (list: typeof strokes): TLShapeId[] => list.map((stroke) => strokeId(stroke.index))
-  const partIds = [[FETCHED_ID], ids(strokes)]
-  // The real logo replaces both drawings at once, from the merge on.
-  const fadeAt = (s: number) => resolveFade(span(s, merge, merge + RESOLVE))
+	// ── The drawn part: strokes, done as the selection starts, so the pens are not left standing ──
+	const penTo = brushStart - 0.05
+	// With three pairs of hands, two pens share the drawn part, shape by shape; the second sets on a moment later.
+	const pens = site.hands === 3 ? byShapes(site.logo.trace, right.contours) : [right.contours]
+	const windows = pens.map((indices, k) => {
+		const from = plan.drawFrom + k * STAGGER
+		const to = penTo - k * 0.12
+		return { indices, from, to, ...penBounds(site, from, to) }
+	})
+	// A mark too long to draw in time even at the pen's limit is drawn in place: select and move would cost pen time.
+	const length = (indices: number[]) =>
+		indices.reduce((sum, index) => sum + fitted.contours[index].length, 0)
+	if (windows.some((pen) => length(pen.indices) / pen.limit > pen.to - pen.from)) return null
+	const penPlans = windows.map(({ indices, from, to, limit, seen }) => ({
+		from,
+		strokes: planStrokes(fitted, settings, { from, to, indices, limit, seen }),
+	}))
+	const strokes = penPlans.flatMap((pen) => pen.strokes)
+	// The fetched part is finished: the real logo's piece, a crop of its image, as Together's fetched parts are.
+	const ids = (list: typeof strokes): TLShapeId[] => list.map((stroke) => strokeId(stroke.index))
+	const partIds = [[FETCHED_ID], ids(strokes)]
+	// The real logo replaces both drawings at once, from the merge on.
+	const fadeAt = (s: number) => resolveFade(span(s, merge, merge + RESOLVE))
 
-  const fetcher: Job = {
-    from: dragFrom,
-    to: merge + SETTLE,
-    at: holder,
-    late: true,
-    pace: leaving,
-    act(s): Act | null {
-      if (s >= merge) return { selected: [LOGO_ID] }
-      if (s >= brushStart) {
-        const to = holder(s)
-        const brush = { x: to.x, y: to.y, w: Math.max(1, brushFrom.x - to.x), h: Math.max(1, brushFrom.y - to.y) }
-        // tldraw's brush takes every shape it touches.
-        const touched = [carried, drawn].flatMap((box, index) => (box.x + box.w > brush.x && box.y + box.h > brush.y ? partIds[index] : []))
-        return { selected: touched, brush }
-      }
-      return inHand(s) || (s >= nudgeFrom - 0.06 && s < nudgeTo && nudgeTo > dragTo) ? { selected: partIds[0] } : null
-    },
-  }
+	const fetcher: Job = {
+		from: dragFrom,
+		to: merge + SETTLE,
+		at: holder,
+		late: true,
+		pace: leaving,
+		act(s): Act | null {
+			if (s >= merge) return { selected: [LOGO_ID] }
+			if (s >= brushStart) {
+				const to = holder(s)
+				const brush = {
+					x: to.x,
+					y: to.y,
+					w: Math.max(1, brushFrom.x - to.x),
+					h: Math.max(1, brushFrom.y - to.y),
+				}
+				// tldraw's brush takes every shape it touches.
+				const touched = [carried, drawn].flatMap((box, index) =>
+					box.x + box.w > brush.x && box.y + box.h > brush.y ? partIds[index] : []
+				)
+				return { selected: touched, brush }
+			}
+			return inHand(s) || (s >= nudgeFrom - 0.06 && s < nudgeTo && nudgeTo > dragTo)
+				? { selected: partIds[0] }
+				: null
+		},
+	}
 
-  return {
-    shapes(s) {
-      const shapes: TLShapePartial[] = []
-      const sketch = s >= merge ? fadeAt(s).sketch : 1
-      const count = fitted.contours.length
-      strokeShapes(shapes, strokes, s, sketch, next, count)
-      // Under the real logo, which covers it exactly once it is whole. Before it is picked up it lies ready on its tile.
-      if (!(s >= merge && fadeAt(s).logo >= 0.99)) {
-        const cursor = holder(s)
-        const held = s < dragFrom ? lying : inHand(s) ? { ...carried, x: cursor.x - grab.x, y: cursor.y - grab.y } : s < nudgeFrom ? dropped : carried
-        const image = logoImageShape(site.editor, site.logo, next, 1, orderKey(FETCHED_LAYER))
-        shapes.push(cropShape(image, FETCHED_ID, held, left.box, 1, orderKey(FETCHED_LAYER)))
-      }
-      return shapes
-    },
-    fetchedFrom: side,
-    logo: (s) => (s >= merge ? fadeAt(s).logo : 0),
-    whole: merge + RESOLVE * 0.7,
-    // Whoever stands furthest left fetches the left part; the others draw.
-    jobs: [fetcher, ...penPlans.map((pen, k) => penJob(pen.strokes, () => next, pen.from, penTo - k * 0.12))],
-  }
+	return {
+		shapes(s) {
+			const shapes: TLShapePartial[] = []
+			const sketch = s >= merge ? fadeAt(s).sketch : 1
+			const count = fitted.contours.length
+			strokeShapes(shapes, strokes, s, sketch, next, count)
+			// Under the real logo, which covers it exactly once it is whole. Before it is picked up it lies ready on its tile.
+			if (!(s >= merge && fadeAt(s).logo >= 0.99)) {
+				const cursor = holder(s)
+				const held =
+					s < dragFrom
+						? lying
+						: inHand(s)
+							? { ...carried, x: cursor.x - grab.x, y: cursor.y - grab.y }
+							: s < nudgeFrom
+								? dropped
+								: carried
+				const image = logoImageShape(site.editor, site.logo, next, 1, orderKey(FETCHED_LAYER))
+				shapes.push(cropShape(image, FETCHED_ID, held, left.box, 1, orderKey(FETCHED_LAYER)))
+			}
+			return shapes
+		},
+		fetchedFrom: side,
+		logo: (s) => (s >= merge ? fadeAt(s).logo : 0),
+		whole: merge + RESOLVE * 0.7,
+		// Whoever stands furthest left fetches the left part; the others draw.
+		jobs: [
+			fetcher,
+			...penPlans.map((pen, k) => penJob(pen.strokes, () => next, pen.from, penTo - k * 0.12)),
+		],
+	}
 }

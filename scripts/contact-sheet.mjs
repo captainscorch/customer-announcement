@@ -12,7 +12,8 @@ import { launch, openHarness } from './browser.mjs'
 
 const args = process.argv.slice(2)
 const outDir = args.find((a) => !a.startsWith('--')) ?? 'sheets'
-const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
+const option = (name, fallback) =>
+	args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const scenes = option('scenes', 'sketch,together,canvas').split(',')
 const logos = option('logos', 'google').split(',')
 const formats = option('formats', 'landscape').split(',')
@@ -32,50 +33,56 @@ const FRAMES = 240
 fs.mkdirSync(outDir, { recursive: true })
 const browser = await launch()
 try {
-  for (const scene of scenes) {
-    for (const logo of logos) {
-      for (const format of formats) {
-        for (const speed of speeds) {
-          const page = await openHarness(browser, { logo, format, scene, settings: JSON.stringify({ ...settings, speed, sceneId: scene }), ...(ocr ? { ocr: '1' } : {}) })
-          const dataUrl = await page.evaluate(
-            async ({ FRAMES, every, from, to, columns, width }) => {
-              const { stage, posterT } = window.__engine
-              const frames = []
-              for (let i = from; i < to; i += every) frames.push(i)
-              const height = Math.round((width * stage.canvas.height) / stage.canvas.width)
-              const gap = 4
-              const rows = Math.ceil(frames.length / columns)
-              const sheet = document.createElement('canvas')
-              sheet.width = columns * (width + gap) + gap
-              sheet.height = rows * (height + gap) + gap
-              const ctx = sheet.getContext('2d')
-              ctx.fillStyle = '#222'
-              ctx.fillRect(0, 0, sheet.width, sheet.height)
-              ctx.imageSmoothingQuality = 'high'
-              ctx.font = '600 13px sans-serif'
-              for (const [n, i] of frames.entries()) {
-                await stage.render((posterT + i / FRAMES) % 1)
-                const x = gap + (n % columns) * (width + gap)
-                const y = gap + Math.floor(n / columns) * (height + gap)
-                ctx.drawImage(stage.canvas, x, y, width, height)
-                const label = `${(i / 30).toFixed(2)} s`
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)'
-                ctx.fillRect(x, y, ctx.measureText(label).width + 10, 19)
-                ctx.fillStyle = '#fff'
-                ctx.fillText(label, x + 5, y + 14)
-              }
-              return sheet.toDataURL('image/png')
-            },
-            { FRAMES, every, from, to, columns, width },
-          )
-          await page.close()
-          const file = `${[name, scene, logo, format, speed].filter(Boolean).join('-')}.png`
-          fs.writeFileSync(path.join(outDir, file), Buffer.from(dataUrl.split(',')[1], 'base64'))
-          console.log(file)
-        }
-      }
-    }
-  }
+	for (const scene of scenes) {
+		for (const logo of logos) {
+			for (const format of formats) {
+				for (const speed of speeds) {
+					const page = await openHarness(browser, {
+						logo,
+						format,
+						scene,
+						settings: JSON.stringify({ ...settings, speed, sceneId: scene }),
+						...(ocr ? { ocr: '1' } : {}),
+					})
+					const dataUrl = await page.evaluate(
+						async ({ FRAMES, every, from, to, columns, width }) => {
+							const { stage, posterT } = window.__engine
+							const frames = []
+							for (let i = from; i < to; i += every) frames.push(i)
+							const height = Math.round((width * stage.canvas.height) / stage.canvas.width)
+							const gap = 4
+							const rows = Math.ceil(frames.length / columns)
+							const sheet = document.createElement('canvas')
+							sheet.width = columns * (width + gap) + gap
+							sheet.height = rows * (height + gap) + gap
+							const ctx = sheet.getContext('2d')
+							ctx.fillStyle = '#222'
+							ctx.fillRect(0, 0, sheet.width, sheet.height)
+							ctx.imageSmoothingQuality = 'high'
+							ctx.font = '600 13px sans-serif'
+							for (const [n, i] of frames.entries()) {
+								await stage.render((posterT + i / FRAMES) % 1)
+								const x = gap + (n % columns) * (width + gap)
+								const y = gap + Math.floor(n / columns) * (height + gap)
+								ctx.drawImage(stage.canvas, x, y, width, height)
+								const label = `${(i / 30).toFixed(2)} s`
+								ctx.fillStyle = 'rgba(0, 0, 0, 0.7)'
+								ctx.fillRect(x, y, ctx.measureText(label).width + 10, 19)
+								ctx.fillStyle = '#fff'
+								ctx.fillText(label, x + 5, y + 14)
+							}
+							return sheet.toDataURL('image/png')
+						},
+						{ FRAMES, every, from, to, columns, width }
+					)
+					await page.close()
+					const file = `${[name, scene, logo, format, speed].filter(Boolean).join('-')}.png`
+					fs.writeFileSync(path.join(outDir, file), Buffer.from(dataUrl.split(',')[1], 'base64'))
+					console.log(file)
+				}
+			}
+		}
+	}
 } finally {
-  await browser.close()
+	await browser.close()
 }

@@ -21,15 +21,25 @@ import { launch, openHarness } from './browser.mjs'
 import { formatMotion, measureMotion } from './measure-motion.mjs'
 
 const args = process.argv.slice(2)
-const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
+const option = (name, fallback) =>
+	args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback
 const scenes = option('scenes', 'sketch,together,canvas').split(',')
 const formats = option('formats', 'landscape,portrait,square,vertical').split(',')
 const logoDir = option('logo-dir', '')
 if (logoDir) process.env.LOGO_DIR = path.resolve(logoDir)
 const extraLogos = logoDir
-  ? fs.readdirSync(logoDir).filter((file) => /^[\w.-]+\.(svg|png)$/.test(file)).map((file) => file.replace(/\.(svg|png)$/, '')).sort()
-  : []
-const logos = [...option('logos', logoDir ? '' : 'google').split(',').filter(Boolean), ...extraLogos]
+	? fs
+			.readdirSync(logoDir)
+			.filter((file) => /^[\w.-]+\.(svg|png)$/.test(file))
+			.map((file) => file.replace(/\.(svg|png)$/, ''))
+			.sort()
+	: []
+const logos = [
+	...option('logos', logoDir ? '' : 'google')
+		.split(',')
+		.filter(Boolean),
+	...extraLogos,
+]
 const speeds = option('speeds', '').split(',').filter(Boolean)
 const settings = JSON.parse(option('settings', '{}'))
 const jsonOut = option('json', '')
@@ -38,21 +48,26 @@ const trace = option('trace', '')
 const browser = await launch()
 const rows = []
 try {
-  for (const scene of scenes) {
-    for (const logo of logos) {
-      for (const format of formats) {
-        for (const speed of speeds.length ? speeds : [settings.speed ?? 'normal']) {
-          const page = await openHarness(browser, { logo, format, scene, settings: JSON.stringify({ ...settings, speed, sceneId: scene }) })
-          const { poster, ...measured } = await measureMotion(page, scene, { trace })
-          await page.close()
-          const row = { scene, logo, format, speed, ...measured }
-          rows.push(row)
-          console.log(formatMotion(row, poster))
-        }
-      }
-    }
-  }
+	for (const scene of scenes) {
+		for (const logo of logos) {
+			for (const format of formats) {
+				for (const speed of speeds.length ? speeds : [settings.speed ?? 'normal']) {
+					const page = await openHarness(browser, {
+						logo,
+						format,
+						scene,
+						settings: JSON.stringify({ ...settings, speed, sceneId: scene }),
+					})
+					const { poster, ...measured } = await measureMotion(page, scene, { trace })
+					await page.close()
+					const row = { scene, logo, format, speed, ...measured }
+					rows.push(row)
+					console.log(formatMotion(row, poster))
+				}
+			}
+		}
+	}
 } finally {
-  await browser.close()
+	await browser.close()
 }
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(rows, null, 2))

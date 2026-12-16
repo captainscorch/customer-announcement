@@ -15,122 +15,179 @@ const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-export-'))
 afterAll(() => fs.rmSync(downloads, { recursive: true, force: true }))
 
 const hasFfprobe = (() => {
-  try {
-    execFileSync('ffprobe', ['-version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
+	try {
+		execFileSync('ffprobe', ['-version'], { stdio: 'ignore' })
+		return true
+	} catch {
+		return false
+	}
 })()
 
 /** The first element matching `selector` whose text starts with `text`. */
 async function byText(page: Page, selector: string, text: string): Promise<ElementHandle<Element>> {
-  await page.waitForFunction((selector, text) => [...document.querySelectorAll(selector)].some((el) => el.textContent!.trim().startsWith(text)), {}, selector, text)
-  const handle = await page.evaluateHandle((selector, text) => [...document.querySelectorAll(selector)].find((el) => el.textContent!.trim().startsWith(text))!, selector, text)
-  return handle as ElementHandle<Element>
+	await page.waitForFunction(
+		(selector, text) =>
+			[...document.querySelectorAll(selector)].some((el) =>
+				el.textContent!.trim().startsWith(text)
+			),
+		{},
+		selector,
+		text
+	)
+	const handle = await page.evaluateHandle(
+		(selector, text) =>
+			[...document.querySelectorAll(selector)].find((el) =>
+				el.textContent!.trim().startsWith(text)
+			)!,
+		selector,
+		text
+	)
+	return handle as ElementHandle<Element>
 }
 
 /** A new video named Google with the Google sample, open in the editor with its preview playing. */
 async function newVideo(page: Page) {
-  await page.goto(BASE, { waitUntil: 'domcontentloaded' })
-  await (await byText(page, '.ca-dashboard__bar .ca-solid', 'New video')).click()
-  await page.waitForSelector('[role="dialog"] input')
-  await page.keyboard.type('Google')
-  await page.keyboard.press('Enter')
-  await page.waitForSelector('.ca-editor')
-  await (await byText(page, '.ca-menu-trigger', 'Use a sample logo')).click()
-  await (await byText(page, '[role="menuitem"]', 'Google')).click()
-  await page.waitForSelector('.engine-preview canvas')
+	await page.goto(BASE, { waitUntil: 'domcontentloaded' })
+	await (await byText(page, '.ca-dashboard__bar .ca-solid', 'New video')).click()
+	await page.waitForSelector('[role="dialog"] input')
+	await page.keyboard.type('Google')
+	await page.keyboard.press('Enter')
+	await page.waitForSelector('.ca-editor')
+	await (await byText(page, '.ca-menu-trigger', 'Use a sample logo')).click()
+	await (await byText(page, '[role="menuitem"]', 'Google')).click()
+	await page.waitForSelector('.engine-preview canvas')
 }
 
 // The playing preview sets state on every frame. On a slow machine that kept React from ever showing a
 // dialog that suspended while its code loaded: the screen greyed and stayed empty until the editor closed.
 test('export from the editor shows its dialog while the preview plays on a slow machine', async () => {
-  const page = await browser().newPage()
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(String(error)))
-  await newVideo(page)
-  // Playing for real: the clock has moved on twice.
-  const clock = () => page.$eval('.ca-transport__time', (el) => el.textContent)
-  for (let i = 0; i < 2; i++) {
-    const before = await clock()
-    await page.waitForFunction((before) => document.querySelector('.ca-transport__time')?.textContent !== before, {}, before)
-  }
+	const page = await browser().newPage()
+	const errors: string[] = []
+	page.on('pageerror', (error) => errors.push(String(error)))
+	await newVideo(page)
+	// Playing for real: the clock has moved on twice.
+	const clock = () => page.$eval('.ca-transport__time', (el) => el.textContent)
+	for (let i = 0; i < 2; i++) {
+		const before = await clock()
+		await page.waitForFunction(
+			(before) => document.querySelector('.ca-transport__time')?.textContent !== before,
+			{},
+			before
+		)
+	}
 
-  const cdp = await page.createCDPSession()
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
-  try {
-    await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
-    // Seen, not only in the DOM: the title is the topmost element where it stands.
-    await page.waitForFunction(
-      () => {
-        const title = document.querySelector('[role="dialog"] .tlui-dialog__header')
-        if (!title || !/^Export(ing|ed) /.test(title.textContent!.trim())) return false
-        const box = title.getBoundingClientRect()
-        if (box.height === 0) return false
-        return title.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
-      },
-      { timeout: 20_000 },
-    )
-  } finally {
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
-  }
-  // No need to encode: Escape twice cancels, and with nothing done the dialog closes.
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.querySelector('[role="dialog"]'))
-  expect(errors).toEqual([])
-  await page.close()
+	const cdp = await page.createCDPSession()
+	await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+	try {
+		await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
+		// Seen, not only in the DOM: the title is the topmost element where it stands.
+		await page.waitForFunction(
+			() => {
+				const title = document.querySelector('[role="dialog"] .tlui-dialog__header')
+				if (!title || !/^Export(ing|ed) /.test(title.textContent!.trim())) return false
+				const box = title.getBoundingClientRect()
+				if (box.height === 0) return false
+				return title.contains(
+					document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+				)
+			},
+			{ timeout: 20_000 }
+		)
+	} finally {
+		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+	}
+	// No need to encode: Escape twice cancels, and with nothing done the dialog closes.
+	await page.keyboard.press('Escape')
+	await page.keyboard.press('Escape')
+	await page.waitForFunction(() => !document.querySelector('[role="dialog"]'))
+	expect(errors).toEqual([])
+	await page.close()
 })
 
-test('a new video from a sample logo, in another style, exports an 8 s MP4 of 240 frames', { timeout: 5 * 60_000 }, async () => {
-  const page = await browser().newPage()
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(String(error)))
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  const cdp = await browser().target().createCDPSession()
-  await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+test(
+	'a new video from a sample logo, in another style, exports an 8 s MP4 of 240 frames',
+	{ timeout: 5 * 60_000 },
+	async () => {
+		const page = await browser().newPage()
+		const errors: string[] = []
+		page.on('pageerror', (error) => errors.push(String(error)))
+		page.on('console', (message) => {
+			if (message.type() === 'error') errors.push(message.text())
+		})
+		const cdp = await browser().target().createCDPSession()
+		await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
 
-  await newVideo(page)
+		await newVideo(page)
 
-  await (await byText(page, '.ca-style', 'Together')).click()
-  await page.waitForFunction(() => document.querySelector('.ca-style[aria-checked="true"]')?.textContent!.trim() === 'Together')
+		await (await byText(page, '.ca-style', 'Together')).click()
+		await page.waitForFunction(
+			() =>
+				document.querySelector('.ca-style[aria-checked="true"]')?.textContent!.trim() === 'Together'
+		)
 
-  // Landscape only. The switches are in the order of FORMATS.
-  const switches = () =>
-    page.evaluateHandle(() => {
-      const section = [...document.querySelectorAll('.ca-section')].find((s) => s.querySelector('.ca-section__title')?.textContent === 'Formats')
-      return [...(section?.querySelectorAll<HTMLElement>('.ca-toggle') ?? [])]
-    })
-  const ticked = await (await switches()).evaluate((toggles) => toggles.map((el) => el.getAttribute('aria-checked') === 'true'))
-  expect(ticked).toHaveLength(FORMATS.length)
-  for (const [i, on] of ticked.entries()) if (on !== (FORMATS[i].id === 'landscape')) await (await switches()).evaluate((toggles, i) => toggles[i].click(), i)
+		// Landscape only. The switches are in the order of FORMATS.
+		const switches = () =>
+			page.evaluateHandle(() => {
+				const section = [...document.querySelectorAll('.ca-section')].find(
+					(s) => s.querySelector('.ca-section__title')?.textContent === 'Formats'
+				)
+				return [...(section?.querySelectorAll<HTMLElement>('.ca-toggle') ?? [])]
+			})
+		const ticked = await (
+			await switches()
+		).evaluate((toggles) => toggles.map((el) => el.getAttribute('aria-checked') === 'true'))
+		expect(ticked).toHaveLength(FORMATS.length)
+		for (const [i, on] of ticked.entries())
+			if (on !== (FORMATS[i].id === 'landscape'))
+				await (await switches()).evaluate((toggles, i) => toggles[i].click(), i)
 
-  await page.click('.ca-sidebar__footer button[aria-label^="Export as —"]')
-  await (await byText(page, '[role="menuitemradio"]', 'MP4')).click()
-  await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
-  await page.waitForFunction(() => /Exported 1 of 1/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''), { timeout: 4 * 60_000 })
-  // The video's own button: "Download all" zips the video with its poster.
-  await page.click('[role="dialog"] button[title^="Download "][title$=".mp4"]')
+		await page.click('.ca-sidebar__footer button[aria-label^="Export as —"]')
+		await (await byText(page, '[role="menuitemradio"]', 'MP4')).click()
+		await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
+		await page.waitForFunction(
+			() => /Exported 1 of 1/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''),
+			{ timeout: 4 * 60_000 }
+		)
+		// The video's own button: "Download all" zips the video with its poster.
+		await page.click('[role="dialog"] button[title^="Download "][title$=".mp4"]')
 
-  const deadline = Date.now() + 30_000
-  let video: string | undefined
-  while (!video && Date.now() < deadline) {
-    video = fs.readdirSync(downloads).find((file) => file.endsWith('.mp4'))
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-  expect(video, 'the downloaded MP4').toBeDefined()
-  expect(errors).toEqual([])
-  // Without ffprobe the export is only checked to finish and download.
-  if (!hasFfprobe) return
+		const deadline = Date.now() + 30_000
+		let video: string | undefined
+		while (!video && Date.now() < deadline) {
+			video = fs.readdirSync(downloads).find((file) => file.endsWith('.mp4'))
+			await new Promise((resolve) => setTimeout(resolve, 250))
+		}
+		expect(video, 'the downloaded MP4').toBeDefined()
+		expect(errors).toEqual([])
+		// Without ffprobe the export is only checked to finish and download.
+		if (!hasFfprobe) return
 
-  const probe = JSON.parse(
-    execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries', 'stream=width,height,nb_read_frames,r_frame_rate:format=duration', '-of', 'json', path.join(downloads, video!)], {
-      encoding: 'utf8',
-    }),
-  )
-  expect(probe.streams[0]).toMatchObject({ width: 1920, height: 1080, r_frame_rate: `${FPS}/1`, nb_read_frames: String(LOOP_SECONDS * FPS) })
-  expect(Number(probe.format.duration)).toBeCloseTo(LOOP_SECONDS, 1)
-})
+		const probe = JSON.parse(
+			execFileSync(
+				'ffprobe',
+				[
+					'-v',
+					'error',
+					'-select_streams',
+					'v:0',
+					'-count_frames',
+					'-show_entries',
+					'stream=width,height,nb_read_frames,r_frame_rate:format=duration',
+					'-of',
+					'json',
+					path.join(downloads, video!),
+				],
+				{
+					encoding: 'utf8',
+				}
+			)
+		)
+		expect(probe.streams[0]).toMatchObject({
+			width: 1920,
+			height: 1080,
+			r_frame_rate: `${FPS}/1`,
+			nb_read_frames: String(LOOP_SECONDS * FPS),
+		})
+		expect(Number(probe.format.duration)).toBeCloseTo(LOOP_SECONDS, 1)
+	}
+)

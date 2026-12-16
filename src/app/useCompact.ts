@@ -6,14 +6,14 @@ const COMPACT_BELOW = 760
 const query = () => window.matchMedia(`(max-width: ${COMPACT_BELOW - 1}px)`)
 
 function subscribe(onChange: () => void) {
-  const media = query()
-  media.addEventListener('change', onChange)
-  return () => media.removeEventListener('change', onChange)
+	const media = query()
+	media.addEventListener('change', onChange)
+	return () => media.removeEventListener('change', onChange)
 }
 
 /** Whether the window is too narrow to edit in, see `COMPACT_BELOW`. Follows the window's size. */
 export function useCompact(): boolean {
-  return useSyncExternalStore(subscribe, () => query().matches)
+	return useSyncExternalStore(subscribe, () => query().matches)
 }
 
 /** What a narrow window says where the tools to make and change videos would be. */

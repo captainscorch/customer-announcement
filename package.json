@@ -1,45 +1,45 @@
 {
-  "name": "customer-announcement",
-  "private": true,
-  "version": "0.1.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc -b && tsc -p test",
-    "test": "vitest run",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "lint": "oxlint",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check"
-  },
-  "dependencies": {
-    "@fontsource/inter": "^5.3.2",
-    "@jsquash/webp": "^1.5.0",
-    "@tesseract.js-data/eng": "^1.0.0",
-    "@tldraw/assets": "^5.7.0",
-    "fflate": "^0.8.4",
-    "idb": "^8.0.4",
-    "mediabunny": "^1.66.7",
-    "modern-screenshot": "^4.7.0",
-    "radix-ui": "^1.4.2",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
-    "tesseract.js": "^7.0.0",
-    "tldraw": "^5.7.0"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
-    "puppeteer-core": "^26.1.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0",
-    "vitest": "^5.1.2"
-  }
+	"name": "customer-announcement",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "tsc -b && vite build",
+		"preview": "vite preview",
+		"typecheck": "tsc -b && tsc -p test",
+		"test": "vitest run",
+		"test:e2e": "vitest run --config vitest.e2e.config.ts",
+		"lint": "oxlint",
+		"format": "oxfmt",
+		"format:check": "oxfmt --check"
+	},
+	"dependencies": {
+		"@fontsource/inter": "^5.3.2",
+		"@jsquash/webp": "^1.5.0",
+		"@tesseract.js-data/eng": "^1.0.0",
+		"@tldraw/assets": "^5.7.0",
+		"fflate": "^0.8.4",
+		"idb": "^8.0.4",
+		"mediabunny": "^1.66.7",
+		"modern-screenshot": "^4.7.0",
+		"radix-ui": "^1.4.2",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"react-router-dom": "^7.18.7",
+		"tesseract.js": "^7.0.0",
+		"tldraw": "^5.7.0"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.0",
+		"oxfmt": "^0.83.0",
+		"oxlint": "^1.98.0",
+		"puppeteer-core": "^26.1.0",
+		"typescript": "^7.0.2",
+		"vite": "^8.4.0",
+		"vitest": "^5.1.2"
+	}
 }

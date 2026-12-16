@@ -11,17 +11,20 @@ export const BASE = process.env.ENGINE_URL ?? 'http://localhost:5173'
  * Read when a page opens, so a script can set it from its arguments.
  */
 const logoDir = () => process.env.LOGO_DIR ?? ''
-const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME =
+	process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 export async function launch({ width = 1920, height = 1080 } = {}) {
-  return puppeteer.launch({
-    executablePath: CHROME,
-    headless: true,
-    // Two checks at once need a profile each: Chrome locks the one it runs on.
-    userDataDir: process.env.CHROME_PROFILE ?? path.join(process.env.TMPDIR ?? os.tmpdir(), 'chrome-engine-scripts'),
-    defaultViewport: { width, height, deviceScaleFactor: 1 },
-    args: [`--window-size=${width},${height}`, '--hide-scrollbars', '--force-color-profile=srgb'],
-  })
+	return puppeteer.launch({
+		executablePath: CHROME,
+		headless: true,
+		// Two checks at once need a profile each: Chrome locks the one it runs on.
+		userDataDir:
+			process.env.CHROME_PROFILE ??
+			path.join(process.env.TMPDIR ?? os.tmpdir(), 'chrome-engine-scripts'),
+		defaultViewport: { width, height, deviceScaleFactor: 1 },
+		args: [`--window-size=${width},${height}`, '--hide-scrollbars', '--force-color-profile=srgb'],
+	})
 }
 
 /**
@@ -29,35 +32,50 @@ export async function launch({ width = 1920, height = 1080 } = {}) {
  * and one before the first frame rejects at once: the harness would never become ready.
  */
 export async function openHarness(browser, query, { errors } = {}) {
-  const page = await browser.newPage()
-  let died
-  const dead = new Promise((_, reject) => (died = reject))
-  dead.catch(() => {})
-  page.on('console', (message) => {
-    const text = message.text()
-    if (!text.includes('[vite]') && !text.includes('React DevTools')) console.log('  [page]', text.slice(0, 300))
-    if (errors && message.type() === 'error' && !text.startsWith('Failed to load resource')) errors.push(text)
-  })
-  page.on('pageerror', (error) => {
-    console.log('  [pageerror]', error.message)
-    errors?.push(error.message)
-    if (errors) died(error)
-  })
-  // The harness page has no icon; Chrome asks for one anyway.
-  page.on('response', (response) => {
-    if (errors && response.status() >= 400 && !response.url().endsWith('/favicon.ico')) errors.push(`${response.status()} ${response.url()}`)
-  })
-  const LOGO_DIR = logoDir()
-  if (LOGO_DIR) {
-    await page.setRequestInterception(true)
-    page.on('request', (request) => {
-      const name = /\/test\/fixtures\/logos\/([\w.-]+\.(svg|png))$/.exec(new URL(request.url()).pathname)
-      const file = name && path.join(LOGO_DIR, name[1])
-      if (file && fs.existsSync(file)) void request.respond({ status: 200, contentType: name[2] === 'svg' ? 'image/svg+xml' : 'image/png', body: fs.readFileSync(file) })
-      else void request.continue()
-    })
-  }
-  await page.goto(`${BASE}/harness.html?${new URLSearchParams(query)}`, { waitUntil: 'domcontentloaded' })
-  await Promise.race([page.waitForFunction(() => document.documentElement.dataset.ready === '1', { timeout: 60_000 }), dead])
-  return page
+	const page = await browser.newPage()
+	let died
+	const dead = new Promise((_, reject) => (died = reject))
+	dead.catch(() => {})
+	page.on('console', (message) => {
+		const text = message.text()
+		if (!text.includes('[vite]') && !text.includes('React DevTools'))
+			console.log('  [page]', text.slice(0, 300))
+		if (errors && message.type() === 'error' && !text.startsWith('Failed to load resource'))
+			errors.push(text)
+	})
+	page.on('pageerror', (error) => {
+		console.log('  [pageerror]', error.message)
+		errors?.push(error.message)
+		if (errors) died(error)
+	})
+	// The harness page has no icon; Chrome asks for one anyway.
+	page.on('response', (response) => {
+		if (errors && response.status() >= 400 && !response.url().endsWith('/favicon.ico'))
+			errors.push(`${response.status()} ${response.url()}`)
+	})
+	const LOGO_DIR = logoDir()
+	if (LOGO_DIR) {
+		await page.setRequestInterception(true)
+		page.on('request', (request) => {
+			const name = /\/test\/fixtures\/logos\/([\w.-]+\.(svg|png))$/.exec(
+				new URL(request.url()).pathname
+			)
+			const file = name && path.join(LOGO_DIR, name[1])
+			if (file && fs.existsSync(file))
+				void request.respond({
+					status: 200,
+					contentType: name[2] === 'svg' ? 'image/svg+xml' : 'image/png',
+					body: fs.readFileSync(file),
+				})
+			else void request.continue()
+		})
+	}
+	await page.goto(`${BASE}/harness.html?${new URLSearchParams(query)}`, {
+		waitUntil: 'domcontentloaded',
+	})
+	await Promise.race([
+		page.waitForFunction(() => document.documentElement.dataset.ready === '1', { timeout: 60_000 }),
+		dead,
+	])
+	return page
 }

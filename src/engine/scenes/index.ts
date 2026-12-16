@@ -12,5 +12,5 @@ export const scenes: SceneInfo[] = registry.map(({ id, name, posterT }) => ({ id
 
 /** The scene for an id, or the first one if the id is unknown (for example from an older project). */
 export function getScene(id: string): Scene {
-  return registry.find((scene) => scene.id === id) ?? registry[0]
+	return registry.find((scene) => scene.id === id) ?? registry[0]
 }

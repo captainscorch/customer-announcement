@@ -1,69 +1,69 @@
 /* The stage: a real tldraw editor at layout size, painted into a canvas. */
 .engine-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
+	display: block;
+	width: 100%;
+	height: 100%;
 }
 
 .engine-backstage canvas {
-  display: block;
+	display: block;
 }
 
 .engine-stage {
-  position: relative;
-  overflow: hidden;
-  /* tldraw's UI inherits the host font; its own apps use Inter. */
-  font-family: 'Inter', sans-serif;
-  /* The store is the only input. Nothing on the stage reacts to the user. */
-  pointer-events: none;
-  user-select: none;
+	position: relative;
+	overflow: hidden;
+	/* tldraw's UI inherits the host font; its own apps use Inter. */
+	font-family: 'Inter', sans-serif;
+	/* The store is the only input. Nothing on the stage reacts to the user. */
+	pointer-events: none;
+	user-select: none;
 }
 
 .engine-editor {
-  position: absolute;
-  inset: 0;
+	position: absolute;
+	inset: 0;
 }
 
 /* tldraw's own safe-area variable (`--tl-sab`) set to the safe zone's bottom: tldraw lays the toolbar 8 px above it. */
 .engine-editor .tlui-layout {
-  --tl-sab: var(--engine-inset-bottom, 0px);
+	--tl-sab: var(--engine-inset-bottom, 0px);
 }
 
 /* tldraw has one tooltip per page, shown by every <Tldraw>: the app's tooltips would show up in the picture too. */
 .engine-stage .tlui-tooltip,
 .engine-stage [data-radix-popper-content-wrapper]:has(.tlui-tooltip) {
-  display: none !important;
+	display: none !important;
 }
 
 .engine-mark {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 99999;
-  pointer-events: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 99999;
+	pointer-events: none;
 }
 
 .engine-cursor {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 100000;
-  width: 32px;
-  height: 32px;
-  pointer-events: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 100000;
+	width: 32px;
+	height: 32px;
+	pointer-events: none;
 }
 
 /* Laid out and painted, so not display: none; under the page, transparent. */
 .engine-backstage {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: -1;
-  opacity: 0;
-  pointer-events: none;
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: -1;
+	opacity: 0;
+	pointer-events: none;
 }
 
 .engine-preview {
-  width: 100%;
-  height: 100%;
+	width: 100%;
+	height: 100%;
 }

@@ -1,6 +1,23 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Toast } from 'radix-ui'
-import { DefaultToasts, TldrawUiButton, TldrawUiButtonIcon, TldrawUiButtonLabel, TldrawUiIcon } from 'tldraw'
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+	type CSSProperties,
+	type ReactNode,
+} from 'react'
+import {
+	DefaultToasts,
+	TldrawUiButton,
+	TldrawUiButtonIcon,
+	TldrawUiButtonLabel,
+	TldrawUiIcon,
+} from 'tldraw'
 
 /** How long a toast stays. */
 const TOAST_MS = 8000
@@ -14,33 +31,33 @@ const STACKED = 3
 const EDGE = 8
 
 interface AppToast {
-  /** Showing a toast again under the same id replaces it. */
-  id: string
-  title: string
-  /** Something went wrong. */
-  tone?: 'danger'
-  action?: { label: string; onClick: () => void }
-  /** Stays until it is closed or taken away (`close`), for a state that lasts rather than an event. */
-  sticky?: boolean
-  /** Called when the toast goes without its action: by its timer, its close button, Escape or a swipe. */
-  onDismiss?: () => void
+	/** Showing a toast again under the same id replaces it. */
+	id: string
+	title: string
+	/** Something went wrong. */
+	tone?: 'danger'
+	action?: { label: string; onClick: () => void }
+	/** Stays until it is closed or taken away (`close`), for a state that lasts rather than an event. */
+	sticky?: boolean
+	/** Called when the toast goes without its action: by its timer, its close button, Escape or a swipe. */
+	onDismiss?: () => void
 }
 
 interface AppToasts {
-  show: (toast: AppToast) => void
-  /** Takes a toast away without its action and without `onDismiss`. False if it had gone already. */
-  close: (id: string) => boolean
-  /** The page's bottom row of panels: toasts share its baseline where there is room, else stand above it. */
-  dock: (row: HTMLElement | null) => void
+	show: (toast: AppToast) => void
+	/** Takes a toast away without its action and without `onDismiss`. False if it had gone already. */
+	close: (id: string) => boolean
+	/** The page's bottom row of panels: toasts share its baseline where there is room, else stand above it. */
+	dock: (row: HTMLElement | null) => void
 }
 
 const AppToastsContext = createContext<AppToasts | null>(null)
 
 /** The app's own toasts. tldraw's `useToasts` shows tldraw's, which this app has none of. */
 export function useAppToasts() {
-  const ctx = useContext(AppToastsContext)
-  if (!ctx) throw new Error('useAppToasts must be used inside <AppToastsProvider>')
-  return ctx
+	const ctx = useContext(AppToastsContext)
+	if (!ctx) throw new Error('useAppToasts must be used inside <AppToastsProvider>')
+	return ctx
 }
 
 /**
@@ -49,130 +66,154 @@ export function useAppToasts() {
  * hover or focus spreads them (see `.ca-toast`). Timers pause meanwhile (WCAG 2.2.1).
  */
 export function AppToastsProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<(AppToast & { closing?: boolean })[]>([])
-  /** Every toast that is open, with its timer. What is in here can still be acted on. */
-  const open = useRef(new Map<string, { toast: AppToast; timer: ReturnType<typeof setTimeout> | undefined }>())
-  const region = useRef<HTMLDivElement>(null)
+	const [toasts, setToasts] = useState<(AppToast & { closing?: boolean })[]>([])
+	/** Every toast that is open, with its timer. What is in here can still be acted on. */
+	const open = useRef(
+		new Map<string, { toast: AppToast; timer: ReturnType<typeof setTimeout> | undefined }>()
+	)
+	const region = useRef<HTMLDivElement>(null)
 
-  /** Ends a toast and hands it out, or nothing if it had ended already. It fades, then leaves the list. */
-  const take = useCallback((id: string) => {
-    const entry = open.current.get(id)
-    if (!entry) return undefined
-    clearTimeout(entry.timer)
-    open.current.delete(id)
-    setToasts((all) => all.map((toast) => (toast.id === id ? { ...toast, closing: true } : toast)))
-    setTimeout(() => setToasts((all) => all.filter((toast) => toast.id !== id || !toast.closing)), LEAVE_MS)
-    return entry.toast
-  }, [])
+	/** Ends a toast and hands it out, or nothing if it had ended already. It fades, then leaves the list. */
+	const take = useCallback((id: string) => {
+		const entry = open.current.get(id)
+		if (!entry) return undefined
+		clearTimeout(entry.timer)
+		open.current.delete(id)
+		setToasts((all) => all.map((toast) => (toast.id === id ? { ...toast, closing: true } : toast)))
+		setTimeout(
+			() => setToasts((all) => all.filter((toast) => toast.id !== id || !toast.closing)),
+			LEAVE_MS
+		)
+		return entry.toast
+	}, [])
 
-  const close = useCallback((id: string) => !!take(id), [take])
-  const dismiss = useCallback((id: string) => take(id)?.onDismiss?.(), [take])
-  const act = useCallback((id: string) => take(id)?.action?.onClick(), [take])
+	const close = useCallback((id: string) => !!take(id), [take])
+	const dismiss = useCallback((id: string) => take(id)?.onDismiss?.(), [take])
+	const act = useCallback((id: string) => take(id)?.action?.onClick(), [take])
 
-  /** The timer ran out. A stack somebody points at or has the focus in waits. */
-  const expire = useCallback(
-    (id: string) => {
-      const entry = open.current.get(id)
-      if (!entry) return
-      if (region.current?.matches(':hover, :focus-within')) entry.timer = setTimeout(() => expire(id), GRACE_MS)
-      else dismiss(id)
-    },
-    [dismiss],
-  )
+	/** The timer ran out. A stack somebody points at or has the focus in waits. */
+	const expire = useCallback(
+		(id: string) => {
+			const entry = open.current.get(id)
+			if (!entry) return
+			if (region.current?.matches(':hover, :focus-within'))
+				entry.timer = setTimeout(() => expire(id), GRACE_MS)
+			else dismiss(id)
+		},
+		[dismiss]
+	)
 
-  const show = useCallback(
-    (toast: AppToast) => {
-      clearTimeout(open.current.get(toast.id)?.timer)
-      // Deleted and set again, so the map keeps the order the toasts came in.
-      open.current.delete(toast.id)
-      open.current.set(toast.id, { toast, timer: toast.sticky ? undefined : setTimeout(() => expire(toast.id), TOAST_MS) })
-      setToasts((all) => [...all.filter((other) => other.id !== toast.id), toast])
-    },
-    [expire],
-  )
+	const show = useCallback(
+		(toast: AppToast) => {
+			clearTimeout(open.current.get(toast.id)?.timer)
+			// Deleted and set again, so the map keeps the order the toasts came in.
+			open.current.delete(toast.id)
+			open.current.set(toast.id, {
+				toast,
+				timer: toast.sticky ? undefined : setTimeout(() => expire(toast.id), TOAST_MS),
+			})
+			setToasts((all) => [...all.filter((other) => other.id !== toast.id), toast])
+		},
+		[expire]
+	)
 
-  useEffect(
-    () => () => {
-      for (const { timer } of open.current.values()) clearTimeout(timer)
-    },
-    [],
-  )
+	useEffect(
+		() => () => {
+			for (const { timer } of open.current.values()) clearTimeout(timer)
+		},
+		[]
+	)
 
-  // ── Place ──
-  // On the bottom row's baseline after its last panel, or lifted above the row without room.
-  const [row, dock] = useState<HTMLElement | null>(null)
-  const [lift, setLift] = useState(0)
-  useLayoutEffect(() => {
-    const viewport = region.current?.querySelector<HTMLElement>('.tlui-toast__viewport')
-    if (!row || !viewport || toasts.length === 0) {
-      setLift(0)
-      return
-    }
-    const resized = new ResizeObserver(() => measure())
-    const measure = () => {
-      const toast = viewport.querySelector<HTMLElement>('.ca-toast')
-      const panels = [...row.children] as HTMLElement[]
-      for (const panel of panels) resized.observe(panel)
-      const last = panels.reverse().find((panel) => panel.offsetWidth > 0)
-      if (!toast || !last) return setLift(0)
-      const free = viewport.getBoundingClientRect().right - last.getBoundingClientRect().right
-      setLift(free >= toast.offsetWidth + 2 * EDGE ? 0 : Math.round(viewport.getBoundingClientRect().bottom - row.getBoundingClientRect().top))
-    }
-    measure()
-    resized.observe(row)
-    // The row shows other panels for the overview of all formats.
-    const changed = new MutationObserver(measure)
-    changed.observe(row, { childList: true })
-    return () => {
-      resized.disconnect()
-      changed.disconnect()
-    }
-  }, [row, toasts])
+	// ── Place ──
+	// On the bottom row's baseline after its last panel, or lifted above the row without room.
+	const [row, dock] = useState<HTMLElement | null>(null)
+	const [lift, setLift] = useState(0)
+	useLayoutEffect(() => {
+		const viewport = region.current?.querySelector<HTMLElement>('.tlui-toast__viewport')
+		if (!row || !viewport || toasts.length === 0) {
+			setLift(0)
+			return
+		}
+		const resized = new ResizeObserver(() => measure())
+		const measure = () => {
+			const toast = viewport.querySelector<HTMLElement>('.ca-toast')
+			const panels = [...row.children] as HTMLElement[]
+			for (const panel of panels) resized.observe(panel)
+			const last = panels.reverse().find((panel) => panel.offsetWidth > 0)
+			if (!toast || !last) return setLift(0)
+			const free = viewport.getBoundingClientRect().right - last.getBoundingClientRect().right
+			setLift(
+				free >= toast.offsetWidth + 2 * EDGE
+					? 0
+					: Math.round(viewport.getBoundingClientRect().bottom - row.getBoundingClientRect().top)
+			)
+		}
+		measure()
+		resized.observe(row)
+		// The row shows other panels for the overview of all formats.
+		const changed = new MutationObserver(measure)
+		changed.observe(row, { childList: true })
+		return () => {
+			resized.disconnect()
+			changed.disconnect()
+		}
+	}, [row, toasts])
 
-  const value = useMemo(() => ({ show, close, dock }), [show, close, dock])
-  const stack = toasts.filter((toast) => !toast.closing)
+	const value = useMemo(() => ({ show, close, dock }), [show, close, dock])
+	const stack = toasts.filter((toast) => !toast.closing)
 
-  return (
-    <AppToastsContext.Provider value={value}>
-      {children}
-      <div ref={region} className="ca-toasts" style={{ '--ca-toasts-lift': `${lift}px` } as CSSProperties}>
-        {toasts.map((toast) => {
-          // Counted from the front: the newest toast is 0.
-          const behind = toast.closing ? 0 : stack.length - 1 - stack.indexOf(toast)
-          return (
-            <Toast.Root
-              key={toast.id}
-              className="tlui-toast__container ca-toast"
-              style={{ '--ca-toast-behind': behind } as CSSProperties}
-              data-behind={behind > 0 || undefined}
-              data-buried={behind >= STACKED || undefined}
-              data-tone={toast.tone}
-              open={!toast.closing}
-              // Closed by the timer above, which waits while the stack is pointed at or focused.
-              duration={Infinity}
-              // The close button, Escape or a swipe. After its action the toast is gone already.
-              onOpenChange={(isOpen) => !isOpen && dismiss(toast.id)}
-            >
-              {toast.tone === 'danger' && <TldrawUiIcon className="ca-toast__icon" icon="warning-triangle" label="Error" small />}
-              <Toast.Title className="tlui-toast__title ca-toast__title">{toast.title}</Toast.Title>
-              {toast.action && (
-                <Toast.Action altText={toast.action.label} asChild onClick={() => act(toast.id)}>
-                  <TldrawUiButton type="primary" className="ca-toast__action">
-                    <TldrawUiButtonLabel>{toast.action.label}</TldrawUiButtonLabel>
-                  </TldrawUiButton>
-                </Toast.Action>
-              )}
-              <Toast.Close asChild>
-                <TldrawUiButton type="icon" className="ca-toast__close" title="Close">
-                  <TldrawUiButtonIcon icon="cross-2" small />
-                </TldrawUiButton>
-              </Toast.Close>
-            </Toast.Root>
-          )
-        })}
-        {/* tldraw's toast viewport, which the toasts above are shown in. */}
-        <DefaultToasts />
-      </div>
-    </AppToastsContext.Provider>
-  )
+	return (
+		<AppToastsContext.Provider value={value}>
+			{children}
+			<div
+				ref={region}
+				className="ca-toasts"
+				style={{ '--ca-toasts-lift': `${lift}px` } as CSSProperties}
+			>
+				{toasts.map((toast) => {
+					// Counted from the front: the newest toast is 0.
+					const behind = toast.closing ? 0 : stack.length - 1 - stack.indexOf(toast)
+					return (
+						<Toast.Root
+							key={toast.id}
+							className="tlui-toast__container ca-toast"
+							style={{ '--ca-toast-behind': behind } as CSSProperties}
+							data-behind={behind > 0 || undefined}
+							data-buried={behind >= STACKED || undefined}
+							data-tone={toast.tone}
+							open={!toast.closing}
+							// Closed by the timer above, which waits while the stack is pointed at or focused.
+							duration={Infinity}
+							// The close button, Escape or a swipe. After its action the toast is gone already.
+							onOpenChange={(isOpen) => !isOpen && dismiss(toast.id)}
+						>
+							{toast.tone === 'danger' && (
+								<TldrawUiIcon
+									className="ca-toast__icon"
+									icon="warning-triangle"
+									label="Error"
+									small
+								/>
+							)}
+							<Toast.Title className="tlui-toast__title ca-toast__title">{toast.title}</Toast.Title>
+							{toast.action && (
+								<Toast.Action altText={toast.action.label} asChild onClick={() => act(toast.id)}>
+									<TldrawUiButton type="primary" className="ca-toast__action">
+										<TldrawUiButtonLabel>{toast.action.label}</TldrawUiButtonLabel>
+									</TldrawUiButton>
+								</Toast.Action>
+							)}
+							<Toast.Close asChild>
+								<TldrawUiButton type="icon" className="ca-toast__close" title="Close">
+									<TldrawUiButtonIcon icon="cross-2" small />
+								</TldrawUiButton>
+							</Toast.Close>
+						</Toast.Root>
+					)
+				})}
+				{/* tldraw's toast viewport, which the toasts above are shown in. */}
+				<DefaultToasts />
+			</div>
+		</AppToastsContext.Provider>
+	)
 }

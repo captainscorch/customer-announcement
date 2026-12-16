@@ -1,10 +1,6 @@
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
-	"plugins": [
-		"unicorn",
-		"react",
-		"typescript"
-	],
+	"plugins": ["unicorn", "react", "typescript"],
 	"categories": {
 		"correctness": "off"
 	},
@@ -18,13 +14,7 @@
 			"version": "19.2"
 		}
 	},
-	"ignorePatterns": [
-		"**/node_modules/*",
-		"**/dist/*",
-		"**/*.d.ts",
-		"**/*.json",
-		"**/*.md"
-	],
+	"ignorePatterns": ["**/node_modules/*", "**/dist/*", "**/*.d.ts", "**/*.json", "**/*.md"],
 	"rules": {
 		"no-unexpected-multiline": "error",
 		"constructor-super": "error",
@@ -137,10 +127,7 @@
 				"fixMixedExportsWithInlineTypeSpecifier": true
 			}
 		],
-		"@typescript-eslint/consistent-type-definitions": [
-			"error",
-			"interface"
-		],
+		"@typescript-eslint/consistent-type-definitions": ["error", "interface"],
 		"no-restricted-globals": "off",
 		"no-restricted-imports": [
 			"error",
@@ -156,10 +143,7 @@
 	},
 	"overrides": [
 		{
-			"files": [
-				"test/**",
-				"scripts/**"
-			],
+			"files": ["test/**", "scripts/**"],
 			"rules": {
 				"react-hooks/rules-of-hooks": "off"
 			}

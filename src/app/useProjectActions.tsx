@@ -6,95 +6,101 @@ import { isAcceptedFile, prepareLogo } from '../lib/logo'
 import { loadSampleLogo, type SampleLogo } from '../lib/samples'
 import { nameFromLogoFile, UNTITLED, type SceneId } from '../lib/settings'
 import { getFormat } from '../lib/types'
+import type { ProjectRecord } from '../lib/types'
 import { readBreaks } from '../lib/wordBreaks'
 import { useDeletions } from './deletions'
 import { renderPoster } from './engineAdapter'
-import type { ProjectRecord } from '../lib/types'
 
 type ProjectRef = Pick<ProjectRecord, 'id' | 'name'>
 
 /** What can be done with a project from the dashboard or the editor, dialogs included. */
 export function useProjectActions() {
-  const navigate = useNavigate()
-  const { askName } = useAppDialogs()
-  const { remove } = useDeletions()
+	const navigate = useNavigate()
+	const { askName } = useAppDialogs()
+	const { remove } = useDeletions()
 
-  return useMemo(
-    () => ({
-      /** Asks for a name, then opens the new video in the editor: in the given style, or else in a new video's. */
-      create(sceneId?: SceneId) {
-        askName({
-          title: 'New video',
-          hint: 'Usually the customer’s name. You can change it later.',
-          placeholder: 'Acme',
-          actionLabel: 'Create',
-          async onSubmit(name) {
-            const project = await createProject(name)
-            if (sceneId) await updateProject(project.id, { settings: { ...project.settings, sceneId } })
-            navigate(`/p/${project.id}`)
-          },
-        })
-      },
+	return useMemo(
+		() => ({
+			/** Asks for a name, then opens the new video in the editor: in the given style, or else in a new video's. */
+			create(sceneId?: SceneId) {
+				askName({
+					title: 'New video',
+					hint: 'Usually the customer’s name. You can change it later.',
+					placeholder: 'Acme',
+					actionLabel: 'Create',
+					async onSubmit(name) {
+						const project = await createProject(name)
+						if (sceneId)
+							await updateProject(project.id, { settings: { ...project.settings, sceneId } })
+						navigate(`/p/${project.id}`)
+					},
+				})
+			},
 
-      /** A sample video in the given style with a new video's settings (light, whatever the app's theme). */
-      async createFromSample(sample: SampleLogo, sceneId: SceneId) {
-        const file = await loadSampleLogo(sample)
-        const logo = await prepareLogo(file)
-        // Its words are read while the video is made; the editor picks the reading up (src/lib/wordBreaks.ts).
-        void readBreaks(logo)
-        const project = await createProject(sample.name)
-        const settings = { ...project.settings, sceneId }
-        await putLogo(project.id, file)
-        const thumbnail = await renderPoster({
-          logo,
-          settings,
-          format: getFormat('landscape'),
-          width: 640,
-        }).catch(() => null)
-        await updateProject(project.id, { settings, logoName: file.name, logoSample: sample.fileName, thumbnail })
-        navigate(`/p/${project.id}`)
-      },
+			/** A sample video in the given style with a new video's settings (light, whatever the app's theme). */
+			async createFromSample(sample: SampleLogo, sceneId: SceneId) {
+				const file = await loadSampleLogo(sample)
+				const logo = await prepareLogo(file)
+				// Its words are read while the video is made; the editor picks the reading up (src/lib/wordBreaks.ts).
+				void readBreaks(logo)
+				const project = await createProject(sample.name)
+				const settings = { ...project.settings, sceneId }
+				await putLogo(project.id, file)
+				const thumbnail = await renderPoster({
+					logo,
+					settings,
+					format: getFormat('landscape'),
+					width: 640,
+				}).catch(() => null)
+				await updateProject(project.id, {
+					settings,
+					logoName: file.name,
+					logoSample: sample.fileName,
+					thumbnail,
+				})
+				navigate(`/p/${project.id}`)
+			},
 
-      /** A new video from a dropped logo file, named after it. Throws a user-facing message if the file cannot be read. */
-      async createFromFile(file: File) {
-        if (!isAcceptedFile(file)) throw new Error('Please choose an SVG or PNG file.')
-        const logo = await prepareLogo(file)
-        void readBreaks(logo)
-        const project = await createProject(nameFromLogoFile(file.name) || UNTITLED)
-        await putLogo(project.id, file)
-        const thumbnail = await renderPoster({
-          logo,
-          settings: project.settings,
-          format: getFormat('landscape'),
-          width: 640,
-        }).catch(() => null)
-        await updateProject(project.id, { logoName: file.name, thumbnail })
-        navigate(`/p/${project.id}`)
-      },
+			/** A new video from a dropped logo file, named after it. Throws a user-facing message if the file cannot be read. */
+			async createFromFile(file: File) {
+				if (!isAcceptedFile(file)) throw new Error('Please choose an SVG or PNG file.')
+				const logo = await prepareLogo(file)
+				void readBreaks(logo)
+				const project = await createProject(nameFromLogoFile(file.name) || UNTITLED)
+				await putLogo(project.id, file)
+				const thumbnail = await renderPoster({
+					logo,
+					settings: project.settings,
+					format: getFormat('landscape'),
+					width: 640,
+				}).catch(() => null)
+				await updateProject(project.id, { logoName: file.name, thumbnail })
+				navigate(`/p/${project.id}`)
+			},
 
-      rename(project: ProjectRef, onDone: (name: string) => void) {
-        askName({
-          title: 'Rename video',
-          hint: 'The name is also used for the exported files.',
-          initialName: project.name,
-          actionLabel: 'Rename',
-          async onSubmit(name) {
-            await renameProject(project.id, name)
-            onDone(name)
-          },
-        })
-      },
+			rename(project: ProjectRef, onDone: (name: string) => void) {
+				askName({
+					title: 'Rename video',
+					hint: 'The name is also used for the exported files.',
+					initialName: project.name,
+					actionLabel: 'Rename',
+					async onSubmit(name) {
+						await renameProject(project.id, name)
+						onDone(name)
+					},
+				})
+			},
 
-      async duplicate(project: ProjectRef): Promise<ProjectRecord | undefined> {
-        return duplicateProject(project.id)
-      },
+			async duplicate(project: ProjectRef): Promise<ProjectRecord | undefined> {
+				return duplicateProject(project.id)
+			},
 
-      /** Deletes at once with an undo toast; the confirmation is the held menu item. */
-      async remove(project: ProjectRef, onDone: () => void) {
-        await remove(project)
-        onDone()
-      },
-    }),
-    [askName, navigate, remove],
-  )
+			/** Deletes at once with an undo toast; the confirmation is the held menu item. */
+			async remove(project: ProjectRef, onDone: () => void) {
+				await remove(project)
+				onDone()
+			},
+		}),
+		[askName, navigate, remove]
+	)
 }
