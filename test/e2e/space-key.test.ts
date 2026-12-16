@@ -85,6 +85,7 @@ test('Space plays and pauses unless a keyboard-focused control or a text field h
 	await showsPlay(page, 'Pause')
 
 	// A menu hands focus back to its button; after a click in the menu Space still plays and pauses.
+	await page.click('[aria-label="Fill — Solid"]')
 	await page.click('.ca-sidebar button[aria-label="More"]')
 	await page.waitForSelector('[role="menuitem"]')
 	await page.evaluate(() =>
@@ -103,6 +104,19 @@ test('Space plays and pauses unless a keyboard-focused control or a text field h
 	expect(await page.$('[data-radix-menu-content]')).toBeNull()
 	await page.keyboard.press('Space')
 	await showsPlay(page, 'Pause')
+	// With nothing left to reset, the menu offers no reset.
+	await page.click('.ca-sidebar button[aria-label="More"]')
+	await page.waitForSelector('[role="menuitem"]')
+	expect(
+		await page.evaluate(
+			() =>
+				[...document.querySelectorAll<HTMLButtonElement>('[data-radix-menu-content] button')].find(
+					(button) => button.textContent!.trim() === 'Reset all settings'
+				)!.disabled
+		)
+	).toBe(true)
+	await page.keyboard.press('Escape')
+	await page.waitForFunction(() => !document.querySelector('[data-radix-menu-content]'))
 
 	// In a text field Space is a space.
 	await page.click('.ca-sidebar textarea, .ca-sidebar input[aria-label="Caption"]')

@@ -82,6 +82,22 @@ export const DEFAULT_SETTINGS: Settings = {
 	formats: ['landscape', 'portrait', 'square'],
 }
 
+/** Whether a reset would change nothing. Formats are a set: ticked in another order, they are the same choice. */
+export function isDefaultSettings(settings: Settings): boolean {
+	return (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).every((key) => {
+		const value = settings[key]
+		const fallback = DEFAULT_SETTINGS[key]
+		if (key === 'formats')
+			return (
+				JSON.stringify([...settings.formats].sort()) ===
+				JSON.stringify([...DEFAULT_SETTINGS.formats].sort())
+			)
+		return Array.isArray(value)
+			? JSON.stringify(value) === JSON.stringify(fallback)
+			: value === fallback
+	})
+}
+
 export function clampLogoScale(value: number): number {
 	const stepped = Math.round(value / LOGO_SCALE_STEP) * LOGO_SCALE_STEP
 	return Number(Math.max(LOGO_SCALE_MIN, Math.min(LOGO_SCALE_MAX, stepped)).toFixed(2))

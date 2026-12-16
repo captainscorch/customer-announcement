@@ -39,6 +39,7 @@ import {
 	nameFromLogoFile,
 	type SceneId,
 	type Settings,
+	isDefaultSettings,
 } from '../lib/settings'
 import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
 import { isRead, readBreaks, storedBreaks, withBreaks } from '../lib/wordBreaks'
@@ -686,7 +687,11 @@ export function Editor() {
 							</TldrawUiButton>
 						</TldrawUiDropdownMenuItem>
 						<TldrawUiDropdownMenuItem>
-							<TldrawUiButton type="menu" onClick={resetAll}>
+							<TldrawUiButton
+								type="menu"
+								disabled={!settings || isDefaultSettings(settings)}
+								onClick={resetAll}
+							>
 								<TldrawUiButtonLabel>Reset all settings</TldrawUiButtonLabel>
 							</TldrawUiButton>
 						</TldrawUiDropdownMenuItem>

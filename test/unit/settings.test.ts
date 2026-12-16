@@ -3,6 +3,7 @@ import {
 	clampLogoScale,
 	cleanCaption,
 	DEFAULT_SETTINGS,
+	isDefaultSettings,
 	logoScaleLabel,
 	magneticLogoScale,
 	nameFromLogoFile,
@@ -137,5 +138,21 @@ describe('nameFromLogoFile', () => {
 		const name = nameFromLogoFile('international-business-machines-corporation-europe.svg')
 		expect(name).toBe('International Business Machines')
 		expect(name.length).toBeLessThanOrEqual(32)
+	})
+})
+
+describe('isDefaultSettings', () => {
+	test('is true for the defaults, also with the formats ticked in another order', () => {
+		expect(isDefaultSettings(structuredClone(DEFAULT_SETTINGS))).toBe(true)
+		const formats = [...DEFAULT_SETTINGS.formats].reverse()
+		expect(isDefaultSettings({ ...DEFAULT_SETTINGS, formats })).toBe(true)
+	})
+
+	test('is false once any setting differs', () => {
+		expect(isDefaultSettings({ ...DEFAULT_SETTINGS, fill: 'solid' })).toBe(false)
+		expect(isDefaultSettings({ ...DEFAULT_SETTINGS, caption: 'New' })).toBe(false)
+		expect(isDefaultSettings({ ...DEFAULT_SETTINGS, formats: ['landscape'] })).toBe(false)
+		const collaborators = [...DEFAULT_SETTINGS.collaborators].reverse()
+		expect(isDefaultSettings({ ...DEFAULT_SETTINGS, collaborators })).toBe(false)
 	})
 })
