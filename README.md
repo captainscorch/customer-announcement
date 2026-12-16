@@ -2,7 +2,7 @@
 
 **Preview:** [tldraw.captainscor.ch](https://tldraw.captainscor.ch)
 
-A looping 8-second video that reveals a customer's logo, and the app tldraw's marketing team uses to make it. Every frame of the video is a real tldraw editor: the toolbar, the cursors, the strokes, the selections, the eraser and undo all come from the SDK. Nothing in the picture imitates tldraw; it is tldraw, used for something it wasn't built for.
+A looping 8-second video that reveals a customer's logo, and an app for tldraw's marketing team to make it. Every frame of the video is a real tldraw editor: the toolbar, the cursors, the strokes, the selections, the eraser and undo all come from the SDK. Nothing in the picture imitates tldraw; it is tldraw.
 
 The brief is below, under [Original brief](#original-brief).
 
@@ -23,7 +23,7 @@ The rules every style follows:
 - **The logo stands still across the loop's seam:** 2.0–2.6 s in Sketch and Canvas, about 2 s in Together and Connect, less for a long wordmark in Connect. The build takes the rest.
 - **Cursors move like a hand,** never faster than 60 px per frame at 1080p. Whoever is done rests beside the logo, outside its clear space.
 - **Everything stays inside the safe zone:** 6 % of the short side on every edge, and in 9:16 the top 14 % and bottom 35 % that Stories and Reels cover.
-- **The "Made with tldraw" badge, when it is on, sits top right in every style and format.** The toolbar owns the bottom, Reels cover the bottom, and one place makes a series of posts look like a series. It is off by default, and Connect never shows it: tldraw's own logo is already in that picture.
+- **The "Made with tldraw" badge, when it is on, sits top right in every style and format.** The toolbar owns the bottom, Reels cover the bottom, and one fixed place keeps a run of posts consistent. It is off by default, and Connect never shows it: tldraw's own logo is already in that picture.
 - **The logo keeps its own colors.** Nothing is recolored behind the user's back. A logo that is hard to see gets a warning and two ways out (draw it in black, use the dark canvas).
 
 A caption is optional. It is typed with tldraw's text tool, a character at a time, in every style.
