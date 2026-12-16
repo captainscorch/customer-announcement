@@ -14,14 +14,16 @@ const browser = useBrowser({ width: 1600, height: 1000 })
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-export-'))
 afterAll(() => fs.rmSync(downloads, { recursive: true, force: true }))
 
-const hasFfprobe = (() => {
+const hasTool = (tool: string) => {
 	try {
-		execFileSync('ffprobe', ['-version'], { stdio: 'ignore' })
+		execFileSync(tool, ['-version'], { stdio: 'ignore' })
 		return true
 	} catch {
 		return false
 	}
-})()
+}
+const hasFfprobe = hasTool('ffprobe')
+const hasFfmpeg = hasTool('ffmpeg')
 
 /** The first element matching `selector` whose text starts with `text`. */
 async function byText(page: Page, selector: string, text: string): Promise<ElementHandle<Element>> {
@@ -45,17 +47,59 @@ async function byText(page: Page, selector: string, text: string): Promise<Eleme
 	return handle as ElementHandle<Element>
 }
 
-/** A new video named Google with the Google sample, open in the editor with its preview playing. */
-async function newVideo(page: Page) {
+/** A new video named after a sample, with that sample's logo, open in the editor with its preview playing. */
+async function newVideo(page: Page, sample = 'Google') {
 	await page.goto(BASE, { waitUntil: 'domcontentloaded' })
 	await (await byText(page, '.ca-dashboard__bar .ca-solid', 'New video')).click()
 	await page.waitForSelector('[role="dialog"] input')
-	await page.keyboard.type('Google')
+	await page.keyboard.type(sample)
 	await page.keyboard.press('Enter')
 	await page.waitForSelector('.ca-editor')
 	await (await byText(page, '.ca-menu-trigger', 'Use a sample logo')).click()
-	await (await byText(page, '[role="menuitem"]', 'Google')).click()
+	await (await byText(page, '[role="menuitem"]', sample)).click()
 	await page.waitForSelector('.engine-preview canvas')
+}
+
+/** Export the video as an MP4 in 16:9 only and download it; the file's path. */
+async function exportLandscapeMp4(page: Page): Promise<string> {
+	const cdp = await browser().target().createCDPSession()
+	await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+	const before = new Set(fs.readdirSync(downloads))
+
+	// Landscape only. The switches are in the order of FORMATS.
+	const switches = () =>
+		page.evaluateHandle(() => {
+			const section = [...document.querySelectorAll('.ca-section')].find(
+				(s) => s.querySelector('.ca-section__title')?.textContent === 'Formats'
+			)
+			return [...(section?.querySelectorAll<HTMLElement>('.ca-toggle') ?? [])]
+		})
+	const ticked = await (
+		await switches()
+	).evaluate((toggles) => toggles.map((el) => el.getAttribute('aria-checked') === 'true'))
+	expect(ticked).toHaveLength(FORMATS.length)
+	for (const [i, on] of ticked.entries())
+		if (on !== (FORMATS[i].id === 'landscape'))
+			await (await switches()).evaluate((toggles, i) => toggles[i].click(), i)
+
+	await page.click('.ca-sidebar__footer button[aria-label^="Export as —"]')
+	await (await byText(page, '[role="menuitemradio"]', 'MP4')).click()
+	await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
+	await page.waitForFunction(
+		() => /Exported 1 of 1/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''),
+		{ timeout: 4 * 60_000 }
+	)
+	// The video's own button: "Download all" zips the video with its poster.
+	await page.click('[role="dialog"] button[title^="Download "][title$=".mp4"]')
+
+	const deadline = Date.now() + 30_000
+	let video: string | undefined
+	while (!video && Date.now() < deadline) {
+		video = fs.readdirSync(downloads).find((file) => file.endsWith('.mp4') && !before.has(file))
+		await new Promise((resolve) => setTimeout(resolve, 250))
+	}
+	expect(video, 'the downloaded MP4').toBeDefined()
+	return path.join(downloads, video!)
 }
 
 // The playing preview sets state on every frame. On a slow machine that kept React from ever showing a
@@ -114,9 +158,6 @@ test(
 		page.on('console', (message) => {
 			if (message.type() === 'error') errors.push(message.text())
 		})
-		const cdp = await browser().target().createCDPSession()
-		await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
-
 		await newVideo(page)
 
 		await (await byText(page, '.ca-style', 'Together')).click()
@@ -125,39 +166,7 @@ test(
 				document.querySelector('.ca-style[aria-checked="true"]')?.textContent!.trim() === 'Together'
 		)
 
-		// Landscape only. The switches are in the order of FORMATS.
-		const switches = () =>
-			page.evaluateHandle(() => {
-				const section = [...document.querySelectorAll('.ca-section')].find(
-					(s) => s.querySelector('.ca-section__title')?.textContent === 'Formats'
-				)
-				return [...(section?.querySelectorAll<HTMLElement>('.ca-toggle') ?? [])]
-			})
-		const ticked = await (
-			await switches()
-		).evaluate((toggles) => toggles.map((el) => el.getAttribute('aria-checked') === 'true'))
-		expect(ticked).toHaveLength(FORMATS.length)
-		for (const [i, on] of ticked.entries())
-			if (on !== (FORMATS[i].id === 'landscape'))
-				await (await switches()).evaluate((toggles, i) => toggles[i].click(), i)
-
-		await page.click('.ca-sidebar__footer button[aria-label^="Export as —"]')
-		await (await byText(page, '[role="menuitemradio"]', 'MP4')).click()
-		await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
-		await page.waitForFunction(
-			() => /Exported 1 of 1/.test(document.querySelector('[role="dialog"]')?.textContent ?? ''),
-			{ timeout: 4 * 60_000 }
-		)
-		// The video's own button: "Download all" zips the video with its poster.
-		await page.click('[role="dialog"] button[title^="Download "][title$=".mp4"]')
-
-		const deadline = Date.now() + 30_000
-		let video: string | undefined
-		while (!video && Date.now() < deadline) {
-			video = fs.readdirSync(downloads).find((file) => file.endsWith('.mp4'))
-			await new Promise((resolve) => setTimeout(resolve, 250))
-		}
-		expect(video, 'the downloaded MP4').toBeDefined()
+		const video = await exportLandscapeMp4(page)
 		expect(errors).toEqual([])
 		// Without ffprobe the export is only checked to finish and download.
 		if (!hasFfprobe) return
@@ -175,7 +184,7 @@ test(
 					'stream=width,height,nb_read_frames,r_frame_rate:format=duration',
 					'-of',
 					'json',
-					path.join(downloads, video!),
+					video,
 				],
 				{
 					encoding: 'utf8',
@@ -189,5 +198,49 @@ test(
 			nb_read_frames: String(LOOP_SECONDS * FPS),
 		})
 		expect(Number(probe.format.duration)).toBeCloseTo(LOOP_SECONDS, 1)
+	}
+)
+
+// Aries is white: on the light canvas only "Logo color: Black" makes it seen, and the export must draw it so too.
+test(
+	'a white logo set to black exports in black',
+	{ timeout: 5 * 60_000, skip: !hasFfmpeg },
+	async () => {
+		const page = await browser().newPage()
+		const errors: string[] = []
+		page.on('pageerror', (error) => errors.push(String(error)))
+		await newVideo(page, 'Aries')
+		await (await page.waitForSelector('button[aria-label="Logo color — Black"]'))!.click()
+		const video = await exportLandscapeMp4(page)
+		expect(errors).toEqual([])
+		await page.close()
+
+		// The finished logo across the seam (frame 0 and the hold before it), gray, 192 × 108: the logo stands in the middle (no caption), the toolbar below it.
+		const { width, height } = { width: 192, height: 108 }
+		for (const second of [0, 7.8]) {
+			const gray = execFileSync('ffmpeg', [
+				'-v',
+				'error',
+				'-ss',
+				String(second),
+				'-i',
+				video,
+				'-frames:v',
+				'1',
+				'-vf',
+				`scale=${width}:${height},format=gray`,
+				'-f',
+				'rawvideo',
+				'-',
+			])
+			let dark = 0
+			let seen = 0
+			for (let y = Math.round(height * 0.3); y < height * 0.7; y++)
+				for (let x = Math.round(width * 0.25); x < width * 0.75; x++) {
+					seen++
+					if (gray[y * width + x] < 90) dark++
+				}
+			expect(dark / seen, `dark share of the middle at ${second} s`).toBeGreaterThan(0.03)
+		}
 	}
 )
