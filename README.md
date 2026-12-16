@@ -14,7 +14,7 @@ Four styles on one engine:
 
 - **Sketch:** the draw tool traces the logo, and the sketch resolves into the real logo. For the next round, tldraw's undo takes it back, the way a held ⌘Z does.
 - **Together:** three collaborators build the logo. One draws a part, one drags a part in, one pulls a part to size, and a selection groups it into one image.
-- **Canvas** (the default): someone erases the finished logo, the camera tilts over tiles of canvas and travels one tile on, and the customer's cursor draws the logo there.
+- **Canvas** (the default): someone erases the finished logo, the camera tilts over tiles of canvas and travels one tile on, and the three cursors draw the logo there together.
 - **Connect:** the logo is built as in Together, then joined to tldraw's logo by an arrow labeled "builds with".
 
 The rules every style follows:
