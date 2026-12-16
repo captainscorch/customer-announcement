@@ -1135,10 +1135,17 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
 
 	useEffect(() => {
 		if (!keys) return
+		// The button the pointer last pressed. Chrome marks any focused button :focus-visible once a key is down, so
+		// that can't tell a clicked button from one reached by keyboard.
+		let clicked: Element | null = null
+		const onPointer = (e: PointerEvent) => {
+			clicked = (e.target as Element).closest('button')
+		}
 		const onKey = (e: KeyboardEvent) => {
 			const target = e.target as HTMLElement
 			// A clicked button keeps focus, but Space still means play; only a keyboard-focused button keeps Space.
-			const keyboardButton = target.tagName === 'BUTTON' && target.matches(':focus-visible')
+			const keyboardButton = target.tagName === 'BUTTON' && target !== clicked
+			if (e.code !== 'Space') clicked = null
 			if (
 				e.code !== 'Space' ||
 				/INPUT|TEXTAREA|SELECT/.test(target.tagName) ||
@@ -1148,10 +1155,16 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
 			)
 				return
 			e.preventDefault()
+			e.stopPropagation()
 			setPlaying(!wanted.current)
 		}
-		window.addEventListener('keydown', onKey)
-		return () => window.removeEventListener('keydown', onKey)
+		// Capture: tldraw's toolbar toggles keep Space to themselves, so it would never reach the window.
+		window.addEventListener('pointerdown', onPointer, true)
+		window.addEventListener('keydown', onKey, true)
+		return () => {
+			window.removeEventListener('pointerdown', onPointer, true)
+			window.removeEventListener('keydown', onKey, true)
+		}
 	}, [keys, setPlaying])
 
 	// The preview reads a position only while it stands still. A seek changes `t` and stops the loop; this runs after
