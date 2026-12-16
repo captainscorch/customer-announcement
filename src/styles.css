@@ -1664,6 +1664,12 @@ body {
 }
 
 /* A card whose frame is not drawn yet: the empty canvas with tldraw's spinner, until the frame replaces it. */
+/* A frame drawn for settings that have changed since: still there, but plainly not the answer yet. */
+.ca-style__poster img[data-outdated] {
+	opacity: 0.35;
+	transition: opacity 120ms ease;
+}
+
 .ca-style__spinner {
 	position: absolute;
 	inset: 0;

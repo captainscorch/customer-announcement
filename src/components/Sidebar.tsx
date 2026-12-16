@@ -166,7 +166,8 @@ export function Sidebar({
 	logoError: string | null
 	onFile: (file: File) => void
 	onSample: (fileName: string) => void
-	stylePosters: Partial<Record<SceneId, string>>
+	/** Each style's frame, and whether it shows the current settings. */
+	stylePosters: Partial<Record<SceneId, { url: string; current: boolean }>>
 	activeFormatId: string | null
 	onToggleFormat: (id: string) => void
 	withPoster: boolean
@@ -300,7 +301,7 @@ export function Sidebar({
 							const active = scene.id === settings.sceneId
 							const still = !logo && stillOf(scene.id)
 							const drawn = stylePosters[scene.id]
-							const loading = !still && !drawn
+							const loading = !still && !drawn?.current
 							return (
 								<button
 									key={scene.id}
@@ -311,15 +312,23 @@ export function Sidebar({
 									data-scene={scene.id}
 									onClick={() => update('sceneId', scene.id)}
 								>
-									{/* Without a logo the shipped still shows the style on the first paint. A video's own logo is never stood in for by the sample's: until the engine has drawn its frame, the card is the empty canvas with tldraw's spinner. */}
+									{/* Without a logo the shipped still shows the style on the first paint. A video's own logo is never stood in for by the sample's: until the engine has drawn its frame, the card is the empty canvas with tldraw's spinner. After a change of settings the last frame stays, dimmed, under the spinner. */}
 									<span
 										className="ca-style__poster"
 										data-loading={loading ? '' : undefined}
 										style={loading ? { background: canvasColor(settings.theme) } : undefined}
 									>
-										{loading && <DefaultSpinner className="ca-style__spinner" aria-hidden />}
 										{still && <img src={still} alt="" draggable={false} />}
-										{drawn && <img src={drawn} alt="" draggable={false} />}
+										{drawn && (
+											<img
+												key={drawn.url}
+												src={drawn.url}
+												alt=""
+												draggable={false}
+												data-outdated={drawn.current ? undefined : ''}
+											/>
+										)}
+										{loading && <DefaultSpinner className="ca-style__spinner" aria-hidden />}
 									</span>
 									<span className="ca-style__name">{scene.name}</span>
 								</button>

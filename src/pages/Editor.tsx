@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
 	TldrawUiButton,
@@ -316,27 +316,49 @@ export function Editor() {
 
 	// ── Style posters ──
 	// The same logo and settings in each scene, so the three cards compare like for like.
-	const [stylePosters, setStylePosters] = useState<Partial<Record<SceneId, string>>>({})
+	// Each frame with the settings it was drawn for, so a card can tell an outdated frame from the current one.
+	const [drawnPosters, setDrawnPosters] = useState<
+		Partial<Record<SceneId, { url: string; key: string }>>
+	>({})
 	// The posters are object URLs: the ones on show are given back when the editor goes.
-	const postersShown = useRef(stylePosters)
-	postersShown.current = stylePosters
+	const postersShown = useRef(drawnPosters)
+	postersShown.current = drawnPosters
 	useEffect(
 		() => () => {
-			for (const url of Object.values(postersShown.current)) if (url) URL.revokeObjectURL(url)
+			for (const poster of Object.values(postersShown.current))
+				if (poster) URL.revokeObjectURL(poster.url)
 		},
 		[]
 	)
 	const posterKey = videoSettings
 		? JSON.stringify({ ...videoSettings, sceneId: null, formats: null })
 		: null
-	const posterInput = useRef({ settings: videoSettings, logo })
-	posterInput.current = { settings: videoSettings, logo }
+	// Another logo's frame is never shown: a new logo starts every card over. Its picture, not the object, since
+	// reading its words gives the same logo a new object.
+	const logoImage = logo?.image
+	useEffect(() => {
+		setDrawnPosters((previous) => {
+			for (const poster of Object.values(previous)) if (poster) URL.revokeObjectURL(poster.url)
+			return {}
+		})
+	}, [logoImage])
+	const stylePosters = useMemo(() => {
+		const posters: Partial<Record<SceneId, { url: string; current: boolean }>> = {}
+		for (const [scene, poster] of Object.entries(drawnPosters) as [
+			SceneId,
+			{ url: string; key: string } | undefined,
+		][])
+			if (poster) posters[scene] = { url: poster.url, current: poster.key === posterKey }
+		return posters
+	}, [drawnPosters, posterKey])
+	const posterInput = useRef({ settings: videoSettings, logo, key: posterKey })
+	posterInput.current = { settings: videoSettings, logo, key: posterKey }
 	useEffect(() => {
 		if (!posterKey) return
 		let cancelled = false
 		const timer = setTimeout(async () => {
-			const { settings, logo } = posterInput.current
-			if (!settings) return
+			const { settings, logo, key } = posterInput.current
+			if (!settings || !key) return
 			// Each style's frame is shown as soon as it is drawn, not when the slowest is.
 			await Promise.all(
 				scenes.map(async (scene) => {
@@ -349,10 +371,10 @@ export function Editor() {
 					if (!blob) return
 					const url = URL.createObjectURL(blob)
 					if (cancelled) return URL.revokeObjectURL(url)
-					setStylePosters((previous) => {
+					setDrawnPosters((previous) => {
 						const before = previous[scene.id]
-						if (before) URL.revokeObjectURL(before)
-						return { ...previous, [scene.id]: url }
+						if (before) URL.revokeObjectURL(before.url)
+						return { ...previous, [scene.id]: { url, key } }
 					})
 				})
 			)
