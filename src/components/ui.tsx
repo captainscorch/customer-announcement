@@ -421,6 +421,14 @@ export function ValueSlider({
 									type="button"
 									className="ca-slider__mark"
 									data-beyond={beyond(mark.value) || undefined}
+									// Where the range stops on a mark, the stop's tick stands for the mark's own.
+									data-stop={
+										reach !== undefined &&
+										reach < max &&
+										Math.abs(Math.max(reach, min) - mark.value) <= (max - min) / 50
+											? ''
+											: undefined
+									}
 									style={{ left }}
 									aria-label={`${title} — ${mark.name}, ${format(mark.value)}`}
 									aria-pressed={isAt(mark)}

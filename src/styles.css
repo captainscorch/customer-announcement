@@ -1422,6 +1422,10 @@ body {
 	z-index: 1;
 }
 
+.ca-slider__mark[data-stop]::before {
+	display: none;
+}
+
 .ca-slider__mark[data-beyond] {
 	opacity: 0.4;
 }
