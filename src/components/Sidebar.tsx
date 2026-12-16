@@ -94,7 +94,6 @@ const STROKE_ITEMS: (PickerItem<Settings['strokeSize']> & { icon: TLUiIconType }
 ]
 const FILL_ITEMS: (PickerItem<Settings['fill']> & { icon: TLUiIconType })[] = [
 	{ value: 'none', label: 'None', icon: 'fill-none' },
-	{ value: 'semi', label: 'Semi', icon: 'fill-semi' },
 	{ value: 'solid', label: 'Solid', icon: 'fill-solid' },
 	{ value: 'pattern', label: 'Pattern', icon: 'fill-pattern' },
 ]

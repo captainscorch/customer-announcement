@@ -9,7 +9,8 @@ const THEMES = ['light', 'dark'] as const
 export const LOGO_INKS = ['original', 'ink'] as const
 const SPEEDS = ['calm', 'normal', 'lively'] as const
 const STROKE_SIZES = ['s', 'm', 'l', 'xl'] as const
-const FILLS = ['none', 'semi', 'solid', 'pattern'] as const
+/** tldraw's fill styles less semi: its fill is the canvas's own color, so on the canvas it looks like none. */
+const FILLS = ['none', 'solid', 'pattern'] as const
 const DASHES = ['draw', 'solid', 'dashed', 'dotted'] as const
 /** On or off: a stronger third step could not be told apart from soft. */
 const TILE_SHADOWS = ['off', 'soft'] as const
