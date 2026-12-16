@@ -32,7 +32,7 @@ A caption is optional. It is typed with tldraw's text tool, a character at a tim
 
 - **Dashboard:** every video as a card that plays on hover. Drop a logo anywhere to start a video, or try a sample. Select several videos (button, ⌘-click, shift-click, or drag a box) and export them all as one zip with a folder per customer.
 - **Editor:** upload a logo, pick a style, set the size, speed and caption, tick the formats. "All formats" shows every format side by side and plays them on one clock.
-- **Export:** MP4 at 30 fps for social (WebM for websites), a poster per format, and a 3:4 cover for Instagram's grid. Several files download as one zip. A new video has 16:9, 4:5 and 1:1 ticked, the feeds tldraw posts to; 9:16 and 4:3 are one tick away.
+- **Export:** MP4 at 30 fps for social (WebM for websites), a PNG or WebP poster per format, and a 3:4 cover for Instagram's grid. Several files download as one zip. A new video has 16:9, 4:5 and 1:1 ticked, the feeds tldraw posts to; 9:16 and 4:3 are one tick away.
 - **Guard rails:** the user dials a video in but can't break it. The logo can't be dragged off its place, the size slider shows where a logo stops growing, and notices name what will look wrong (a light logo, a background, too few pixels, live text in an SVG, many small parts).
 
 The interface is built from tldraw's own UI components, tokens and icons. Videos are stored in the browser (IndexedDB), so nothing leaves the machine.
@@ -73,8 +73,6 @@ The scripts in `scripts/` drive a local Chrome against `npm run dev` for looking
 - **What I'd do differently:** turn the check scripts into a runnable suite from day one, and agree on the essentials with the marketing team before the first build.
 
 ## Original brief
-
-Steve's task, as it stood in the README of the prototype. The prototype's own notes are in its README at 0b5bf2b, the last commit before this work.
 
 Hey, this is Steve. I'd like you to work on a new design for tldraw's customer announcement media assets.
 
