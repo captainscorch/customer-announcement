@@ -19,7 +19,12 @@ import { captionRoom, type Box } from './placing'
  * jumps. tldraw's logo moves only while the arrow is gone, so no bound arrow ever bends.
  */
 
-/** Seconds by speed setting. Second 0 is the finished lockup; `reset` is when the first cursor sets off and `holdFrom` when the label is written, so it stands 2.6, 2.3 and 2.0 s across the seam. */
+/**
+ * Seconds by speed setting. Second 0 is the finished lockup; `reset` is when the first cursor sets off and `holdFrom`
+ * when the label is written, so it stands 2.6, 2.3 and 2.0 s across the seam; a logo that needs the time takes some
+ * of that (`extra` in `planOf`). The label is typed as the arrow lands and the arrow sets off as the logo resolves:
+ * what that saves is the pens'.
+ */
 export const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
   calm: { reset: 1.2, holdFrom: 6.6 },
   normal: { reset: 1, holdFrom: 6.7 },

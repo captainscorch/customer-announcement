@@ -3,6 +3,7 @@ import {
   along,
   arc,
   arriving,
+  awake,
   bowAround,
   chance,
   clearSpace,
@@ -301,6 +302,36 @@ describe('a free way of a cursor', () => {
       for (const s of [0, 0.1, 0.2, LOOP_SECONDS - 0.2, LOOP_SECONDS - 1 / FPS, 3, 3.5, 4, 6.5]) expect(drift(s), `second ${s}`).toBe(0)
       expect(drift(1.5)).toBeGreaterThan(0)
       expect(drift(5)).toBeGreaterThan(0)
+    })
+
+    test('a hand parked across the seam stands still for 0.4 s on either side of it', () => {
+      const parked = (s: number, who: number) => dist(idling(() => home, s, who, LOOP_SECONDS), home)
+      for (const who of [0, 1, 2]) {
+        for (let frame = 0; frame <= 12; frame++) {
+          expect(parked(frame / FPS, who), `frame ${frame}`).toBe(0)
+          expect(parked(LOOP_SECONDS - frame / FPS, who), `frame -${frame}`).toBe(0)
+        }
+        expect(parked(0.8, who)).toBeGreaterThan(0)
+        expect(parked(LOOP_SECONDS - 0.8, who)).toBeGreaterThan(0)
+      }
+    })
+
+    test('the drift fades to the seam over 0.6 s in a smooth ease, the same on both sides', () => {
+      expect(awake(0, LOOP_SECONDS)).toBe(0)
+      expect(awake(0.4, LOOP_SECONDS)).toBe(0)
+      expect(awake(1, LOOP_SECONDS)).toBe(1)
+      expect(awake(4, LOOP_SECONDS)).toBe(1)
+      let last = 0
+      for (let frame = 12; frame <= 30; frame++) {
+        const now = awake(frame / FPS, LOOP_SECONDS)
+        expect(now).toBeCloseTo(awake(LOOP_SECONDS - frame / FPS, LOOP_SECONDS), 9)
+        expect(now).toBeGreaterThanOrEqual(last)
+        // No step: a ninth of the way in a frame at most, and next to nothing in the first and the last.
+        expect(now - last).toBeLessThan(0.11)
+        last = now
+      }
+      expect(awake(13 / FPS, LOOP_SECONDS)).toBeLessThan(0.01)
+      expect(awake(29 / FPS, LOOP_SECONDS)).toBeGreaterThan(0.99)
     })
 
     test('the drift is a function of the second alone, and each hand has its own', () => {

@@ -299,10 +299,14 @@ export function along(legs: Leg[], s: number, room?: Room): Pt {
 
 /**
  * A hand at rest is never dead still: `radius` px of a 1080p export around its place, a slow wander. It comes on
- * over `ease` frames after the cursor has stopped and is gone as long before it sets off, and nothing drifts within
- * `seam` seconds of the loop's seam, so the first and the last frames stand still and are one picture.
+ * over `ease` frames after the cursor has stopped and is gone as long before it sets off. Toward the loop's seam it
+ * fades out over `seam.fade` seconds and nothing drifts within `seam.still` seconds of it, on either side, so the
+ * loop comes to a full stop around its first frame and wakes from it as slowly.
  */
-const IDLE = { radius: [1, 2], ease: 12, seam: 0.2 }
+const IDLE = { radius: [1, 2], ease: 12, seam: { still: 0.4, fade: 0.6 } }
+
+/** How much of its drift a resting hand shows at second `s` of the loop: none around the seam, all of it away from it. */
+export const awake = (s: number, loop: number) => hand(span(Math.min(s, loop - s), IDLE.seam.still, IDLE.seam.still + IDLE.seam.fade))
 
 /**
  * Cursor `who` at second `s`, with a resting hand's drift where it rests (`IDLE`). Still a function of `s` alone:
@@ -312,7 +316,7 @@ const IDLE = { radius: [1, 2], ease: 12, seam: 0.2 }
  */
 export function idling(at: (q: number) => Pt, s: number, who: number, loop: number): Pt {
   const here = at(s)
-  const seam = (Math.min(s, loop - s) - IDLE.seam) / (IDLE.ease / FPS)
+  const seam = awake(s, loop)
   if (seam <= 0) return here
   const there = (q: number) => at(((q % loop) + loop) % loop)
   const rests = (q: number) => {
@@ -323,7 +327,7 @@ export function idling(at: (q: number) => Pt, s: number, who: number, loop: numb
   let still = 0
   while (still < IDLE.ease && rests(s - (still + 1) / FPS) && rests(s + (still + 1) / FPS)) still++
   if (!still) return here
-  const size = (hand(Math.min(1, still / IDLE.ease, seam)) * lerp(IDLE.radius[0], IDLE.radius[1], chance(who, 1))) / 1.5
+  const size = (hand(Math.min(1, still / IDLE.ease)) * seam * lerp(IDLE.radius[0], IDLE.radius[1], chance(who, 1))) / 1.5
   // Whole turns per loop, so the drift closes with it; two rates, so it is no circle.
   const turn = (rate: number, salt: number) => Math.sin(2 * Math.PI * ((rate * s) / loop + chance(who, salt)))
   return { x: here.x + size * turn(3 + Math.floor(chance(who, 2) * 3), 3), y: here.y + size * 0.8 * turn(2 + Math.floor(chance(who, 4) * 3), 5) }
