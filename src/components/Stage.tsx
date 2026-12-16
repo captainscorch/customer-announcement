@@ -163,7 +163,9 @@ export function Stage({
 
 	// A new style, format or logo, and the end of the reading wait, restart from the poster and play,
 	// even when paused: whoever changes the logo wants to see it drawn.
-	const restart = `${settings.sceneId}|${activeFormat.id}|${logoVersion}${held ? '|held' : ''}`
+	const restartFor = (formatId: string) =>
+		`${settings.sceneId}|${formatId}|${logoVersion}${held ? '|held' : ''}`
+	const restart = restartFor(activeFormat.id)
 	const showOverview = overview && formats.length > 0
 	const single = usePlayback(restart, { autoplay: true, keys: !showOverview })
 	// The overview opens on stills and plays only when asked, all formats on one clock.
@@ -225,6 +227,13 @@ export function Stage({
 	useEffect(() => {
 		if (!playing) clock.set(t)
 	}, [playing, t, clock])
+
+	/** One format, opened from All formats: once the formats have played, it goes on where they are. */
+	const openFormat = (formatId: string) => {
+		if (showOverview && live) single.continueAt(restartFor(formatId), all.t, all.playing)
+		setOverview(false)
+		onSelectFormat(formatId)
+	}
 
 	const highlight = useTabHighlight(
 		`${showOverview ? '' : activeFormat.id}|${formats.map((format) => format.id).join()}`
@@ -569,10 +578,7 @@ export function Stage({
 											data-testid={`format-tab.${format.id}`}
 											data-state={active ? 'on' : 'off'}
 											data-isactive={active}
-											onClick={() => {
-												setOverview(false)
-												onSelectFormat(format.id)
-											}}
+											onClick={() => openFormat(format.id)}
 										>
 											<FormatIcon width={format.width} height={format.height} />
 											<TldrawUiButtonLabel>{tabLabel(format, formats)}</TldrawUiButtonLabel>
@@ -710,10 +716,7 @@ export function Stage({
 										<button
 											className="ca-frames__item"
 											title={`Preview ${format.label}`}
-											onClick={() => {
-												setOverview(false)
-												onSelectFormat(format.id)
-											}}
+											onClick={() => openFormat(format.id)}
 										>
 											{frame}
 											<span className="ca-frames__label" style={{ height: LABEL }}>
@@ -775,8 +778,8 @@ export function Stage({
 				{showOverview ? (
 					<div className="ca-panel ca-panel--note">
 						{formats.length > 1
-							? `${live ? '' : 'Stills of the finished logo. '}Click a format to open it.`
-							: `${live ? '' : 'A still of the finished logo. '}Click it to open the format.`}
+							? 'All formats side by side. Click one to open it.'
+							: 'Click the format to open it.'}
 					</div>
 				) : (
 					<div className="ca-panel ca-zoom">
@@ -1104,9 +1107,19 @@ function fitScale(formats: Format[], width: number, height: number, label: numbe
 }
 
 /**
+ * Whether the pointer moved focus last, not a key other than Space. Chrome marks any focused button :focus-visible
+ * once a key is down, so that can't tell a clicked button from one reached by keyboard; and focus can land on a
+ * button the pointer never pressed (a menu hands it back to its trigger, a click switches views). Kept for the page.
+ */
+let pointerLast = false
+window.addEventListener('pointerdown', () => (pointerLast = true), true)
+window.addEventListener('keydown', (e) => e.code !== 'Space' && (pointerLast = false), true)
+
+/**
  * The transport, like a video player's: playing, the preview owns the clock; paused, the slider
  * does. A click seeks and keeps play or pause; a drag holds the loop and restores its state after.
- * Only Space and the play button play or pause. A new `restart` goes back to the poster frame.
+ * Only Space and the play button play or pause. A new `restart` goes back to the poster frame,
+ * or to where `continueAt` asked.
  */
 function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; keys: boolean }) {
 	const [t, setT] = useState(0)
@@ -1118,14 +1131,34 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
 	/** A seek stopped a playing loop; it plays on once the preview has the position. */
 	const resume = useRef(false)
 
+	/** Where the next restart begins instead of the start: a format opened from All formats goes on from there. */
+	const carry = useRef<{ restart: string; t: number; playing: boolean } | null>(null)
+
 	// Reset while rendering, not in an effect: a format's preview mounts anew and reads `t` as it mounts.
 	const [started, setStarted] = useState(restart)
 	if (started !== restart) {
+		const from = carry.current?.restart === restart ? carry.current : null
+		carry.current = null
 		setStarted(restart)
-		setT(0)
-		setRunning(autoplay)
-		wanted.current = autoplay
+		setT(from?.t ?? 0)
+		setRunning(from?.playing ?? autoplay)
+		wanted.current = from?.playing ?? autoplay
 	}
+
+	/** Goes on at `at`, playing or not: from the restart `next`, or at once when that is the current one. */
+	const continueAt = useCallback(
+		(next: string, at: number, play: boolean) => {
+			carry.current = null
+			if (next !== started) {
+				carry.current = { restart: next, t: at, playing: play }
+				return
+			}
+			setT(at)
+			wanted.current = play
+			setRunning(play)
+		},
+		[started]
+	)
 
 	const setPlaying = useCallback((play: boolean) => {
 		wanted.current = play
@@ -1135,17 +1168,10 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
 
 	useEffect(() => {
 		if (!keys) return
-		// The button the pointer last pressed. Chrome marks any focused button :focus-visible once a key is down, so
-		// that can't tell a clicked button from one reached by keyboard.
-		let clicked: Element | null = null
-		const onPointer = (e: PointerEvent) => {
-			clicked = (e.target as Element).closest('button')
-		}
 		const onKey = (e: KeyboardEvent) => {
 			const target = e.target as HTMLElement
-			// A clicked button keeps focus, but Space still means play; only a keyboard-focused button keeps Space.
-			const keyboardButton = target.tagName === 'BUTTON' && target !== clicked
-			if (e.code !== 'Space') clicked = null
+			// After a click Space means play, whichever button has focus; only a keyboard-focused button keeps Space.
+			const keyboardButton = target.tagName === 'BUTTON' && !pointerLast
 			if (
 				e.code !== 'Space' ||
 				/INPUT|TEXTAREA|SELECT/.test(target.tagName) ||
@@ -1159,10 +1185,8 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
 			setPlaying(!wanted.current)
 		}
 		// Capture: tldraw's toolbar toggles keep Space to themselves, so it would never reach the window.
-		window.addEventListener('pointerdown', onPointer, true)
 		window.addEventListener('keydown', onKey, true)
 		return () => {
-			window.removeEventListener('pointerdown', onPointer, true)
 			window.removeEventListener('keydown', onKey, true)
 		}
 	}, [keys, setPlaying])
@@ -1200,7 +1224,7 @@ function usePlayback(restart: string, { autoplay, keys }: { autoplay: boolean; k
 		setT(Math.min(next, 1 - 1 / FRAME_COUNT))
 	}, [])
 
-	return { t, playing, setPlaying, seek, hold, onTime: setT }
+	return { t, playing, setPlaying, seek, hold, onTime: setT, continueAt }
 }
 
 const LICENSE_URL =
