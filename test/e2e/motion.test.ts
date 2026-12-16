@@ -36,8 +36,25 @@ describe.each(SCENE_IDS)('%s', (scene) => {
 			)
 			.toBeLessThanOrEqual(SPEED_CAP)
 		expect.soft(motion.crowding, 'cursors in the logo’s clear space on frame 0').toEqual([])
+		expect.soft(motion.underToolbar, 'cursors under tldraw’s toolbar').toEqual([])
 		expect.soft(motion.covered, 'frames with a fill over a counter').toBe(0)
 		expect.soft(motion.unloaded, 'image shapes shown without their picture').toEqual([])
 		expect.soft(errors, 'errors on the page').toEqual([])
 	})
+})
+
+// A caption fills the room below the lockup: the selection must not start from under the toolbar (Roam Research, 16:9).
+test('connect keeps every cursor off the toolbar with a long caption', async () => {
+	const settings = { sceneId: 'connect', caption: 'Welcome to the team, Roam Research folks' }
+	const page = await openHarness(browser(), {
+		logo: 'roam-research',
+		format: 'landscape',
+		scene: 'connect',
+		settings: JSON.stringify(settings),
+	})
+	const motion = await measureMotion(page, 'connect')
+	await page.close()
+	expect.soft(motion.underToolbar, 'cursors under tldraw’s toolbar').toEqual([])
+	expect.soft(motion.travel.v, 'fastest cursor, px/frame').toBeLessThanOrEqual(SPEED_CAP)
+	expect.soft(motion.seam, 'pixels that differ between frame 239 and frame 0').toBe(0)
 })

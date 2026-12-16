@@ -28,7 +28,7 @@ import {
 	travelTime,
 	type Leg,
 } from '../motion'
-import { NAME_TAG } from '../nametag'
+import { cursorReach, NAME_TAG } from '../nametag'
 import {
 	drawProps,
 	logoImageShape,
@@ -742,15 +742,29 @@ function schedule(
 				}
 			: null
 	const line = layout.caption && text ? captionClick(layout.caption) : null
+	// The lowest a cursor at work goes: its arrow inside the safe zone, which ends above tldraw's toolbar.
+	const floor = frame.safe.y + frame.safe.h - cursorReach('').below
+	// Where the room below the caption is gone: beside its right end, on the empty canvas, at most at the floor.
+	const besideCaption = (p: Pt, who: number): Pt =>
+		p.y <= floor || !captionBox
+			? p
+			: {
+					x: Math.min(
+						Math.max(p.x, captionBox.x + captionBox.w + 12),
+						frame.safe.x + frame.safe.w - cursorReach(names[who]).right
+					),
+					y: Math.min(floor, captionBox.y + captionBox.h / 2),
+				}
 
 	// The first selection: from the empty canvas below up across the arrow to beside tldraw's logo, so it touches all
 	// four pieces (tldraw's brush takes what it touches). It ends on the side tldraw's logo comes back from.
 	const top = Math.min(L.y, mark.y) - 14
 	const below =
 		Math.max(L.y + L.h, mark.y + mark.h, captionBox ? captionBox.y + captionBox.h : 0) + 12
-	const clearA = upright
-		? { x: start.x - 12, y: below }
-		: { x: L.x + L.w - Math.min(24, L.w * 0.15), y: below }
+	const clearA = besideCaption(
+		upright ? { x: start.x - 12, y: below } : { x: L.x + L.w - Math.min(24, L.w * 0.15), y: below },
+		0
+	)
 	const clearB = upright
 		? { x: Math.max(L.x + L.w, mark.x + mark.w) + 14, y: L.y + L.h - Math.min(24, L.h * 0.25) }
 		: { x: mark.x + Math.min(24, mark.w * 0.2), y: top }
@@ -1123,7 +1137,7 @@ function schedule(
 		: 0
 	const typing = line ? planTyping(text, typeClick, latest) : null
 	// Off the line, so the arrow and its name tag do not stand on what is being written.
-	const off = line && { x: line.x + 16, y: line.y + 26 }
+	const off = line && besideCaption({ x: line.x + 16, y: line.y + 26 }, 2)
 	const afterMerge: Leg[] =
 		!line || !off || !typing
 			? [{ from: merge + 0.3, to: merge + 0.3 + go(mergeB, rests[2]), a: mergeB, b: rests[2] }]
@@ -1188,8 +1202,8 @@ function schedule(
 	else peterLegs.push(towards(peterAt, mergeA, peterFree, mergeFrom))
 	peterLegs.push(mergeLeg, ...afterMerge)
 	const ways = [steve, lu, peterLegs]
-	// A free way keeps its bow where the cursor shows: outside the picture it is left out (`inPicture`).
-	const picture = { x: 2, y: 2, w: frame.width - 16, h: frame.height - 20 }
+	// A free way keeps its bow where the cursor shows, above the floor: outside the picture it is left out (`inPicture`).
+	const picture = { x: 2, y: 2, w: frame.width - 16, h: Math.min(frame.height - 20, floor) - 2 }
 
 	const boxOf = (a: Pt, b: Pt): Box => ({
 		x: Math.min(a.x, b.x),

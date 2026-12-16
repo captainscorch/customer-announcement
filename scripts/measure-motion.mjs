@@ -21,6 +21,24 @@ const PEN = {
  * @param {{ trace?: string }} [options] `trace`: log one cursor's speed for every frame it moves more than 20 px.
  */
 export async function measureMotion(page, scene, { trace = '' } = {}) {
+	// tldraw's row of tools in export pixels, measured flat (Canvas may tilt the interface, `canvas-plane.ts`).
+	const toolbar = await page.evaluate(() => {
+		const { stage } = window.__engine
+		const container = stage.editor.getContainer()
+		const tilted = container.style.getPropertyValue('--canvas-ui')
+		if (tilted) container.style.setProperty('--canvas-ui', 'none')
+		const tools = container.querySelector('.tlui-main-toolbar__tools')?.getBoundingClientRect()
+		if (tilted) container.style.setProperty('--canvas-ui', tilted)
+		if (!tools?.width) return null
+		const box = container.getBoundingClientRect()
+		const k = stage.canvas.width / box.width
+		return {
+			x: (tools.left - box.left) * k,
+			y: (tools.top - box.top) * k,
+			w: tools.width * k,
+			h: tools.height * k,
+		}
+	})
 	const frames = await page.evaluate(
 		(FRAMES, scene) => {
 			const { stage, posterT, logo: prepared } = window.__engine
@@ -257,6 +275,20 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
 		finished,
 	}
 
+	// Cursors under tldraw's toolbar: the arrow, about 12 × 16 CSS px (18 × 24 export px) below right of the tip.
+	const underToolbar = []
+	if (toolbar)
+		frames.slice(0, FRAMES).forEach((f, i) => {
+			for (const [id, at] of Object.entries(f.cursors))
+				if (
+					at.x + 18 > toolbar.x &&
+					at.x < toolbar.x + toolbar.w &&
+					at.y + 24 > toolbar.y &&
+					at.y < toolbar.y + toolbar.h
+				)
+					underToolbar.push({ id, second: i / FPS })
+		})
+
 	// Frame 0: who stands in the logo's clear space.
 	const air = poster ? poster.h * 0.25 : 0
 	const crowding = poster
@@ -279,6 +311,7 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
 		moves,
 		hold,
 		crowding,
+		underToolbar,
 		covered,
 		coveredLongest: longest / FPS,
 		unloaded,
@@ -288,14 +321,28 @@ export async function measureMotion(page, scene, { trace = '' } = {}) {
 
 /** One line of motion-check's report: a measurement with its scene, logo, format and speed, and its poster. */
 export function formatMotion(row, poster) {
-	const { scene, logo, format, speed, hold, crowding, covered, coveredLongest, unloaded, seam } =
-		row
+	const {
+		scene,
+		logo,
+		format,
+		speed,
+		hold,
+		crowding,
+		underToolbar,
+		covered,
+		coveredLongest,
+		unloaded,
+		seam,
+	} = row
 	const show = (b) =>
 		b.v ? `${b.v.toFixed(1).padStart(6)} px/frame (${b.id} at ${b.second.toFixed(2)} s)` : '     –'
 	const holdText = poster
 		? `hold ${hold.seconds.toFixed(2)} s (${Math.round(hold.share * 100)} %), gone ${hold.resetAt.toFixed(2)}–${hold.backAt.toFixed(2)} s${hold.oneRun ? '' : ' NOT ONE RUN'}, finished ${hold.finished.toFixed(2)} s`
 		: 'frame 0 is not the finished logo'
 	const crowdText = crowding.length ? `   IN CLEAR SPACE on frame 0: ${crowding.join(', ')}` : ''
+	const toolbarText = underToolbar.length
+		? `   UNDER THE TOOLBAR in ${underToolbar.length} frame(s), first ${underToolbar[0].id} at ${underToolbar[0].second.toFixed(2)} s`
+		: ''
 	const coverText = covered
 		? `   FILL OVER A COUNTER in ${covered} frame(s), longest ${coveredLongest.toFixed(2)} s`
 		: coveredLongest
@@ -305,5 +352,5 @@ export function formatMotion(row, poster) {
 		? `   IMAGE WITHOUT ITS PICTURE in ${unloaded.length} frame(s), first ${unloaded[0]}`
 		: ''
 	const seamText = seam ? `   SEAM: ${seam} px differ between the last frame and the first` : ''
-	return `${scene.padEnd(9)} ${logo.padEnd(14)} ${format.padEnd(10)} ${speed.padEnd(7)} travel ${show(row.travel)}   pen ${show(row.pen)}   total ${String(row.total).padStart(6)} px, ${String(row.moves).padStart(2)} moves   ${holdText}${crowdText}${coverText}${imageText}${seamText}`
+	return `${scene.padEnd(9)} ${logo.padEnd(14)} ${format.padEnd(10)} ${speed.padEnd(7)} travel ${show(row.travel)}   pen ${show(row.pen)}   total ${String(row.total).padStart(6)} px, ${String(row.moves).padStart(2)} moves   ${holdText}${crowdText}${toolbarText}${coverText}${imageText}${seamText}`
 }
