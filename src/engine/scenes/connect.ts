@@ -708,6 +708,19 @@ function schedule(
 		x: layout.label.x + layout.label.w / 2 - 40,
 		y: layout.label.y + layout.label.h / 2,
 	}
+	// While "builds with" is typed, the typist waits right of label and wordmark, arrow and name tag clear of both.
+	const labelOff = {
+		x: Math.min(
+			Math.max(layout.label.x + layout.label.w, mark.x + mark.w) + 12,
+			frame.safe.x + frame.safe.w - cursorReach(names[0]).right
+		),
+		y: onLabel.y,
+	}
+	// Lu, who drew the arrow, lifts off up and to the right until her name tag clears the label.
+	const lifted = {
+		x: layout.arrowEnd.x + 24,
+		y: layout.label.y - NAME_TAG.top - NAME_TAG.height - 6,
+	}
 
 	// ── The parts: the left one is fetched, finished; the right one is drawn ──
 	const split = parts.length === 2 && !!parts[0].box && !!parts[1].box
@@ -761,6 +774,8 @@ function schedule(
 	const top = Math.min(L.y, mark.y) - 14
 	const below =
 		Math.max(L.y + L.h, mark.y + mark.h, captionBox ? captionBox.y + captionBox.h : 0) + 12
+	// Off the caption's line, so the arrow and its name tag do not stand on what is being written.
+	const captionOff = line && besideCaption({ x: line.x + 16, y: line.y + 26 }, 2)
 	const clearA = besideCaption(
 		upright ? { x: start.x - 12, y: below } : { x: L.x + L.w - Math.min(24, L.w * 0.15), y: below },
 		0
@@ -776,8 +791,9 @@ function schedule(
 	]
 	if (captionBox) everything.push([CAPTION_ID, captionBox])
 
-	// tldraw's logo: held a little below its middle, brought in from the right a little off the line, so it snaps in.
-	const markGrip = { x: mark.w * 0.5, y: mark.h * 0.58 }
+	// tldraw's logo: held at its lower edge, so the name tag hangs below it and never covers the wordmark; brought in
+	// from the right a little off the line, so it snaps in.
+	const markGrip = { x: mark.w * 0.5, y: mark.h - 3 }
 	const markHome = { x: mark.x + markGrip.x, y: mark.y + markGrip.y }
 	const markPickUp = { x: frame.width + 8 + markGrip.x, y: markHome.y + (upright ? 10 : 16) }
 	const markDrag = Math.max(0.6, moveTime(distance(markPickUp, markHome), 0, limit, PEAK.entering))
@@ -857,16 +873,22 @@ function schedule(
 	// Counted back from the hold: label, arrow, merge; the rest is the pen's. Where Steve is late for the arrow,
 	// everything after the pen moves that much later, out of the hold.
 	const steveReady = clear + 0.1 + go(clearB, markPickUp) + 0.05
-	const nominalDrawFrom = beats.holdFrom - 0.1 - labelTime - pause - arrowDraw
+	// The label's first letter waits until Lu has lifted off the arrow's end, her name tag clear of the label.
+	const liftTime = go(end, lifted)
+	const landed = Math.max(pause, 0.15 + liftTime)
+	const nominalDrawFrom = beats.holdFrom - 0.1 - labelTime - landed - arrowDraw
 	const nominalMergeFrom = nominalDrawFrom - pause - 0.03 - mergeBrush
+	// Lu's way home from above the label runs past it where she rests lower: she waits there until it is typed.
+	const luWaits = rests[1].y + NAME_TAG.top + NAME_TAG.height > layout.label.y
 	// `extra` is hold time given to the pen; Peter is at the merge's corner in time, everybody home before the seam.
 	const room =
 		LOOP_SECONDS -
 		0.05 -
 		(beats.holdFrom - 0.1) -
 		Math.max(
-			0.15 + go(onLabel, rests[0]),
-			line ? 0.2 + go({ x: line.x + 16, y: line.y + 26 }, rests[2]) - CAPTION_LEAD : 0
+			0.15 + go(labelOff, rests[0]),
+			luWaits ? 0.15 + go(lifted, rests[1]) : 0,
+			captionOff ? 0.2 + go(captionOff, rests[2]) - CAPTION_LEAD : 0
 		)
 	const late = Math.min(
 		Math.max(0, room),
@@ -878,9 +900,11 @@ function schedule(
 	)
 	const labelTo = beats.holdFrom - 0.1 + late
 	const labelFrom = labelTo - labelTime
-	const labelClick = labelFrom - 0.15
-	// The label's first letter comes as the arrow lands on tldraw's logo; the pointer goes up a moment later.
-	const bindAt = labelFrom - pause
+	// Steve clicks into the label and steps off before its first letter.
+	const stepOff = go(onLabel, labelOff)
+	const labelClick = labelFrom - 0.07 - stepOff
+	// The arrow lands on tldraw's logo, the pointer goes up a moment later, and Lu lifts off before the label is typed.
+	const bindAt = labelFrom - landed
 	const drawTo = bindAt + 0.12
 	const drawFrom = bindAt - arrowDraw
 	// The arrow sets off as the drawing resolves into the logo, not after it.
@@ -1097,7 +1121,6 @@ function schedule(
 		return null
 	}
 	const penSetOut = Math.max(reset, penFrom - go(rests[1], firstPoint))
-	const into = toward(end, middleOf(mark), 18)
 	const pointerAt = (s: number): Pt =>
 		s < bindAt ? toward(start, end, distance(start, end) * hand(span(s, drawFrom, bindAt))) : end
 
@@ -1136,24 +1159,22 @@ function schedule(
 		? Math.max(merge + 0.3 + go(mergeB, line), Math.min(drawTo + 0.1, latest - typingTime(text)))
 		: 0
 	const typing = line ? planTyping(text, typeClick, latest) : null
-	// Off the line, so the arrow and its name tag do not stand on what is being written.
-	const off = line && besideCaption({ x: line.x + 16, y: line.y + 26 }, 2)
 	const afterMerge: Leg[] =
-		!line || !off || !typing
+		!line || !captionOff || !typing
 			? [{ from: merge + 0.3, to: merge + 0.3 + go(mergeB, rests[2]), a: mergeB, b: rests[2] }]
 			: [
 					towards(mergeB, line, merge + 0.3, typing.click),
 					{
 						from: typing.click + 0.1,
-						to: typing.click + 0.1 + go(line, off),
+						to: typing.click + 0.1 + go(line, captionOff),
 						a: line,
-						b: off,
+						b: captionOff,
 						bow: 0,
 					},
 					{
 						from: typedBy(typing) + 0.2,
-						to: typedBy(typing) + 0.2 + go(off, rests[2]),
-						a: off,
+						to: typedBy(typing) + 0.2 + go(captionOff, rests[2]),
+						a: captionOff,
 						b: rests[2],
 					},
 				]
@@ -1169,14 +1190,27 @@ function schedule(
 			: [towards(clearB, markPickUp, clear + 0.1, markFrom - 0.05)]),
 		markLeg,
 		towards(markHome, onLabel, markTo + 0.15, labelClick - 0.05),
-		{ from: labelTo + 0.15, to: labelTo + 0.15 + go(onLabel, rests[0]), a: onLabel, b: rests[0] },
+		{ from: labelClick + 0.05, to: labelClick + 0.05 + stepOff, a: onLabel, b: labelOff, bow: 0 },
+		{
+			from: labelTo + 0.15,
+			to: labelTo + 0.15 + go(labelOff, rests[0]),
+			a: labelOff,
+			b: rests[0],
+		},
 	]
+	const luHome = luWaits ? labelTo + 0.15 : drawTo + 0.13 + liftTime
 	// Lu draws, and goes on from the drawing's end to the arrow's start, which is near it.
 	const lu: Leg[] = [
 		{ from: penSetOut, to: penFrom, a: rests[1], b: firstPoint },
 		towards(lastPoint, start, penTo + 0.1, drawFrom - 0.08),
-		{ from: drawFrom, to: drawTo, a: start, b: into, bow: 0 },
-		{ from: drawTo + 0.25, to: drawTo + 0.25 + go(into, rests[1]), a: into, b: rests[1] },
+		{ from: drawFrom, to: drawTo, a: start, b: end, bow: 0 },
+		{ from: drawTo + 0.03, to: drawTo + 0.03 + liftTime, a: end, b: lifted, bow: 0 },
+		{
+			from: luHome,
+			to: luHome + go(lifted, rests[1]),
+			a: lifted,
+			b: rests[1],
+		},
 	]
 	// Peter: out of the picture on the side the part comes from and straight back with it, once or twice; then the merge.
 	const peterLegs: Leg[] = []
