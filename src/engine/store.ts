@@ -28,7 +28,17 @@ import type { Pt } from './trace'
 
 /** How scenes write frames: every helper sets one part of the store, so no frame depends on the one before. */
 
-export const LOGO_ASSET_ID = 'asset:logo' as TLAssetId
+/** Every picture of a logo (as uploaded, or in ink) is an asset of its own: tldraw keeps an image's picture per asset. */
+const logoAssetIds = new WeakMap<PreparedLogo, TLAssetId>()
+let logoAssets = 0
+function logoAssetId(logo: PreparedLogo): TLAssetId {
+	let id = logoAssetIds.get(logo)
+	if (!id) logoAssetIds.set(logo, (id = `asset:logo-${++logoAssets}` as TLAssetId))
+	return id
+}
+
+/** Whether an asset is one of the logo's pictures. */
+export const isLogoAsset = (id: TLAssetId | null) => !!id?.startsWith('asset:logo-')
 export const LOGO_SHAPE_ID = createShapeId('logo')
 
 /** Run a frame's writes as one change that never reaches the undo stack. */
@@ -122,10 +132,10 @@ export function logoImageShape(
 	opacity: number,
 	index: IndexKey
 ): TLShapePartial {
-	const asset = editor.getAsset(LOGO_ASSET_ID)
-	if (!asset || asset.props.src !== logo.src) {
+	const assetId = logoAssetId(logo)
+	if (!editor.getAsset(assetId)) {
 		const record = AssetRecordType.create({
-			id: LOGO_ASSET_ID,
+			id: assetId,
 			type: 'image',
 			props: {
 				name: 'logo',
@@ -136,8 +146,7 @@ export function logoImageShape(
 				isAnimated: false,
 			},
 		})
-		if (asset) editor.updateAssets([record])
-		else editor.createAssets([record])
+		editor.createAssets([record])
 	}
 	return {
 		id: LOGO_SHAPE_ID,
@@ -149,7 +158,7 @@ export function logoImageShape(
 		props: {
 			w: box.w,
 			h: box.h,
-			assetId: LOGO_ASSET_ID,
+			assetId,
 			playing: true,
 			url: '',
 			crop: null,

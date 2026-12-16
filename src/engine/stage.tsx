@@ -30,7 +30,7 @@ import { createMark, placeMark } from './mark'
 import { canvasColor, logoThemes } from './palette'
 import { restingTile } from './scenes/canvas'
 import { nextFrame, settle } from './settle'
-import { clearScene, LOGO_ASSET_ID, setTool } from './store'
+import { clearScene, isLogoAsset, setTool } from './store'
 import type { Scene } from './types'
 
 /**
@@ -349,7 +349,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 				.filter(
 					(shape): shape is TLImageShape =>
 						shape.type === 'image' &&
-						(shape as TLImageShape).props.assetId === LOGO_ASSET_ID &&
+						isLogoAsset((shape as TLImageShape).props.assetId) &&
 						!(shape as TLImageShape).props.crop &&
 						shape.opacity >= 0.99
 				)
