@@ -130,6 +130,24 @@ export function Dashboard() {
 		refresh()
 	}
 
+	// Cmd/Ctrl+A selects every video shown, as in a file browser and in tldraw. In the search
+	// field it selects the text, and a dialog or menu keeps the keys.
+	useEffect(() => {
+		if (compact) return
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key.toLowerCase() !== 'a' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
+			if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]'))
+				return
+			if (document.querySelector('.tlui-dialog__overlay, [role="menu"]')) return
+			const all = shown.current ?? []
+			if (!all.length) return
+			e.preventDefault()
+			setSelection(new Set(all.map((p) => p.id)))
+		}
+		window.addEventListener('keydown', onKeyDown)
+		return () => window.removeEventListener('keydown', onKeyDown)
+	}, [compact])
+
 	// Backspace and Delete delete the selection at once, as tldraw deletes shapes: a key is a
 	// deliberate act and the toast's Undo covers a slip, where the button has to guard a stray click.
 	const deleteNow = useRef(deleteSelected)

@@ -210,3 +210,40 @@ test('Backspace deletes the selection at once, not while typing or with a menu o
 	expect(errors).toEqual([])
 	await page.close()
 })
+
+test('Cmd+A selects every video shown, but not while typing in the search field', async () => {
+	const page = await browser().newPage()
+	const errors: string[] = []
+	page.on('pageerror', (error) => errors.push(String(error)))
+	await page.goto(BASE, { waitUntil: 'domcontentloaded' })
+	await page.waitForFunction(
+		(n) => document.querySelectorAll('.ca-card[data-project-id]').length === n,
+		{},
+		NAMES.length
+	)
+
+	// In the search field the keys select the text and leave the videos alone.
+	await page.click('.ca-field--search input')
+	await page.keyboard.type('x')
+	await page.keyboard.down('Meta')
+	await page.keyboard.press('a')
+	await page.keyboard.up('Meta')
+	expect(await page.$('.ca-selection-bar__count')).toBeNull()
+	await page.keyboard.press('Backspace')
+
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+	await page.keyboard.down('Meta')
+	await page.keyboard.press('a')
+	await page.keyboard.up('Meta')
+	await page.waitForFunction(
+		(n) =>
+			(document.querySelector('.ca-selection-bar__count') as HTMLElement | null)?.innerText ===
+			`${n} selected`,
+		{},
+		NAMES.length
+	)
+	await page.keyboard.press('Escape')
+	await page.waitForFunction(() => !document.querySelector('.ca-selection-bar__count'))
+	expect(errors).toEqual([])
+	await page.close()
+})
