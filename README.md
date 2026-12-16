@@ -66,12 +66,6 @@ The SDK's license notice is never hidden. In the preview the app lays tldraw's o
 
 The scripts in `scripts/` drive a local Chrome against `npm run dev` for looking at the output by hand: stills of any scene and format, the motion of a scene frame by frame, and the export and batch export in the real app. `/harness.html?logo=google&format=landscape&scene=canvas&t=0.25` shows one frame in the dev server.
 
-## Next
-
-- **Ask marketing what they use,** and cut the rest. Playing all formats at once is the first candidate.
-- **Sound** only if tldraw's posts start playing unmuted; X and LinkedIn play them muted.
-- **What I'd do differently:** turn the check scripts into a runnable suite from day one, and agree on the essentials with the marketing team before the first build.
-
 ## Original brief
 
 Hey, this is Steve. I'd like you to work on a new design for tldraw's customer announcement media assets.
