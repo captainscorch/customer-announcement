@@ -88,6 +88,17 @@ export function logoNotice(
  */
 export const canInk: (logo: PreparedLogo | null) => boolean = engine.canInk
 
+/**
+ * Whether the Logo color row shows: where Black would visibly change the logo on this canvas (not for a logo that is
+ * tldraw's black already), and while Black is set, so a setting saved before never leaves the logo stuck in it.
+ */
+export function showsLogoColor(
+	logo: PreparedLogo | null,
+	settings: Pick<Settings, 'theme' | 'logoInk'>
+): boolean {
+	return engine.inkChanges(logo, settings.theme) || isInked(logo, settings)
+}
+
 /** Whether the video shows the logo in ink: it is asked for, and the logo can be. */
 export function isInked(logo: PreparedLogo | null, settings: Pick<Settings, 'logoInk'>): boolean {
 	return settings.logoInk === 'ink' && canInk(logo)

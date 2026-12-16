@@ -20,6 +20,14 @@ const ONE_COLOUR = 64
 /** The share of a logo's pixels that may be another colour: what a resized edge or a compressed PNG leaves behind. */
 const STRAY = 0.02
 
+/** The logo's middle color: the median of its sampled pixels, channel by channel. */
+function middleOf(samples: RGB[]): RGB {
+	return ([0, 1, 2] as const).map((channel) => {
+		const values = samples.map((pixel) => pixel[channel]).sort((a, b) => a - b)
+		return values[values.length >> 1]
+	}) as RGB
+}
+
 /**
  * Whether a logo can be inked: it is (nearly) one color. Not for several colors (touching shapes would merge and the
  * colors are the brand), a tile (a black rectangle), or an image from an opaque backdrop (white inside the mark may
@@ -27,16 +35,22 @@ const STRAY = 0.02
  */
 export function canInk(logo: PreparedLogo | null): boolean {
 	if (!logo || logo.isTile || logo.hasBackdrop || !logo.samples.length) return false
-	const middle = ([0, 1, 2] as const).map((channel) => {
-		const values = logo.samples.map((pixel) => pixel[channel]).sort((a, b) => a - b)
-		return values[values.length >> 1]
-	}) as RGB
+	const middle = middleOf(logo.samples)
 	const near = (pixel: RGB) =>
 		Math.hypot(pixel[0] - middle[0], pixel[1] - middle[1], pixel[2] - middle[2]) <= ONE_COLOUR
 	const stray = logo.samples.filter((pixel) => !near(pixel)).length / logo.samples.length
 	// A small part in another colour, the dot of an i, is a few pixels of the sample and a colour of its own in the trace.
 	const { colors } = logo.trace
 	return stray <= STRAY && (colors.length < 2 || colors.every((hex) => near(hexToRgb(hex))))
+}
+
+/** Whether ink would visibly change the logo on this theme's canvas: it can be inked and is not tldraw's black there already. */
+export function inkChanges(logo: PreparedLogo | null, theme: Settings['theme']): boolean {
+	if (!logo || !canInk(logo)) return false
+	const middle = middleOf(logo.samples)
+	const ink = hexToRgb(inkColor(theme))
+	// One color by the same measure as `canInk`: black, #333 and a dark navy all read as tldraw's black.
+	return Math.hypot(middle[0] - ink[0], middle[1] - ink[1], middle[2] - ink[2]) > ONE_COLOUR
 }
 
 /** tldraw's black on a theme's canvas. */

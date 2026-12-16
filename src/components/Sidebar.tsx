@@ -14,7 +14,7 @@ import {
 import { useMoreOptions } from '../app/AppShell'
 import {
 	canExport,
-	canInk,
+	showsLogoColor,
 	canvasColor,
 	exportableVideoTypes,
 	hasCleanCut,
@@ -627,7 +627,6 @@ function LogoSection({
 
 	// At most one notice, a refused file first. A logo lost on its canvas is said over the preview
 	// instead (`ContrastNotice`).
-	const inkable = canInk(logo)
 	const about = logoError ? null : logoNotice(logo, settings)
 	let notice: ReactNode = null
 	if (logoError) notice = <Notice tone="danger">{logoError}</Notice>
@@ -687,8 +686,8 @@ function LogoSection({
 			{/* Said before the upload and beside what was detected, not only once a file went wrong. */}
 			<p className="ca-section__hint">A transparent SVG or PNG works best</p>
 
-			{/* Whenever the logo is of one color, not only while it is hard to see: a white mark can be switched at any time. */}
-			{inkable && (
+			{/* Whenever Black would change the one-color logo, not only while it is hard to see: a white mark can be switched at any time. */}
+			{showsLogoColor(logo, settings) && (
 				<Row label="Logo color">
 					<TextPicker
 						title="Logo color"

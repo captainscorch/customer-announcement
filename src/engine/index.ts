@@ -12,7 +12,7 @@ export {
 	type RenderProject,
 } from './export'
 export { safeZone, stageLayout, type Margins } from './layout'
-export { canInk, LOGO_INKS, type LogoInk } from './ink'
+export { canInk, inkChanges, LOGO_INKS, type LogoInk } from './ink'
 export { useUnlicensed } from './license'
 export { fitNameTag } from './nametag'
 export { isLightLogo, isLostOn } from './palette'
