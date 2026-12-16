@@ -378,7 +378,7 @@ export function Dashboard() {
 						<div className="ca-drop__label">
 							<DrawnPlus viewBox={PLUS_BOX} />
 							<strong>{drop.busy ? 'Creating the video…' : 'Drop to create a video'}</strong>
-							<span>SVG or PNG</span>
+							<span>SVG, PNG or JPG</span>
 						</div>
 					</div>
 				</div>
@@ -573,7 +573,7 @@ function EmptyDashboard({ drop }: { drop: LogoDrop }) {
 				/>
 				<DrawnPlus viewBox={PLUS_BOX} />
 				<h2>{drop.busy ? 'Creating the video…' : 'Drop a logo here'}</h2>
-				<p>SVG or PNG, transparent background works best</p>
+				<p>SVG, PNG or JPG, transparent background works best</p>
 				<div className="ca-start__actions">
 					<SolidButton disabled={busy} onClick={() => input.current?.click()}>
 						<TldrawUiButtonLabel>Choose file</TldrawUiButtonLabel>

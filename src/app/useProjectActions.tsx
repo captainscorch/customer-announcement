@@ -63,7 +63,7 @@ export function useProjectActions() {
 
 			/** A new video from a dropped logo file, named after it. Throws a user-facing message if the file cannot be read. */
 			async createFromFile(file: File) {
-				if (!isAcceptedFile(file)) throw new Error('Please choose an SVG or PNG file.')
+				if (!isAcceptedFile(file)) throw new Error('Please choose an SVG, PNG or JPG file.')
 				const logo = await prepareLogo(file)
 				void readBreaks(logo)
 				const project = await createProject(nameFromLogoFile(file.name) || UNTITLED)

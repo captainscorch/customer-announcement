@@ -10,13 +10,14 @@ import { QUICK } from './env'
 const FIXTURES = path.resolve('test/fixtures/logos')
 const logos = fs
 	.readdirSync(FIXTURES)
-	.filter((file) => /\.(svg|png)$/.test(file))
+	.filter((file) => /\.(svg|png|jpg)$/.test(file))
 	.map((file) => file.replace(/\.\w+$/, ''))
 
 /** The notices `logoWarnings` must give; every other fixture gets none. */
 const WARNINGS: Record<string, string[]> = {
 	'coloured-background': ['tile'],
 	'white-background': ['tile'],
+	'white-background-jpeg': ['tile'],
 	'white-on-transparent': ['light'],
 	'hairline-strokes': ['faint'],
 	'huge-paths': ['intricate'],

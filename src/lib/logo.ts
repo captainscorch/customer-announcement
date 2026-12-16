@@ -17,7 +17,7 @@ export interface PreparedLogo {
 	samples: RGB[]
 	/** Samples on the outer edge, where the logo meets the canvas: what the contrast checks read. */
 	outline: RGB[]
-	/** True when the image came without transparency and is shown whole, as a tile with round corners. */
+	/** True when the image came without transparency (a JPG, an opaque PNG) and is shown whole, as a tile with round corners. */
 	isTile: boolean
 	/**
 	 * The plain backdrop was removed where it reaches the edge. Enclosed areas stay, since backdrop
@@ -32,17 +32,18 @@ export interface PreparedLogo {
 	trace: LogoTrace
 }
 
-export const ACCEPTED_TYPES = 'image/svg+xml,image/png,.svg,.png'
+export const ACCEPTED_TYPES = 'image/svg+xml,image/png,image/jpeg,.svg,.png,.jpg,.jpeg'
 
 export function isAcceptedFile(file: File): boolean {
 	return (
-		/\.(svg|png)$/i.test(file.name) || file.type === 'image/svg+xml' || file.type === 'image/png'
+		/\.(svg|png|jpe?g)$/i.test(file.name) ||
+		['image/svg+xml', 'image/png', 'image/jpeg'].includes(file.type)
 	)
 }
 
 async function isSvg(blob: Blob): Promise<boolean> {
 	if (blob.type === 'image/svg+xml') return true
-	if (blob.type === 'image/png') return false
+	if (blob.type === 'image/png' || blob.type === 'image/jpeg') return false
 	const head = await blob.slice(0, 512).text()
 	return /<svg|<\?xml/i.test(head)
 }

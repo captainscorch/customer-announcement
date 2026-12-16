@@ -5,7 +5,7 @@
 //                                  [--logos=google,replit] [--logo-dir=/path/to/logos] [--captions=off,on]
 //                                  [--settings='{"showTldrawMark":true}'] [--sheet=24] [--pages=3]
 //
-// Without --logos every sample logo is checked; --logo-dir adds a folder's SVGs and PNGs. Caption on is
+// Without --logos every sample logo is checked; --logo-dir adds a folder's SVGs, PNGs and JPGs. Caption on is
 // "Welcome to tldraw, Acme". Needs `npm run dev` (or ENGINE_URL).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,8 +29,8 @@ if (logoDir) process.env.LOGO_DIR = path.resolve(logoDir)
 const listed = (dir) =>
 	fs
 		.readdirSync(dir)
-		.filter((file) => /^[\w.-]+\.(svg|png)$/.test(file))
-		.map((file) => file.replace(/\.(svg|png)$/, ''))
+		.filter((file) => /^[\w.-]+\.(svg|png|jpg)$/.test(file))
+		.map((file) => file.replace(/\.(svg|png|jpg)$/, ''))
 		.sort()
 const samples = listed(fileURLToPath(new URL('../sample-logos', import.meta.url)))
 const logos = [

@@ -696,7 +696,9 @@ export function Stage({
 										{!logo && !showOverview && (
 											<div className="ca-frame__empty">
 												<strong>{readOnly ? 'No logo yet' : 'Drop a logo here'}</strong>
-												{!readOnly && <span>SVG or PNG, best with a transparent background</span>}
+												{!readOnly && (
+													<span>SVG, PNG or JPG, best with a transparent background</span>
+												)}
 											</div>
 										)}
 									</div>

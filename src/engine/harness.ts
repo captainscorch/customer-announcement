@@ -47,7 +47,7 @@ host.style.height = `${format.height}px`
 
 /** A logo that is no sample: one of the edge cases in test/fixtures/logos, by its file name without the ending. */
 async function loadFixture(name: string): Promise<Blob | null> {
-	for (const ending of ['svg', 'png']) {
+	for (const ending of ['svg', 'png', 'jpg']) {
 		const response = await fetch(`/test/fixtures/logos/${name}.${ending}`)
 		// Vite answers a missing file with its index page.
 		if (response.ok && response.headers.get('content-type')?.startsWith('image/'))

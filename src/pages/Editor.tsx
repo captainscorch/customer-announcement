@@ -488,7 +488,7 @@ export function Editor() {
 		async (file: File, sample: string | null = null) => {
 			if (!id) return
 			if (!isAcceptedFile(file)) {
-				setLogoError('Please choose an SVG or PNG file.')
+				setLogoError('Please choose an SVG, PNG or JPG file.')
 				return
 			}
 			setLogoError(null)

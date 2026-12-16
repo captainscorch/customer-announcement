@@ -14,7 +14,7 @@
 // - Hold: frames with the finished logo where frame 0 has it, across the seam (reset second, return second).
 // - Clear space: on frame 0 no cursor tip on the logo or within a quarter of its height.
 // --trace prints one cursor's speed for every frame it moves more than 20 px.
-// --logo-dir adds a folder's SVGs and PNGs, never committed (served via LOGO_DIR in browser.mjs).
+// --logo-dir adds a folder's SVGs, PNGs and JPGs, never committed (served via LOGO_DIR in browser.mjs).
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch, openHarness } from './browser.mjs'
@@ -30,8 +30,8 @@ if (logoDir) process.env.LOGO_DIR = path.resolve(logoDir)
 const extraLogos = logoDir
 	? fs
 			.readdirSync(logoDir)
-			.filter((file) => /^[\w.-]+\.(svg|png)$/.test(file))
-			.map((file) => file.replace(/\.(svg|png)$/, ''))
+			.filter((file) => /^[\w.-]+\.(svg|png|jpg)$/.test(file))
+			.map((file) => file.replace(/\.(svg|png|jpg)$/, ''))
 			.sort()
 	: []
 const logos = [

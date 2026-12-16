@@ -148,6 +148,7 @@ write(
 
 // 5 Opaque white background, 6 opaque coloured background, 14 low resolution.
 write('white-background.png', png(800, 400, mark(800, 400, 90, [20, 33, 61]), [255, 255, 255]))
+// white-background-jpeg.jpg is that PNG as a JPG (`sips -s format jpeg -s formatOptions 80`): Node has no JPEG encoder.
 write('coloured-background.png', png(800, 400, mark(800, 400, 90, [255, 255, 255]), [47, 91, 234]))
 write('low-res.png', png(200, 80, mark(200, 80, 8, [20, 33, 61]), null))
 

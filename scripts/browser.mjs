@@ -57,14 +57,14 @@ export async function openHarness(browser, query, { errors } = {}) {
 	if (LOGO_DIR) {
 		await page.setRequestInterception(true)
 		page.on('request', (request) => {
-			const name = /\/test\/fixtures\/logos\/([\w.-]+\.(svg|png))$/.exec(
+			const name = /\/test\/fixtures\/logos\/([\w.-]+\.(svg|png|jpg))$/.exec(
 				new URL(request.url()).pathname
 			)
 			const file = name && path.join(LOGO_DIR, name[1])
 			if (file && fs.existsSync(file))
 				void request.respond({
 					status: 200,
-					contentType: name[2] === 'svg' ? 'image/svg+xml' : 'image/png',
+					contentType: { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg' }[name[2]],
 					body: fs.readFileSync(file),
 				})
 			else void request.continue()
