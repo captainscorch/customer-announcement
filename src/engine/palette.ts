@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, type TLDefaultColorStyle, type TLThemes } from 'tldraw'
+import { DEFAULT_THEME, type TLDefaultColorStyle, type TLTheme, type TLThemes } from 'tldraw'
 import { hexToRgb, mix } from '../lib/color'
 import { lowContrastShare, type PreparedLogo } from '../lib/logo'
 import type { Settings } from '../lib/settings'
@@ -18,7 +18,7 @@ export function strokeColor(colorIndex: number): TLDefaultColorStyle {
  * tldraw's theme plus `logo-1` to `logo-12`, all twelve always (black where unused): tldraw keeps one list of valid
  * color names per page, replaced by each editor that mounts, so a stage with fewer names would break another's writes.
  */
-export function logoThemes(logo: PreparedLogo | null): Partial<TLThemes> {
+export function logoThemes(logo: PreparedLogo | null): { default: TLTheme } {
 	const light: Record<string, unknown> = { ...DEFAULT_THEME.colors.light }
 	const dark: Record<string, unknown> = { ...DEFAULT_THEME.colors.dark }
 	for (let i = 0; i < MAX_LOGO_COLORS; i++) {

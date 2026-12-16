@@ -64,7 +64,7 @@ export interface Stage {
 	readonly canvas: HTMLCanvasElement
 	readonly editor: Editor
 	readonly mode: CaptureMode
-	/** Swap the scene or the settings, the logo's ink included. The logo, the format and the theme need a new stage. */
+	/** Swap the scene or the settings, the logo's ink and its palette included. The logo, the format and the theme need a new stage. */
 	update(next: { scene?: Scene; settings?: Settings }): void
 	/** Paint at another pixel width: same layout, so every size is as sharp as an export; never shown empty. */
 	resize(pixelWidth: number): void
@@ -194,7 +194,7 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 		const timeout = setTimeout(() => reject(new Error('tldraw did not start.')), 20_000)
 		root.render(
 			<StageEditor
-				logo={logo}
+				logo={shown.logo}
 				settings={settings}
 				viewer={viewer}
 				mode={mode}
@@ -301,7 +301,11 @@ export async function mountStage(host: HTMLElement, options: StageOptions): Prom
 				scene = next.scene
 			}
 			if (next.settings) settings = { ...next.settings, theme }
-			if (next.scene || next.settings) shown = dress()
+			if (!next.scene && !next.settings) return
+			const before = shown.logo
+			shown = dress()
+			// Strokes take the logo's colors from the palette: in ink they are tldraw's black, not the file's.
+			if (shown.logo !== before) editor.updateTheme(logoThemes(shown.logo).default)
 		},
 		resize(pixelWidth) {
 			const next = sizeFor(pixelWidth)
