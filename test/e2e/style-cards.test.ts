@@ -4,12 +4,12 @@ import { expect, test } from 'vitest'
 import { BASE } from '../../scripts/browser.mjs'
 import { useBrowser } from './browser'
 
-// A style card whose frame is not drawn yet shows the logo alone on the canvas, never an empty gray block.
+// A style card whose frame is not drawn yet is the empty canvas with tldraw's spinner, never a gray block.
 const browser = useBrowser({ width: 1600, height: 1000 })
 const LOGO = path.resolve('test/fixtures/logos/wide-wordmark.svg')
 
 interface Seen {
-	logo: boolean
+	spinner: boolean
 	background: string
 }
 
@@ -22,7 +22,7 @@ async function watchWaiting(page: Page) {
 			for (const poster of document.querySelectorAll('.ca-style__poster[data-loading]')) {
 				const style = getComputedStyle(poster)
 				seen.push({
-					logo: !!poster.querySelector('.ca-style__logo canvas'),
+					spinner: !!poster.querySelector('.tl-spinner'),
 					background: style.backgroundColor,
 				})
 			}
@@ -50,7 +50,7 @@ const allDrawn = (page: Page) =>
 	)
 
 test(
-	'a style card shows the logo on the canvas until its frame is drawn',
+	'a style card shows a spinner on the canvas until its frame is drawn',
 	{ timeout: 2 * 60_000 },
 	async () => {
 		const page = await browser().newPage()
@@ -81,7 +81,7 @@ test(
 		await allDrawn(page)
 		const waiting = await waitingCards(page)
 		expect(waiting.length).toBeGreaterThan(0)
-		expect(waiting.every((s) => s.logo && s.background === waiting[0].background)).toBe(true)
+		expect(waiting.every((s) => s.spinner && s.background === waiting[0].background)).toBe(true)
 		await page.close()
 	}
 )

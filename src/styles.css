@@ -1659,26 +1659,14 @@ body {
 	overflow: hidden;
 }
 
-/* A card whose frame is not drawn yet: the logo alone on the canvas, as frame 0 shows it, until the frame replaces it. */
-.ca-style__logo {
+/* A card whose frame is not drawn yet: the empty canvas with tldraw's spinner, until the frame replaces it. */
+.ca-style__spinner {
 	position: absolute;
 	inset: 0;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
-
-.ca-style__logo canvas {
-	height: 100%;
-	aspect-ratio: 1;
-}
-
-.ca-style__logo[data-ink='light'] canvas {
-	filter: brightness(0);
-}
-
-.ca-style__logo[data-ink='dark'] canvas {
-	filter: brightness(0) invert(0.95);
+	margin: auto;
+	width: 20px;
+	height: 20px;
+	color: var(--tl-color-text-3);
 }
 
 @media (prefers-reduced-motion: no-preference) {

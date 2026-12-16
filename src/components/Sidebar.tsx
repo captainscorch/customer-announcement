@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
+	DefaultSpinner,
 	TldrawUiButton,
 	TldrawUiButtonIcon,
 	TldrawUiButtonLabel,
@@ -311,20 +312,13 @@ export function Sidebar({
 									data-scene={scene.id}
 									onClick={() => update('sceneId', scene.id)}
 								>
-									{/* Without a logo the shipped still shows the style on the first paint. A video's own logo is never stood in for by the sample's: until the engine has drawn its frame, the card shows the logo alone on the canvas, as frame 0 shows it. */}
+									{/* Without a logo the shipped still shows the style on the first paint. A video's own logo is never stood in for by the sample's: until the engine has drawn its frame, the card is the empty canvas with tldraw's spinner. */}
 									<span
 										className="ca-style__poster"
 										data-loading={loading ? '' : undefined}
 										style={loading ? { background: canvasColor(settings.theme) } : undefined}
 									>
-										{loading && logo && (
-											<span
-												className="ca-style__logo"
-												data-ink={isInked(logo, settings) ? settings.theme : undefined}
-											>
-												<LogoThumb logo={logo} size={256} />
-											</span>
-										)}
+										{loading && <DefaultSpinner className="ca-style__spinner" aria-hidden />}
 										{still && <img src={still} alt="" draggable={false} />}
 										{drawn && <img src={drawn} alt="" draggable={false} />}
 									</span>
@@ -748,11 +742,11 @@ function LogoSection({
 	)
 }
 
-/** The logo alone, centred in a square canvas of `size` device pixels. */
-function LogoThumb({ logo, size = 64 }: { logo: PreparedLogo; size?: number }) {
+function LogoThumb({ logo }: { logo: PreparedLogo }) {
 	const ref = useRef<HTMLCanvasElement>(null)
 	useEffect(() => {
 		const canvas = ref.current!
+		const size = 64
 		canvas.width = size
 		canvas.height = size
 		const ctx = canvas.getContext('2d')!
@@ -761,7 +755,7 @@ function LogoThumb({ logo, size = 64 }: { logo: PreparedLogo; size?: number }) {
 		const w = logo.width * k
 		const h = logo.height * k
 		ctx.drawImage(logo.image, (size - w) / 2, (size - h) / 2, w, h)
-	}, [logo, size])
+	}, [logo])
 	return <canvas ref={ref} />
 }
 
