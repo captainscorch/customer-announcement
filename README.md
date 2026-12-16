@@ -74,7 +74,7 @@ The scripts in `scripts/` drive a local Chrome against `npm run dev` for looking
 
 ## Original brief
 
-Steve's task, as it stood in the README of the prototype. The prototype's own notes are in the repository's first commit.
+Steve's task, as it stood in the README of the prototype. The prototype's own notes are in its README at 0b5bf2b, the last commit before this work.
 
 Hey, this is Steve. I'd like you to work on a new design for tldraw's customer announcement media assets.
 
