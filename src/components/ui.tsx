@@ -416,6 +416,23 @@ export function SolidButton({ className, children, ...props }: Omit<TLUiButtonPr
   )
 }
 
+/**
+ * Text as wide as the widest of `reserve`, all stacked in one grid cell, so a label that changes
+ * does not move what stands beside it. The reserve follows the font instead of a width in pixels.
+ */
+export function StableText({ text, reserve }: { text: string; reserve: readonly string[] }) {
+  return (
+    <span className="ca-stable">
+      <span>{text}</span>
+      {reserve.map((each) => (
+        <span key={each} className="ca-stable__reserve" aria-hidden>
+          {each}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 /** A short message inside a section, with at most two ways out: the first is the one suggested, in tldraw's primary color. */
 export function Notice({
   tone = 'info',

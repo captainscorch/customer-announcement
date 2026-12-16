@@ -15,6 +15,24 @@ export const easeSine = (v: number) => (1 - Math.cos(Math.PI * v)) / 2
 
 /** A hand from rest to rest: minimum jerk, `10k³ − 15k⁴ + 6k⁵`, peaking at 1.875× its mean (a cubic ease peaks at 3×). */
 export const hand = (v: number) => v * v * v * (10 + v * (6 * v - 15))
+/**
+ * A rest to rest ease of any `order`, `hand` at 2: the smoothstep of that order, the regularized incomplete beta
+ * I(v; n + 1, n + 1). Speed and acceleration are zero at both ends, so it joins a rest without a kink, and the
+ * higher the order the slower it sets off and the faster its middle: the peak is (2n + 1)! / (n!² 4ⁿ) × its mean.
+ */
+export function restToRest(order: number): { ease: (v: number) => number; peak: number } {
+  const n = 2 * order + 1
+  const choose = (k: number) => {
+    let c = 1
+    for (let i = 1; i <= k; i++) c = (c * (n - k + i)) / i
+    return c
+  }
+  const terms = Array.from({ length: order + 1 }, (_, i) => ({ k: order + 1 + i, c: choose(order + 1 + i) }))
+  return {
+    ease: (v: number) => terms.reduce((sum, { k, c }) => sum + c * v ** k * (1 - v) ** (n - k), 0),
+    peak: (choose(order) * (order + 1)) / 2 ** (2 * order),
+  }
+}
 /** The first half of the hand curve: from rest up to full speed. For a cursor that leaves the picture and does not stop at its edge. */
 export const leaving = (v: number) => 2 * hand(v / 2)
 /** The second half: in at full speed and to rest. */

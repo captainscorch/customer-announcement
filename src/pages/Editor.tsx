@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -28,6 +28,7 @@ import { PreferenceItems } from '../components/menus'
 import { Sidebar, TextField } from '../components/Sidebar'
 import { Stage } from '../components/Stage'
 import { SolidButton } from '../components/ui'
+import { useExportDialogs } from '../components/useExportDialogs'
 import { getLogo, getProject, putLogo, updateProject } from '../lib/db'
 import type { ExportChoices } from '../lib/export'
 import { isAcceptedFile, LogoError, prepareLogo, type PreparedLogo } from '../lib/logo'
@@ -41,9 +42,6 @@ import {
 } from '../lib/settings'
 import { FORMATS, getFormat, type ProjectRecord } from '../lib/types'
 import { isRead, readBreaks, storedBreaks, withBreaks } from '../lib/wordBreaks'
-
-// The export dialog and what it pulls in load when an export starts, not with the editor.
-const ExportDialog = lazy(() => import('../components/ExportDialog').then((m) => ({ default: m.ExportDialog })))
 
 type SaveState = 'saved' | 'saving' | 'error'
 
@@ -79,6 +77,7 @@ export function Editor() {
   const navigate = useNavigate()
   const actions = useProjectActions()
   const { addDialog } = useDialogs()
+  const openExport = useExportDialogs()
   const compact = useCompact()
 
   const [project, setProject] = useState<ProjectRecord | null>(null)
@@ -498,13 +497,13 @@ export function Editor() {
   const activeFormat = formats.find((f) => f.id === activeFormatId) ?? formats[0] ?? getFormat('landscape')
   const current = { id: project.id, name: name.trim() || UNTITLED }
 
-  const startExport = () => {
-    setExporting(true)
-    addDialog({
-      preventBackgroundClose: true,
-      onClose: () => setExporting(false),
-      component: ({ onClose }) => (
-        <Suspense fallback={null}>
+  const startExport = () =>
+    openExport(({ ExportDialog }) => {
+      setExporting(true)
+      addDialog({
+        preventBackgroundClose: true,
+        onClose: () => setExporting(false),
+        component: ({ onClose }) => (
           <ExportDialog
             project={{ name: current.name, settings: videoSettings, logo }}
             formats={formats}
@@ -521,10 +520,9 @@ export function Editor() {
                   }
             }
           />
-        </Suspense>
-      ),
+        ),
+      })
     })
-  }
 
   // A narrow window has no room for the settings: the video plays and can be downloaded as it is.
   if (compact) {

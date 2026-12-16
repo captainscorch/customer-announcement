@@ -8,7 +8,8 @@ import { BASE } from '../../scripts/browser.mjs'
 import { FORMATS, FPS, LOOP_SECONDS } from '../../src/lib/types'
 import { useBrowser } from './browser'
 
-// A new video from a sample logo, another style, one MP4. scripts/export-check.mjs walks every format.
+// The export dialog opening from the editor; a new video from a sample logo, another style, one MP4.
+// scripts/export-check.mjs walks every format.
 const browser = useBrowser({ width: 1600, height: 1000 })
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-export-'))
 afterAll(() => fs.rmSync(downloads, { recursive: true, force: true }))
@@ -29,6 +30,59 @@ async function byText(page: Page, selector: string, text: string): Promise<Eleme
   return handle as ElementHandle<Element>
 }
 
+/** A new video named Google with the Google sample, open in the editor with its preview playing. */
+async function newVideo(page: Page) {
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' })
+  await (await byText(page, '.ca-dashboard__bar .ca-solid', 'New video')).click()
+  await page.waitForSelector('[role="dialog"] input')
+  await page.keyboard.type('Google')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.ca-editor')
+  await (await byText(page, '.ca-menu-trigger', 'Use a sample logo')).click()
+  await (await byText(page, '[role="menuitem"]', 'Google')).click()
+  await page.waitForSelector('.engine-preview canvas')
+}
+
+// The playing preview sets state on every frame. On a slow machine that kept React from ever showing a
+// dialog that suspended while its code loaded: the screen greyed and stayed empty until the editor closed.
+test('export from the editor shows its dialog while the preview plays on a slow machine', async () => {
+  const page = await browser().newPage()
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(String(error)))
+  await newVideo(page)
+  // Playing for real: the clock has moved on twice.
+  const clock = () => page.$eval('.ca-transport__time', (el) => el.textContent)
+  for (let i = 0; i < 2; i++) {
+    const before = await clock()
+    await page.waitForFunction((before) => document.querySelector('.ca-transport__time')?.textContent !== before, {}, before)
+  }
+
+  const cdp = await page.createCDPSession()
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+  try {
+    await (await byText(page, '.ca-sidebar__footer .ca-solid', 'Export')).click()
+    // Seen, not only in the DOM: the title is the topmost element where it stands.
+    await page.waitForFunction(
+      () => {
+        const title = document.querySelector('[role="dialog"] .tlui-dialog__header')
+        if (!title || !/^Export(ing|ed) /.test(title.textContent!.trim())) return false
+        const box = title.getBoundingClientRect()
+        if (box.height === 0) return false
+        return title.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+      },
+      { timeout: 20_000 },
+    )
+  } finally {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  }
+  // No need to encode: Escape twice cancels, and with nothing done the dialog closes.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('[role="dialog"]'))
+  expect(errors).toEqual([])
+  await page.close()
+})
+
 test('a new video from a sample logo, in another style, exports an 8 s MP4 of 240 frames', { timeout: 5 * 60_000 }, async () => {
   const page = await browser().newPage()
   const errors: string[] = []
@@ -39,15 +93,7 @@ test('a new video from a sample logo, in another style, exports an 8 s MP4 of 24
   const cdp = await browser().target().createCDPSession()
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
 
-  await page.goto(BASE, { waitUntil: 'domcontentloaded' })
-  await (await byText(page, '.ca-dashboard__bar .ca-solid', 'New video')).click()
-  await page.waitForSelector('[role="dialog"] input')
-  await page.keyboard.type('Google')
-  await page.keyboard.press('Enter')
-  await page.waitForSelector('.ca-editor')
-  await (await byText(page, '.ca-menu-trigger', 'Use a sample logo')).click()
-  await (await byText(page, '[role="menuitem"]', 'Google')).click()
-  await page.waitForSelector('.engine-preview canvas')
+  await newVideo(page)
 
   await (await byText(page, '.ca-style', 'Together')).click()
   await page.waitForFunction(() => document.querySelector('.ca-style[aria-checked="true"]')?.textContent!.trim() === 'Together')

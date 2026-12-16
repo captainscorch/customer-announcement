@@ -7,9 +7,13 @@ import { useAppToasts } from './toasts'
 /** A soft-deleted video this old belongs to a page that is gone; not zero, since another tab may still offer its undo. */
 const STALE_MS = 60_000
 
+type ProjectRef = Pick<ProjectRecord, 'id' | 'name'>
+
 interface Deletions {
   /** Hides the video and offers to bring it back. It is removed for good when the offer ends. */
-  remove: (project: Pick<ProjectRecord, 'id' | 'name'>) => Promise<void>
+  remove: (project: ProjectRef) => Promise<void>
+  /** Hides the videos and offers to bring them all back with one toast. */
+  removeAll: (projects: ProjectRef[]) => Promise<void>
   /** Counts the videos brought back, for lists that have to read them again. */
   restored: number
 }
@@ -29,43 +33,52 @@ export function useDeletions() {
 export function DeletionsProvider({ children }: { children: ReactNode }) {
   const toasts = useAppToasts()
   const [restored, setRestored] = useState(0)
-  /** The deletions that can still be undone, in the order they were made. */
-  const pending = useRef(new Set<string>())
+  /** The deletions that can still be undone, in the order they were made: one toast each, with the videos it brings back. */
+  const pending = useRef(new Map<string, string[]>())
 
   /** The toast went without "Undo". */
-  const finalize = useCallback((id: string) => {
-    if (pending.current.delete(id)) void deleteProject(id)
+  const finalize = useCallback((key: string) => {
+    const ids = pending.current.get(key)
+    if (!ids) return
+    pending.current.delete(key)
+    for (const id of ids) void deleteProject(id)
   }, [])
 
   const undo = useCallback(
-    (id: string) => {
-      if (!pending.current.delete(id)) return
-      toasts.close(id)
-      void restoreProject(id).then(() => setRestored((count) => count + 1))
+    (key: string) => {
+      const ids = pending.current.get(key)
+      if (!ids) return
+      pending.current.delete(key)
+      toasts.close(key)
+      void Promise.all(ids.map(restoreProject)).then(() => setRestored((count) => count + 1))
     },
     [toasts],
   )
 
-  const remove = useCallback<Deletions['remove']>(
-    async (project) => {
-      const { id } = project
-      await softDeleteProject(id)
-      pending.current.add(id)
+  const removeAll = useCallback<Deletions['removeAll']>(
+    async (projects) => {
+      if (!projects.length) return
+      const ids = projects.map((project) => project.id)
+      for (const id of ids) await softDeleteProject(id)
+      // One video keeps its id as the toast's, as before; several share one toast.
+      const key = ids.join(' ')
+      pending.current.set(key, ids)
       toasts.show({
-        id,
-        title: `Deleted “${project.name.trim() || UNTITLED}”`,
-        action: { label: 'Undo', onClick: () => undo(id) },
-        onDismiss: () => finalize(id),
+        id: key,
+        title: projects.length === 1 ? `Deleted “${projects[0].name.trim() || UNTITLED}”` : `Deleted ${projects.length} videos`,
+        action: { label: 'Undo', onClick: () => undo(key) },
+        onDismiss: () => finalize(key),
       })
     },
     [toasts, undo, finalize],
   )
+  const remove = useCallback<Deletions['remove']>((project) => removeAll([project]), [removeAll])
 
   // Ctrl or Cmd + Z takes the last deletion back. In a text field the shortcut belongs to the field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return
-      const last = [...pending.current].pop()
+      const last = [...pending.current.keys()].pop()
       if (!last || (e.target as Element | null)?.closest?.('input, textarea, [contenteditable]')) return
       e.preventDefault()
       undo(last)
@@ -78,9 +91,10 @@ export function DeletionsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void purgeDeletedProjects(Date.now() - STALE_MS)
     const flush = () => {
-      const ids = [...pending.current]
+      const keys = [...pending.current.keys()]
+      const ids = [...pending.current.values()].flat()
       pending.current.clear()
-      for (const id of ids) toasts.close(id)
+      for (const key of keys) toasts.close(key)
       deleteProjectsOnExit(ids)
     }
     window.addEventListener('pagehide', flush)
@@ -90,7 +104,7 @@ export function DeletionsProvider({ children }: { children: ReactNode }) {
     }
   }, [toasts])
 
-  const value = useMemo(() => ({ remove, restored }), [remove, restored])
+  const value = useMemo(() => ({ remove, removeAll, restored }), [remove, removeAll, restored])
 
   return <DeletionsContext.Provider value={value}>{children}</DeletionsContext.Provider>
 }

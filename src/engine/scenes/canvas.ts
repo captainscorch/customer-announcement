@@ -6,7 +6,7 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, isTall, logoSize, type Frame } from '../frame'
-import { arc, CLEAR_SHARE, clearSpace, easeSine, glide, hand, lerpPt, PEAK, pointOnPath, resolveFade, span, SPEED, TEMPO, travelTime } from '../motion'
+import { arc, CLEAR_SHARE, clearSpace, easeSine, glide, hand, lerpPt, pointOnPath, resolveFade, restToRest, span, SPEED, TEMPO, travelTime } from '../motion'
 import { cursorReach, NAME_TAG } from '../nametag'
 import {
   drawProps,
@@ -38,8 +38,8 @@ import type { Box } from './together/parts'
  * sketch resolves into the real logo as the camera settles; whoever is done first types the caption. Nobody carries
  * or resizes anything: that is Together.
  *
- * The camera's way is one move from rest to rest on the hand curve, with no jump in speed or acceleration; the
- * plane is tilted for about five seconds and the logo drawn in three. Only one logo reads at a time: two side by
+ * The camera's way is one move from rest to rest, slow off, fast through the middle and slow in, with no jump in
+ * speed or acceleration; the plane is tilted for about five seconds and the logo drawn in three. Only one logo reads at a time: two side by
  * side would be the customer's mark twice, one half drawn. While it stands, only the typist and the eraser's way
  * to it move. Without a team the logo fades by itself. The tile the camera lands on is the start tile one period
  * later, so `t → 1` shows `t = 0`.
@@ -82,7 +82,7 @@ export interface Plan {
   erase: { from: number; to: number; sweeps: 1 | 2 }
   tilt: { in: [number, number]; out: [number, number] }
   /**
-   * The way to the next tile: one move from rest to rest on the hand curve, set off with the tilt, as long as
+   * The way to the next tile: one move from rest to rest (`CAMERA`), set off with the tilt, as long as
    * content needs to stay under 60 px per frame of a 1080p export (`Layout.move`). Then the tile stands still under
    * the pens until the plane is flat at `to`.
    */
@@ -817,12 +817,21 @@ export function halves(trace: LogoTrace): Half[] {
 }
 
 
+/**
+ * The camera's way to the next tile: slow to set off while the plane tilts, fast through the middle, slow again as
+ * it comes in. A stronger rest to rest ease than a hand's; at rest at both ends, so the turn still joins it smoothly.
+ */
+const CAMERA = restToRest(5)
+
+/** How long the way and the tilt take, per picture and layout (`composition`). */
+const timings = new Map<string, { move: number; turnIn: number }>()
+
 /** What the camera's way reads of a layout. */
 type Sight = Pick<Layout, 'home' | 'anchor' | 'period' | 'tiltedZoom' | 'move' | 'turn'>
 
-/** How much of the way to the next tile the camera has done at second `s`, 0 – 1: one move on the hand curve, `layout.move` long. */
+/** How much of the way to the next tile the camera has done at second `s`, 0 – 1: one `CAMERA` move, `layout.move` long. */
 function travelAt(layout: Pick<Layout, 'move'>, plan: Plan, s: number): number {
-  return hand(span(s, plan.travel.from, plan.travel.from + layout.move))
+  return CAMERA.ease(span(s, plan.travel.from, plan.travel.from + layout.move))
 }
 
 /** The camera at second `s`: flat on the tile behind until the move, flat on the tile ahead after it. */
@@ -963,11 +972,11 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
   const tiltedZoom = tall
     ? Math.min(1.6, Math.max(1, (tallTilt * safe.w) / tiltedWidth({ w: logoW, h: logoH })))
     : Math.min(1, Math.max(0.9, (0.3 * frame.width) / tiltedWidth({ w: logoW, h: logoH })))
-  // The move peaks at 1.875 × its mean speed (hand curve), at no more than 90 % of the content limit.
+  // The move on its own peaks at `CAMERA.peak` × its mean speed, at no more than 90 % of the content limit.
   const tiltedView = viewMatrix({ focus: home, anchor, tilt: 1, zoom: tiltedZoom })
   const way = period.x * Math.max(1, Math.hypot(tiltedView.a, tiltedView.b))
-  let move = Math.max(1, (PEAK.hand * way) / (SPEED.cap * 0.9))
-  // The turn moves the far corners fastest: turn and way stretch until no point of the picture outruns the limit.
+  let move = Math.max(1, (CAMERA.peak * way) / (SPEED.cap * 0.9))
+  // The turn moves the far corners fastest: turn and way get as long as keeps every point of the picture under the limit.
   const beat = plan.tilt.in[1] - plan.tilt.in[0]
   const turn = { in: beat, out: beat }
   const fastest = (sight: Sight, from: number, to: number) => {
@@ -988,12 +997,36 @@ function composition(editor: Editor, logo: PreparedLogo, settings: Settings, pla
     return peak
   }
   const allowed = SPEED.cap * 0.95
-  for (let round = 0; round < 3; round++) {
-    const sight: Sight = { home, anchor, period, tiltedZoom, move, turn }
-    const over = fastest(sight, plan.travel.from, plan.travel.from + Math.max(move, turn.in)) / allowed
-    if (over <= 1) break
-    move *= over
-    turn.in *= over
+  // The shortest way that keeps every point of the picture under the limit, with the tilt that allows it: the tilt
+  // swings the corners fastest while the camera sets off, and a way stretched for it would trail off to the next tile.
+  const { from } = plan.travel
+  const fits = (time: number, tiltIn: number) =>
+    fastest({ home, anchor, period, tiltedZoom, move: time, turn: { in: tiltIn, out: turn.out } }, from, from + Math.max(time, tiltIn)) <= allowed
+  // Found once per picture and layout: the search checks the speed dozens of times, and every frame asks for it.
+  const key = [frame.width, frame.height, home.x, home.y, anchor.x, anchor.y, period.x, tiltedZoom, plan.speed].join()
+  const timed = timings.get(key) ?? timeTravel()
+  timings.set(key, timed)
+  move = timed.move
+  turn.in = timed.turnIn
+  function timeTravel() {
+    let found = false
+    search: for (let time = move; time < move * 3; time *= 1.04) {
+      for (let tiltIn = beat; tiltIn <= beat * 2; tiltIn *= 1.06) {
+        if (!fits(time, tiltIn)) continue
+        move = time
+        turn.in = tiltIn
+        found = true
+        break search
+      }
+    }
+    // Where no tilt up to twice its beat allows it, both stretch together until nothing outruns the limit.
+    for (let round = 0; !found && round < 3; round++) {
+      const over = fastest({ home, anchor, period, tiltedZoom, move, turn }, from, from + Math.max(move, turn.in)) / allowed
+      if (over <= 1) break
+      move *= over
+      turn.in *= over
+    }
+    return { move, turnIn: turn.in }
   }
   for (let round = 0; round < 3; round++) {
     const over = fastest({ home, anchor, period, tiltedZoom, move, turn }, plan.travel.to - turn.out, plan.travel.to) / allowed

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { TldrawUiButton, TldrawUiButtonLabel, TldrawUiDropdownMenuItem } from 'tldraw'
+import { StableText } from './ui'
 
 /** How long the item has to be held. Long enough to be a decision, short enough not to be a wait. */
 const HOLD_MS = 900
@@ -7,11 +8,11 @@ const HOLD_MS = 900
 const HINT_MS = 2000
 
 /**
- * A destructive menu item that acts after a hold (pointer, Space or Enter) instead of a confirm
- * dialog people learn to click through. Its name is `hint` ("Hold to delete"); an early release is
- * announced in a live region beside it, since nothing inside a button is.
+ * A press that acts after a hold (pointer, Space or Enter) instead of a confirm dialog people learn
+ * to click through. With `again`, the control can be held once more after it acted; without, it
+ * stays spent, for a menu closing over the item it deleted.
  */
-export function HoldMenuItem({ label, hint, onConfirm }: { label: string; hint: string; onConfirm: () => void }) {
+function useHold(onConfirm: () => void, again = false) {
   const [holding, setHolding] = useState(false)
   const [showHint, setShowHint] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -32,7 +33,8 @@ export function HoldMenuItem({ label, hint, onConfirm }: { label: string; hint: 
     setShowHint(false)
     timer.current = setTimeout(() => {
       timer.current = null
-      done.current = true
+      if (again) setHolding(false)
+      else done.current = true
       onConfirm()
     }, HOLD_MS)
   }
@@ -49,37 +51,83 @@ export function HoldMenuItem({ label, hint, onConfirm }: { label: string; hint: 
 
   const isHoldKey = (e: KeyboardEvent) => e.key === ' ' || e.key === 'Enter'
 
+  return {
+    showHint,
+    holdProps: {
+      'data-holding': holding,
+      style: { '--ca-hold-ms': `${HOLD_MS}ms` } as CSSProperties,
+      onPointerDown: (e: PointerEvent) => {
+        if (e.button === 0) start()
+      },
+      onPointerUp: stop,
+      onPointerLeave: stop,
+      onPointerCancel: stop,
+      onBlur: stop,
+      onKeyDown: (e: KeyboardEvent) => {
+        if (isHoldKey(e) && !e.repeat) start()
+      },
+      onKeyUp: (e: KeyboardEvent) => {
+        if (isHoldKey(e)) stop()
+      },
+    },
+  }
+}
+
+/** An early release is announced in a live region beside the button, since nothing inside a button is. */
+function HoldStatus({ hint, show }: { hint: string; show: boolean }) {
+  return (
+    <span role="status" className="ca-visually-hidden">
+      {show ? hint : ''}
+    </span>
+  )
+}
+
+/** A destructive menu item that acts after a hold. Its name is `hint` ("Hold to delete"). */
+export function HoldMenuItem({ label, hint, onConfirm }: { label: string; hint: string; onConfirm: () => void }) {
+  const { showHint, holdProps } = useHold(onConfirm)
   return (
     <>
       {/* The menu stays open: a click selects nothing here, the hold does. */}
       <TldrawUiDropdownMenuItem noClose>
-        <TldrawUiButton
-          type="menu"
-          className="ca-menu-danger ca-hold"
-          aria-label={hint}
-          data-holding={holding}
-          style={{ '--ca-hold-ms': `${HOLD_MS}ms` } as React.CSSProperties}
-          onPointerDown={(e) => {
-            if (e.button === 0) start()
-          }}
-          onPointerUp={stop}
-          onPointerLeave={stop}
-          onPointerCancel={stop}
-          onBlur={stop}
-          onKeyDown={(e) => {
-            if (isHoldKey(e) && !e.repeat) start()
-          }}
-          onKeyUp={(e) => {
-            if (isHoldKey(e)) stop()
-          }}
-        >
+        <TldrawUiButton type="menu" className="ca-menu-danger ca-hold" aria-label={hint} {...holdProps}>
           <span className="ca-hold__fill" aria-hidden />
           <TldrawUiButtonLabel>{showHint ? hint : label}</TldrawUiButtonLabel>
         </TldrawUiButton>
       </TldrawUiDropdownMenuItem>
-      <span role="status" className="ca-visually-hidden">
-        {showHint ? hint : ''}
-      </span>
+      <HoldStatus hint={hint} show={showHint} />
+    </>
+  )
+}
+
+/**
+ * The same hold on a toolbar button, which stays and can be held again. Its name is `name`, the hint
+ * its short form. The button keeps the width of the widest of label, hint and `reserve`.
+ */
+export function HoldButton({
+  label,
+  hint,
+  name,
+  reserve = [],
+  disabled,
+  onConfirm,
+}: {
+  label: string
+  hint: string
+  name: string
+  reserve?: readonly string[]
+  disabled?: boolean
+  onConfirm: () => void
+}) {
+  const { showHint, holdProps } = useHold(onConfirm, true)
+  return (
+    <>
+      <TldrawUiButton type="normal" className="ca-menu-danger ca-hold ca-hold--button" aria-label={name} disabled={disabled} {...holdProps}>
+        <span className="ca-hold__fill" aria-hidden />
+        <TldrawUiButtonLabel>
+          <StableText text={showHint ? hint : label} reserve={[...new Set([label, hint, ...reserve])]} />
+        </TldrawUiButtonLabel>
+      </TldrawUiButton>
+      <HoldStatus hint={name} show={showHint} />
     </>
   )
 }

@@ -163,7 +163,7 @@ try {
     if (!handle) throw new Error(`No card for ${name}: ${await page.$$eval('.ca-card__title', (els) => els.map((el) => el.textContent).join(', '))}`)
     await handle.click()
   }
-  const count = await page.$eval('.ca-selection-bar__count', (el) => el.textContent)
+  const count = await page.$eval('.ca-selection-bar__count', (el) => el.innerText)
   console.log(`selection: ${count}`)
   if (count !== `${videos.length + LIGHT.length + 1} selected`) throw new Error('The selection does not count every card.')
   await wait(300)

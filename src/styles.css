@@ -119,6 +119,12 @@ body {
   color: var(--tl-color-danger);
 }
 
+/* Disabled, a held delete reads as the other disabled buttons do: nothing to delete is not a warning. */
+.ca-hold--button:disabled,
+.ca-hold--button:disabled .tlui-button__label {
+  color: var(--tl-color-text-disabled);
+}
+
 .ca-menu-danger::after {
   background: color-mix(in srgb, var(--tl-color-danger) 10%, transparent);
 }
@@ -645,11 +651,34 @@ body {
   background: var(--tl-color-panel);
   box-shadow: var(--tl-shadow-2);
   white-space: nowrap;
+  /* Counts that grow keep their width: every digit is as wide as a zero. */
+  font-variant-numeric: tabular-nums;
 }
 
+/* Set apart from the buttons, so "Select videos" does not run into "Select all". */
 .ca-selection-bar__count {
-  min-width: 120px;
+  margin-inline-end: var(--tl-space-5);
   color: var(--tl-color-text-1);
+}
+
+/* The count reads from the bar's edge, and the export label stays beside its icon. */
+.ca-selection-bar__count .ca-stable,
+.ca-selection-bar .ca-solid .ca-stable {
+  justify-items: start;
+}
+
+/* Every text a control can show in one cell, the hidden ones only holding the width. */
+.ca-stable {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.ca-stable > * {
+  grid-area: 1 / 1;
+}
+
+.ca-stable__reserve {
+  visibility: hidden;
 }
 
 .ca-empty {

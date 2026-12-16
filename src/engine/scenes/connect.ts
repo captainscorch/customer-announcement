@@ -8,7 +8,7 @@ import { getFrame, type Frame } from '../frame'
 import { along, distance, entering, hand, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
 import { NAME_TAG } from '../nametag'
 import { drawProps, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
-import { drawsEveryShape, drawsInTime, PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
+import { drawsEveryShape, drawsInTime, drawsWhole, PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
 import { breakIn, type LogoTrace, type Pt } from '../trace'
 import type { Scene } from '../types'
 import { byShapes, halves, hasCleanCut, isCleanColumn, type Half } from './canvas'
@@ -497,6 +497,9 @@ function schedule(
   const toPage = (p: Pt) => ({ x: L.x + p.x, y: L.y + p.y })
   // The pens share the logo by the time each has (Steve's is shortest). A pen short of time hands shapes on, up to
   // `ROUNDS` times; with next to no time Steve draws nothing. Shapes are outlines with their counters.
+  // A pen's share counts as drawn only with its counters too: a plan that drops one draws every shape as a bare
+  // outline (no fill could cover the hole), and Connect would look unlike the other styles with the same fill.
+  const drawsAll = (pen: Stroke[], group: number[]) => drawsEveryShape(fitted, pen, group) && drawsWhole(pen)
   const topRight = { x: L.x + L.w, y: L.y }
   const steveWindow = Math.min(mergeFrom + (mergeBrush * 2) / 3 - 0.1 - pause, markFrom - 0.2 - go(topRight, markPickUp)) - Math.max(penFrom, clear + 0.1 + go(clearB, topRight))
   const weights = [mergeFrom - 0.6 - penFrom, penTo - penFrom, steveWindow].map((window) => Math.max(0, window))
@@ -567,9 +570,9 @@ function schedule(
     }
     if (!threePens) break
     const done = [
-      drawsEveryShape(fitted, peterStrokes, peterContours ?? []) && drawsInTime(peterStrokes),
-      drawsEveryShape(fitted, strokes, drawnContours) && drawsInTime(strokes),
-      drawsEveryShape(fitted, steveStrokes, steveContours ?? []) && drawsInTime(steveStrokes),
+      drawsAll(peterStrokes, peterContours ?? []) && drawsInTime(peterStrokes),
+      drawsAll(strokes, drawnContours) && drawsInTime(strokes),
+      drawsAll(steveStrokes, steveContours ?? []) && drawsInTime(steveStrokes),
     ].slice(0, weights.length)
     if (replay || done.every(Boolean)) break
     const drawnNow = new Set([...strokes, ...peterStrokes, ...steveStrokes].map((item) => item.index))
@@ -708,7 +711,7 @@ function schedule(
     // The finished logo stands still from the end of the merge's fade, across the seam, until Delete.
     hold: LOOP_SECONDS - (merge + RESOLVE) + clear,
     staggered,
-    complete: drawsEveryShape(fitted, strokes, drawnContours) && drawsEveryShape(fitted, peterStrokes, peterContours ?? []) && drawsEveryShape(fitted, steveStrokes, steveContours ?? []) && [strokes, peterStrokes, steveStrokes].every(drawsInTime),
+    complete: drawsAll(strokes, drawnContours) && drawsAll(peterStrokes, peterContours ?? []) && drawsAll(steveStrokes, steveContours ?? []) && [strokes, peterStrokes, steveStrokes].every(drawsInTime),
     penInTime: [strokes, peterStrokes, steveStrokes].every(drawsInTime),
     // How much faster than the cursor's limit the quickest way between two actions would have to go: 1 or less is in time.
     rush: rushOf(ways, limit),

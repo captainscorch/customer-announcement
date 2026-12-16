@@ -16,6 +16,7 @@ import {
   pointOnLoop,
   pointOnPath,
   resolveFade,
+  restToRest,
   span,
   SPEED,
   steady,
@@ -52,6 +53,27 @@ describe('paces', () => {
   test('hand is softer than the cubic ease: 1.875 times its mean speed against 3', () => {
     expect(peakOf(hand)).toBeLessThan(peakOf(easeInOut))
     expect(peakOf(easeInOut)).toBeCloseTo(3, 2)
+  })
+
+  test('restToRest is hand at order 2 and peaks where it says, slower off and faster through the middle as the order grows', () => {
+    const { ease: two } = restToRest(2)
+    for (let k = 0; k <= 1; k += 0.05) expect(two(k)).toBeCloseTo(hand(k), 12)
+    let before = restToRest(2)
+    for (const order of [3, 4, 5, 6]) {
+      const curve = restToRest(order)
+      expect(curve.ease(0)).toBeCloseTo(0)
+      expect(curve.ease(1)).toBeCloseTo(1)
+      expect(curve.ease(0.5)).toBeCloseTo(0.5)
+      expect(peakOf(curve.ease)).toBeCloseTo(curve.peak, 2)
+      expect(curve.peak).toBeGreaterThan(before.peak)
+      expect(curve.ease(0.2)).toBeLessThan(before.ease(0.2))
+      // At rest at both ends: no speed and no acceleration, so it joins a rest without a kink.
+      const d = 1e-3
+      expect((curve.ease(d) - curve.ease(0)) / d).toBeLessThan(1e-4)
+      expect((curve.ease(1) - curve.ease(1 - d)) / d).toBeLessThan(1e-4)
+      before = curve
+    }
+    expect(restToRest(5).peak).toBeCloseTo(2.707, 3)
   })
 
   test('leaving ends at the speed arriving starts with', () => {

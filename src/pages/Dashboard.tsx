@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import {
   TldrawUiButton,
@@ -17,10 +17,11 @@ import { canExport, getScene, renderPoster, ScenePreview, scenes } from '../app/
 import { useAppToasts } from '../app/toasts'
 import { COMPACT_NOTE, useCompact } from '../app/useCompact'
 import { useProjectActions } from '../app/useProjectActions'
-import { HoldMenuItem } from '../components/HoldMenuItem'
+import { HoldButton, HoldMenuItem } from '../components/HoldMenuItem'
 import { PreferenceItems } from '../components/menus'
 import { TextField } from '../components/Sidebar'
-import { SolidButton } from '../components/ui'
+import { SolidButton, StableText } from '../components/ui'
+import { useExportDialogs } from '../components/useExportDialogs'
 import { listProjects, PROJECT_CHANGED } from '../lib/db'
 import { ACCEPTED_TYPES, prepareLogo, type PreparedLogo } from '../lib/logo'
 import { loadSampleLogo, SAMPLE_LOGOS } from '../lib/samples'
@@ -31,13 +32,11 @@ import { getFormat, type ProjectRecord } from '../lib/types'
 /** How a click on a card selects: the card alone added, the card in or out, or every card from the last one clicked. */
 type SelectHow = 'add' | 'toggle' | 'range'
 
-const BatchExportDialog = lazy(() => import('../components/ExportDialog').then((m) => ({ default: m.BatchExportDialog })))
-
 export function Dashboard() {
   const [projects, setProjects] = useState<ProjectRecord[] | null>(null)
   const [query, setQuery] = useState('')
   const actions = useProjectActions()
-  const { restored } = useDeletions()
+  const { restored, removeAll } = useDeletions()
   // A narrow window lists the videos to play and download, and has nothing to make or change them with.
   const compact = useCompact()
   const drop = useLogoDrop(!compact)
@@ -84,26 +83,55 @@ export function Dashboard() {
   // Ids of videos that are gone meanwhile do not count.
   const selected = useMemo(() => (projects ?? []).filter((p) => selection?.has(p.id)), [projects, selection])
   const allSelected = !!filtered?.length && filtered.every((p) => selection?.has(p.id))
+  // The widest count there can be, as zeros: digits are all as wide in tabular figures, so the bar
+  // keeps its width while the count grows up to every video.
+  const most = '0'.repeat(String(Math.max(projects?.length ?? 0, selected.length)).length)
   useEffect(() => {
     if (!selecting) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.querySelector('.tlui-dialog__overlay, [role="menu"]')) setSelection(null)
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    // Capture: the check runs before a menu's own Escape closes it, so that Escape only closes the menu.
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [selecting])
 
   const { addDialog } = useDialogs()
-  const exportSelected = () => {
-    addDialog({
-      preventBackgroundClose: true,
-      component: ({ onClose }) => (
-        <Suspense fallback={null}>
-          <BatchExportDialog projects={selected} onClose={onClose} />
-        </Suspense>
-      ),
-    })
+  const openExport = useExportDialogs()
+  const exportSelected = () =>
+    openExport(({ BatchExportDialog }) =>
+      addDialog({
+        preventBackgroundClose: true,
+        component: ({ onClose }) => <BatchExportDialog projects={selected} onClose={onClose} />,
+      }),
+    )
+
+  // The selection goes with one undo toast. Select mode stays for the next pick while there is one.
+  const deleteSelected = async () => {
+    const gone = selected
+    setSelection((projects ?? []).some((p) => !selection?.has(p.id)) ? new Set() : null)
+    await removeAll(gone)
+    refresh()
   }
+
+  // Backspace and Delete delete the selection at once, as tldraw deletes shapes: a key is a
+  // deliberate act and the toast's Undo covers a slip, where the button has to guard a stray click.
+  const deleteNow = useRef(deleteSelected)
+  deleteNow.current = deleteSelected
+  const canDelete = selecting && selected.length > 0
+  useEffect(() => {
+    if (!canDelete) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.repeat) return
+      // Typing in the search field, or a dialog or menu has the keys.
+      if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]')) return
+      if (document.querySelector('.tlui-dialog__overlay, [role="menu"]')) return
+      e.preventDefault()
+      void deleteNow.current()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [canDelete])
 
   // A drag on the empty page selects every card it touches (shift adds); a click there clears.
   const root = useRef<HTMLDivElement>(null)
@@ -229,18 +257,30 @@ export function Dashboard() {
       {selecting && (
         <div className="ca-selection-bar" role="toolbar" aria-label="Selected videos">
           <span className="ca-selection-bar__count" role="status">
-            {selected.length ? `${selected.length} selected` : 'Select videos to export'}
+            <StableText text={selected.length ? `${selected.length} selected` : 'Select videos'} reserve={['Select videos', `${most} selected`]} />
           </span>
           <TldrawUiButton
             type="normal"
             disabled={!filtered?.length}
             onClick={() => setSelection(allSelected ? new Set() : new Set([...selection, ...filtered!.map((p) => p.id)]))}
           >
-            <TldrawUiButtonLabel>{allSelected ? 'Select none' : 'Select all'}</TldrawUiButtonLabel>
+            <TldrawUiButtonLabel>
+              <StableText text={allSelected ? 'Select none' : 'Select all'} reserve={['Select all', 'Select none']} />
+            </TldrawUiButtonLabel>
           </TldrawUiButton>
+          <HoldButton
+            label={selected.length ? `Delete ${selected.length}` : 'Delete'}
+            hint="Hold to delete"
+            name={selected.length === 1 ? 'Hold to delete 1 video' : `Hold to delete ${selected.length} videos`}
+            reserve={['Delete', `Delete ${most}`]}
+            disabled={!selected.length}
+            onConfirm={() => void deleteSelected()}
+          />
           <SolidButton disabled={!selected.length || !canExport()} onClick={exportSelected}>
             <TldrawUiButtonIcon icon="download" small />
-            <TldrawUiButtonLabel>{selected.length === 1 ? 'Export 1 video' : `Export ${selected.length} videos`}</TldrawUiButtonLabel>
+            <TldrawUiButtonLabel>
+              <StableText text={selected.length === 1 ? 'Export 1 video' : `Export ${selected.length} videos`} reserve={[`Export ${most} videos`]} />
+            </TldrawUiButtonLabel>
           </SolidButton>
         </div>
       )}
