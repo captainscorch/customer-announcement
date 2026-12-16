@@ -1659,6 +1659,27 @@ body {
 	overflow: hidden;
 }
 
+/* A card whose frame is not drawn yet: a plain gray skeleton, neutral in either theme. */
+.ca-style__poster[data-loading] {
+	background: hsl(0, 0%, 92%);
+}
+
+.tl-theme__dark .ca-style__poster[data-loading] {
+	background: hsl(0, 0%, 16%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.ca-style__poster[data-loading] {
+		animation: ca-skeleton 1.6s ease-in-out infinite;
+	}
+}
+
+@keyframes ca-skeleton {
+	50% {
+		opacity: 0.55;
+	}
+}
+
 .ca-style__poster img {
 	position: absolute;
 	inset: 0;

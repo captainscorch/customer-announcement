@@ -298,6 +298,8 @@ export function Sidebar({
 					>
 						{scenes.map((scene) => {
 							const active = scene.id === settings.sceneId
+							const still = !logo && stillOf(scene.id)
+							const drawn = stylePosters[scene.id]
 							return (
 								<button
 									key={scene.id}
@@ -308,14 +310,13 @@ export function Sidebar({
 									data-scene={scene.id}
 									onClick={() => update('sceneId', scene.id)}
 								>
-									<span className="ca-style__poster">
-										{/* Without a logo the shipped still shows the style on the first paint. A video's own logo is never stood in for by the sample's: its card stays empty until the engine has drawn it. */}
-										{!logo && stillOf(scene.id) && (
-											<img src={stillOf(scene.id)} alt="" draggable={false} />
-										)}
-										{stylePosters[scene.id] && (
-											<img src={stylePosters[scene.id]} alt="" draggable={false} />
-										)}
+									{/* Without a logo the shipped still shows the style on the first paint. A video's own logo is never stood in for by the sample's: its card is a skeleton until the engine has drawn it. */}
+									<span
+										className="ca-style__poster"
+										data-loading={!still && !drawn ? '' : undefined}
+									>
+										{still && <img src={still} alt="" draggable={false} />}
+										{drawn && <img src={drawn} alt="" draggable={false} />}
 									</span>
 									<span className="ca-style__name">{scene.name}</span>
 								</button>

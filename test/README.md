@@ -28,6 +28,7 @@ These start their own Vite dev server on port 5190 (`--strictPort --bypass-lock`
 - `logos.test.ts`: every logo in `test/fixtures/logos` prepares, gets the notice it should (`logoWarnings`), and plays in every style without an error on the page.
 - `spacing.test.ts`: frame 0 with a caption in square and vertical, for the fixtures with the least room around their lockup: no cursor or name tag in the logo's clear space, none on the caption, the badge, the license notice or the toolbar (`scripts/measure-spacing.mjs`, shared with `scripts/spacing-check.mjs`).
 - `ink.test.ts`: a white logo switched to black (the notice's button and the Logo color row): Canvas and Together draw it in black at once, Original brings the white back, and after a reload the preview draws in black from the start and no style card shows the sample's still.
+- `style-cards.test.ts`: a style card whose frame is not drawn yet is a neutral gray skeleton that pulses, and stands still where motion is reduced.
 - `export.test.ts`: the app itself: a new video from a sample logo, another style, one MP4 export. With `ffprobe` on the path, the file is checked to be 1920 × 1080, 30 fps, 240 frames and 8 s.
 
 `E2E_QUICK=1` runs the motion checks in 16:9 and 9:16 only, the fixture logos in the Canvas style only and the spacing checks in square only.
