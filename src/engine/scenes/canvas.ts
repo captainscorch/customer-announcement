@@ -6,7 +6,7 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, isTall, logoSize, type Frame } from '../frame'
-import { arc, CLEAR_SHARE, clearSpace, easeSine, glide, hand, lerpPt, pointOnPath, resolveFade, restToRest, span, SPEED, TEMPO, travelTime } from '../motion'
+import { arc, chance, CLEAR_SHARE, clearSpace, distance, easeSine, hand, hop, idling, lerpPt, overshoot, pointOnPath, reach as reaching, resolveFade, restToRest, span, SPEED, sway, TEMPO, travelTime } from '../motion'
 import { cursorReach, NAME_TAG } from '../nametag'
 import {
   drawProps,
@@ -139,6 +139,11 @@ const ON_PLANE = 0.7
 const ERASING = 0.8
 /** The second pen starts this long after the first, so the two are seen to set on one after the other. */
 export const STAGGER = 0.25
+/**
+ * Whoever sets out from a board that still moves keeps riding it for this long, ever less, so the hand leaves the
+ * board in a blend and not in one frame: 7 frames of the video.
+ */
+const LET_GO = 7 / 30
 /** With a caption, the typist clicks this long before the plane is flat, so the line is written while the picture settles. */
 const WRITE = 0.6
 
@@ -342,10 +347,10 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
       const idle = (i: number, q: number): Pt => {
         const m = view(q)
         if (i === wiper && q >= wipeFrom && q < wipedBack) {
-          if (q < erase.from) return project(m, glide(team[i].home, layout.wipe.path[0], span(q, wipeFrom, erase.from)))
+          if (q < erase.from) return project(m, hop(team[i].home, layout.wipe.path[0], span(q, wipeFrom, erase.from), erase.from - wipeFrom))
           if (q < erase.to) return project(m, wipeAt(q))
           // From where the eraser lifted, which the camera leaves behind, to the corner that travels on with it.
-          return arc(project(m, onward(lifted, travelAt(layout, plan, q) - travelAt(layout, plan, erase.to))), project(m, pageAt(i, q)), hand(span(q, erase.to, wipedBack)), 0.1)
+          return arc(project(m, onward(lifted, travelAt(layout, plan, q) - travelAt(layout, plan, erase.to))), project(m, pageAt(i, q)), reaching(span(q, erase.to, wipedBack)), sway(lifted, team[i].home))
         }
         return project(m, pageAt(i, q))
       }
@@ -365,7 +370,17 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         const soonest = i === wiper ? lift : Math.max(SEAM + 0.05, Math.min(erase.from, job.from - need(erase.from)))
         const setOut = Math.min(job.from - 0.3, Math.max(soonest, job.late ? Math.max(lift, latest()) : Math.min(lift, job.from - need(lift))))
         if (q < setOut) return idle(i, q)
-        if (q < job.from) return arc(idle(i, setOut), first, (job.pace ?? hand)(span(q, setOut, job.from)), 0.1)
+        // The way starts where the board carries the hand, and lets go of the board over `LET_GO`: time on the board
+        // runs out evenly, so the speed it gave the cursor fades into the way's own.
+        const since = Math.min(q - setOut, LET_GO)
+        const from = idle(i, setOut + since - (since * since) / (2 * LET_GO))
+        if (q < job.from) {
+          if (job.pace) return arc(from, first, job.pace(span(q, setOut, job.from)), 0.1)
+          // Bow and overshoot by where the way starts and ends on the page, which no camera moves.
+          const start = idle(i, setOut)
+          const past = overshoot(distance(start, first), job.from - setOut, chance(team[i].home.x, team[i].home.y, job.from, 3))
+          return hop(from, first, span(q, setOut, job.from), job.from - setOut, sway(start, first), past)
+        }
         if (q < job.to) return project(view(q), job.at(q))
         if (i === typist && typing && line) {
           // Over to where the caption's line will stand, a click, and home while the keys go on.
@@ -373,7 +388,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
           const target = project(view(typing.click), line)
           const setOff = Math.max(job.to, typing.click - travelTime(last, target, 0.4, limit) - 0.05)
           if (q < setOff) return last
-          if (q < typing.click) return arc(last, target, hand(span(q, setOff, typing.click)), 0.1)
+          if (q < typing.click) return hop(last, target, span(q, setOff, typing.click), typing.click - setOff)
           const aside = typing.click + 0.1
           const home = onward(team[i].home, 1)
           const step = travelTime(line, home, 0.3, limit * ON_PLANE)
@@ -382,7 +397,7 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
         // Home to where their corner will be by then; a hand riding the settling plane would add its speed to its own.
         const last = job.at(job.to)
         const parked = job.to + Math.min(1.1, travelTime(last, pageAt(i, job.to), 0.4, limit * ON_PLANE))
-        if (q < parked) return arc(project(view(job.to), last), idle(i, parked), hand(span(q, job.to, parked)), 0.1)
+        if (q < parked) return hop(project(view(job.to), last), idle(i, parked), span(q, job.to, parked), parked - job.to)
         return idle(i, q)
       }
 
@@ -401,7 +416,8 @@ export function canvasScene(id: string, name: string, builder: (site: Site) => B
           if (trail.length > 1) scribbles.push(eraserScribble('canvas-eraser', trail.map((point) => project(matrix, point))))
         }
         const act = job && s >= job.from && s < job.to ? (job.act?.(s) ?? null) : null
-        add(`team-${i}`, member.name, TEAM_COLORS[i % TEAM_COLORS.length], job ? working(i, job, s) : idle(i, s), scribbles, act)
+        const at = idling((q) => (job ? working(i, job, q) : idle(i, q)), s, i, LOOP_SECONDS)
+        add(`team-${i}`, member.name, TEAM_COLORS[i % TEAM_COLORS.length], at, scribbles, act)
       })
 
       writeFrame(editor, () => {

@@ -5,7 +5,7 @@ import { LOOP_SECONDS } from '../../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime, type Typing } from '../../caption'
 import { fitLogo } from '../../fit'
 import { getFrame } from '../../frame'
-import { along, bowAround, entering, hand, leaving, lerp, lerpPt, PEAK, resolveFade, span, SPEED, steady, TEMPO, travelTime, type Leg } from '../../motion'
+import { along, bowAround, entering, hand, idling, leaving, lerp, lerpPt, PEAK, resolveFade, span, SPEED, sweep, TEMPO, travelTime, type Leg } from '../../motion'
 import { strokeColor } from '../../palette'
 import {
   drawProps,
@@ -26,6 +26,7 @@ import {
 import { planStrokes, STROKE_WIDTH, type Stroke } from '../../strokes'
 import type { Pt } from '../../trace'
 import type { Scene } from '../../types'
+import { NAME_TAG } from '../../nametag'
 import { compose, type Layout } from './layout'
 import { cutLogo, type Box } from './parts'
 
@@ -61,12 +62,15 @@ const RESIZES = 2
 
 /**
  * The beats by speed setting, in seconds. Second 0 is the poster frame, the finished logo with the three beside
- * it. The logo stands from `merge` across the seam to Delete: 2.6 s calm, 2.3 s normal, 2.0 s lively.
+ * it.
  *
  * - `reset`: one of the three clicks the logo; Delete follows `SELECT_HOLD` later.
- * - `merge`: the logo is one image again; a round of long ways may merge later.
+ * - `merge`: the logo is one image again by then; a round of long ways may merge later. A round of parts is planned
+ *   to it and merges sooner (`HEAD_START`, `OVERLAP`), so the logo stands without a selection on it for about
+ *   2.3 s calm, 2.0 s normal and 1.7 s lively.
  * - `draw`: the share of the time the pen takes. A calm hand draws to the end; a lively one is done early.
  * - `pull`: the least seconds a pull to size takes; `pulls`: in one go, or two with a look in between.
+ * - `over`: a pull in one go ends this share of its way too far, and is taken back after a look.
  * - `aside`: whoever brought a part steps back until the parts are grouped.
  * - `nudge`: the part is set down a little off and pushed home later.
  *
@@ -79,22 +83,30 @@ interface Beats {
   draw: number
   pull: number
   pulls: 1 | 2
+  over: number
   aside: boolean
   nudge: boolean
 }
 const BEATS: Record<Settings['speed'], Beats> = {
-  calm: { reset: 0.95, merge: 6.7, draw: 1, pull: 1.2, pulls: 1, aside: false, nudge: false },
-  normal: { reset: 0.85, merge: 6.9, draw: 0.9, pull: 0.9, pulls: 1, aside: true, nudge: false },
-  lively: { reset: 0.75, merge: 7.1, draw: 0.72, pull: 0.8, pulls: 2, aside: true, nudge: true },
+  calm: { reset: 0.95, merge: 6.7, draw: 1, pull: 1.2, pulls: 1, over: 0, aside: false, nudge: false },
+  normal: { reset: 0.85, merge: 6.9, draw: 0.9, pull: 0.9, pulls: 1, over: 0.1, aside: true, nudge: false },
+  lively: { reset: 0.75, merge: 7.1, draw: 0.72, pull: 0.8, pulls: 2, over: 0, aside: true, nudge: true },
 }
 /** The selection box stands this long before Delete, so the click is seen. */
 const SELECT_HOLD = 0.35
-/** After the merge whoever finished keeps the logo selected for a moment, then steps aside. */
-const SETTLE = 0.3
+/** After the merge whoever finished keeps the logo selected for a moment, then steps aside: 8 frames. */
+const SETTLE = 8 / 30
 /** The sketch becomes the real logo. */
 const RESOLVE = 0.4
 /** Every action has this long alone before the next one starts. */
 const ALONE = 0.4
+/**
+ * Whoever fetches a part sets out while the logo is still selected, so the part comes in `ALONE` after Delete and
+ * the pen sets on `ALONE` after that: the round is this much sooner on its way, and done as much sooner.
+ */
+const HEAD_START = 0.13
+/** The marquee that groups the parts may start this long before the pen lifts, and this much sooner than it did. */
+const OVERLAP = 0.2
 /** Nothing moves this close to the loop's seam, so the last frame and the first are one picture. */
 const SEAM = 0.1
 /** A part set down off its place: this far, in CSS pixels, and the seconds it takes to push it home. */
@@ -102,8 +114,21 @@ const NUDGE = { x: 18, y: 12, time: 0.35 }
 /** Pulled to size in two goes, the first one does this much of the way. */
 const FIRST_PULL = 0.8
 
-/** The two goes of a pull, or the one: when each starts and ends, and how far the pull is at second `s`, 0 – 1. */
-function pullOf(from: number, time: number, pulls: 1 | 2) {
+/** A pull that went too far is looked at for `look` seconds and taken back in `back`. */
+const TAKE_BACK = { look: 0.2, back: 0.3 }
+
+/**
+ * The two goes of a pull, or the one: when each starts and ends, and how far the pull is at second `s`, 0 – 1.
+ *
+ * @param over A pull in one go ends this share of its way too far (`at` is above 1 then) and is taken back in a second go.
+ */
+function pullOf(from: number, time: number, pulls: 1 | 2, over = 0) {
+  if (pulls === 1 && over > 0) {
+    const firstTo = from + time
+    const secondFrom = firstTo + TAKE_BACK.look
+    const to = secondFrom + TAKE_BACK.back
+    return { from, to, firstTo, secondFrom, at: (s: number) => (1 + over) * hand(span(s, from, firstTo)) - over * hand(span(s, secondFrom, to)) }
+  }
   if (pulls === 1) return { from, to: from + time, firstTo: from + time, secondFrom: from + time, at: (s: number) => hand(span(s, from, from + time)) }
   const firstTo = from + time * FIRST_PULL
   const secondFrom = firstTo + 0.25
@@ -111,7 +136,7 @@ function pullOf(from: number, time: number, pulls: 1 | 2) {
   return { from, to, firstTo, secondFrom, at: (s: number) => FIRST_PULL * hand(span(s, from, firstTo)) + (1 - FIRST_PULL) * hand(span(s, secondFrom, to)) }
 }
 /** How long `pullOf` takes. */
-const pullLength = (time: number, pulls: 1 | 2) => (pulls === 1 ? time : time * FIRST_PULL + 0.25 + Math.max(0.3, time * 0.35))
+const pullLength = (time: number, pulls: 1 | 2, over = 0) => (pulls === 1 ? time + (over > 0 ? TAKE_BACK.look + TAKE_BACK.back : 0) : time * FIRST_PULL + 0.25 + Math.max(0.3, time * 0.35))
 
 /** A part arrives smaller than it should be, so that pulling it to size is worth a gesture. */
 const PASTED_SCALE = 0.5
@@ -158,7 +183,7 @@ export const together: Scene = {
       // ── People: rest beside the logo → clear it → build → step aside ──
       CAST.forEach((member, who) => {
         // Everybody's round begins when they leave their resting place; before that they rest on from the loop before.
-        const cursor = build.cursor(who, s < build.leave[who] ? s + LOOP_SECONDS : s)
+        const cursor = idling((q) => build.cursor(who, q < build.leave[who] ? q + LOOP_SECONDS : q), s, who, LOOP_SECONDS)
         let selectedShapeIds: TLShapeId[] = moment?.people[who].selected ?? []
         const brush = moment?.people[who].brush ?? null
         if (!moment) {
@@ -240,10 +265,13 @@ function buildOf(logo: PreparedLogo, layout: Layout, settings: Settings): Build 
 }
 
 /** The cursors of a build: each on its path of moves until it is back at its place, then there. */
-function cursorsOf(legs: Leg[][], parked: number[], park: Pt[], pen: (u: number) => Pt | null) {
+function cursorsOf(legs: Leg[][], parked: number[], park: Pt[], pen: (u: number) => Pt | null, layout: Layout) {
+  const { frame, reach } = layout
+  // A free way keeps its bow in the picture, name tag and all.
+  const rooms = reach.map((right) => ({ x: 4, y: 4, w: frame.width - 8 - right, h: frame.height - 8 - NAME_TAG.top - NAME_TAG.height }))
   return (who: number, u: number): Pt => {
     if (u >= parked[who]) return park[who]
-    return (who === DRAWS ? pen(u) : null) ?? along(legs[who], u)
+    return (who === DRAWS ? pen(u) : null) ?? along(legs[who], u, rooms[who])
   }
 }
 
@@ -357,10 +385,13 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   // ── The fetcher: out across the edge, in with the part (a little faster than a bare cursor), aside, push, brush ──
   const dragLimit = SPEED.cap * 0.97 * tempo.haste
   const centre = { x: layout.logo.x + layout.logo.w / 2, y: layout.logo.y + layout.logo.h / 2 }
-  const out: Leg = { from: clear, to: clear + go(park[MOVES], outPoint), a: park[MOVES], b: outPoint, pace: leaving }
-  const dragFrom = Math.max(clear + 0.45, out.to)
+  // Off as the click on the logo is seen, so the part is on its way in `ALONE` after Delete.
+  const outFrom = Math.max(beats.reset + 0.1, clear + ALONE - 0.05 - go(park[MOVES], outPoint))
+  const out: Leg = { from: outFrom, to: outFrom + go(park[MOVES], outPoint), a: park[MOVES], b: outPoint, pace: leaving }
+  const dragFrom = Math.max(clear + ALONE, out.to)
   const dragTime = (to: Pt) => Math.max(0.75, travelTime(pickUp, to, 0, dragLimit, PEAK.entering))
   let dragTo = dragFrom + dragTime(setDown)
+  // The marquee: an unhurried drag at one speed, eased in and out at its ends (`sweep`).
   const brushTime = travelTime(brushFrom, brushTo, 0.4, dragLimit, PEAK.steady)
   // What whoever fetched does between setting the part down and the brush. `wait` is how long they stand aside.
   const between = (wait: number) => {
@@ -393,7 +424,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   // ── The round's length: the fetcher's chain is the longest; the last one is home before the seam ──
   // Where a wide part's long ways leave no time, the push home goes first, then the step aside: the hold keeps its
   // length and such a round is no busier than a normal one.
-  const latest = Math.min(BEATS[settings.speed].merge, LOOP_SECONDS - SEAM - SETTLE - go(brushTo, park[MOVES]))
+  const latest = Math.min(BEATS[settings.speed].merge - HEAD_START, LOOP_SECONDS - SEAM - SETTLE - go(brushTo, park[MOVES]))
   const chainOf = () => {
     const soonest = between(0.3)
     return { soonest, chain: soonest.free + soonest.toBrush + 0.05 + brushTime + 0.03 }
@@ -406,7 +437,15 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
     dragTo = dragFrom + dragTime(setDown)
     ;({ soonest, chain } = chainOf())
   }
-  const merge = Math.max(chain, latest)
+  // The pen has the time it had when the round ended at `due`.
+  const due = Math.max(chain, latest)
+  const drawFrom = Math.max(clear + 2 * ALONE, dragFrom + ALONE)
+  const drawTo = Math.max(drawFrom + 0.6, lerp(drawFrom, due - RESOLVE - 0.05, beats.draw))
+  // The logo is whole once the drawn part has resolved and the marquee has closed. The marquee starts up to
+  // `OVERLAP` sooner than a round ending at `due` would have it, while the pen draws its last: the hold gets that.
+  const dueStart = due - 0.03 - brushTime
+  const soonestStart = Math.min(dueStart, Math.max(dueStart, drawTo) - OVERLAP)
+  const merge = Math.max(chain, drawTo + RESOLVE + 0.05, soonestStart + brushTime + 0.03)
   const brushEnd = merge - 0.03
   const brushStart = brushEnd - brushTime
   // With time to spare, a part is pushed home in the middle of the round, not right after it came in.
@@ -423,14 +462,12 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
     { from: dragFrom, to: dragTo, a: pickUp, b: setDown, pace: entering, bow: 0 },
     ...plan.legs,
     { from: toCorner, to: toCorner + plan.toBrush, a: plan.at, b: brushFrom },
-    { from: brushStart, to: brushEnd, a: brushFrom, b: brushTo, pace: steady, bow: 0 },
+    { from: brushStart, to: brushEnd, a: brushFrom, b: brushTo, pace: sweep(brushTime), bow: 0 },
     // Whoever grouped the logo ends at its far corner and walks back around it, not across it.
     { from: stepOut, to: parked[MOVES], a: brushTo, b: park[MOVES], bow: bowAround(brushTo, park[MOVES], centre) },
   ]
 
   // ── Who draws: over to the first point, the strokes, aside ──
-  const drawFrom = Math.max(clear + 0.85, dragFrom + ALONE)
-  const drawTo = Math.max(drawFrom + 0.6, lerp(drawFrom, merge - RESOLVE - 0.05, beats.draw))
   const strokes = planStrokes(fitted, settings, { from: drawFrom, to: drawTo, indices: contours })
   // Where the pen starts and lifts off, as the plan has it: its first stroke may be a counter, its last an open line.
   const firstPoint = toPage(strokes[0]?.contour.points[0] ?? fitted.contours[contours[0]].points[0])
@@ -451,10 +488,14 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const paste = Math.max(drawFrom + ALONE, dragTo + 0.08, lerp(drawFrom, drawTo, 0.3))
   const pullTime = Math.max(go(smallCorner, fullCorner, 0.4), beats.pull)
   // With two parts the one that is pulled is the one that was carried in: it is pushed home first.
-  const pullFrom = Math.min(Math.max(paste + 0.12, three ? 0 : nudgeTo + 0.15), Math.max(paste + 0.12, brushEnd - 0.15 - pullLength(pullTime, beats.pulls)))
-  const pulling = pullOf(pullFrom, pullTime, beats.pulls)
+  const soonestPull = Math.max(paste + 0.12, three ? 0 : nudgeTo + 0.15)
+  // Too far and back again, where the round has the time for it and the name tag stays in the picture.
+  const farCorner = lerpPt(smallCorner, fullCorner, 1 + beats.over)
+  const over = beats.pulls === 1 && soonestPull + pullLength(pullTime, 1, beats.over) <= brushEnd - 0.15 && farCorner.x + layout.reach[RESIZES] <= frame.width - 2 ? beats.over : 0
+  const pullFrom = Math.min(soonestPull, Math.max(paste + 0.12, brushEnd - 0.15 - pullLength(pullTime, beats.pulls, over)))
+  const pulling = pullOf(pullFrom, pullTime, beats.pulls, over)
   const pullTo = pulling.to
-  const midCorner = lerpPt(smallCorner, fullCorner, FIRST_PULL)
+  const midCorner = over ? farCorner : lerpPt(smallCorner, fullCorner, FIRST_PULL)
   // Whoever pulled a part writes the caption; where the pull comes late, whoever drew is free sooner and writes it.
   const afterPull = writing(layout, settings, pullTo + 0.2, merge, fullCorner, park[RESIZES], go, bowAround(fullCorner, park[RESIZES], centre))
   const afterDraw = writing(layout, settings, drawTo + 0.1, merge, lastPoint, park[DRAWS], go)
@@ -469,7 +510,7 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   const resizer: Leg[] = [
     approach,
     { from: clear + 0.2, to: clear + 0.2 + go(target, smallCorner), a: target, b: smallCorner },
-    ...(beats.pulls === 2
+    ...(beats.pulls === 2 || over
       ? [
           { from: pulling.from, to: pulling.firstTo, a: smallCorner, b: midCorner, bow: 0 },
           { from: pulling.secondFrom, to: pulling.to, a: midCorner, b: fullCorner, bow: 0 },
@@ -479,13 +520,13 @@ function buildFromParts(logo: PreparedLogo, layout: Layout, settings: Settings):
   ]
   const scaleAt = (s: number) => lerp(smallScale, 1, pulling.at(s))
 
-  const cursor = cursorsOf([drawer, mover, resizer], parked, park, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, layout.logo, 1) : null))
+  const cursor = cursorsOf([drawer, mover, resizer], parked, park, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, layout.logo, 1) : null), layout)
 
   return {
     layers,
     merge,
     finisher: MOVES,
-    leave: [drawer[0].from, clear, approach.from],
+    leave: [drawer[0].from, out.from, approach.from],
     typing: written.typing,
     cursor,
 
@@ -638,7 +679,7 @@ function buildSingleMark(logo: PreparedLogo, layout: Layout, settings: Settings)
     finisher: RESIZES,
     leave: [clear + 0.1, mover[0].from, approach.from],
     typing: written.typing,
-    cursor: cursorsOf([drawer, mover, resizer], parked, park, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, draft, 1) : null)),
+    cursor: cursorsOf([drawer, mover, resizer], parked, park, (u) => (u >= drawFrom && u < drawTo ? penOn(strokes, u, draft, 1) : null), layout),
 
     at(s, image) {
       const shapes: TLShapePartial[] = []

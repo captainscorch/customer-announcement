@@ -1,4 +1,5 @@
 import type { Settings } from '../lib/settings'
+import { FPS } from '../lib/types'
 import type { Pt } from './trace'
 
 /** Small, pure helpers for scenes. Nothing here keeps state between frames. */
@@ -33,6 +34,55 @@ export function restToRest(order: number): { ease: (v: number) => number; peak: 
     peak: (choose(order) * (order + 1)) / 2 ** (2 * order),
   }
 }
+/**
+ * A rest to rest pace whose speed is `k^p (1 − k)^q`: fastest at `p / (p + q)` of its time, so with `p < q` it sets
+ * off quickly and lands long, as a hand does on its way to a target. Tabulated once; `peak` is its top speed over
+ * its mean.
+ */
+function reaching(p: number, q: number): { pace: (k: number) => number; peak: number } {
+  const steps = 1024
+  const sum = new Float64Array(steps + 1)
+  for (let i = 0; i < steps; i++) {
+    let part = 0
+    for (let j = 0; j < 8; j++) {
+      const k = (i + (j + 0.5) / 8) / steps
+      part += k ** p * (1 - k) ** q
+    }
+    sum[i + 1] = sum[i] + part / 8 / steps
+  }
+  const total = sum[steps]
+  const mode = p / (p + q)
+  return {
+    pace(k) {
+      if (k <= 0) return 0
+      if (k >= 1) return 1
+      const f = k * steps
+      const i = Math.floor(f)
+      return (sum[i] + (sum[i + 1] - sum[i]) * (f - i)) / total
+    },
+    peak: (mode ** p * (1 - mode) ** q) / total,
+  }
+}
+const REACH = reaching(1.25, 2)
+const LUNGE = reaching(0.9, 1.15)
+/**
+ * A hand on its way to a place: fastest 38 % into the move, then a long landing. It peaks at 1.78 times its mean,
+ * under `hand`'s 1.875, so a move timed for `hand` (`moveTime`) keeps its limit on this pace, bow included.
+ */
+export const reach = REACH.pace
+/** A marquee eases in and out for this long at either end: 3.5 frames. */
+const SWEEP = 3.5 / FPS
+/**
+ * The pace of a marquee dragged for `seconds`: one speed across, eased in and out at its ends (`SWEEP`, a quarter of
+ * its time at most). It peaks at `seconds / (seconds − SWEEP)` times its mean, 1.33 at most, under `steady`'s 1.35.
+ */
+export function sweep(seconds: number): (k: number) => number {
+  const end = Math.min(SWEEP / seconds, 0.25)
+  const top = 1 / (1 - end)
+  // The way done `k` into an end: the speed rises on a sine from rest to `top`.
+  const eased = (k: number) => top * (k / 2 - (end / (2 * Math.PI)) * Math.sin((Math.PI * k) / end))
+  return (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k < end ? eased(k) : k > 1 - end ? 1 - eased(1 - k) : top * (k - end / 2))
+}
 /** The first half of the hand curve: from rest up to full speed. For a cursor that leaves the picture and does not stop at its edge. */
 export const leaving = (v: number) => 2 * hand(v / 2)
 /** The second half: in at full speed and to rest. */
@@ -44,7 +94,7 @@ const ENTER = 0.5 / (0.5 + 0.5 * 1.875)
 /** A steady pull with a soft start and stop: a selection dragged over the logo, a part pulled to size. */
 export const steady = (v: number) => v * 0.6 + hand(v) * 0.4
 /** Peak speed of a pace over its mean. `leaving` and `arriving` peak like `hand`. */
-export const PEAK = { hand: 1.875, steady: 1.35, entering: 0.5 + 0.5 * 1.875 }
+export const PEAK = { hand: 1.875, steady: 1.35, entering: 0.5 + 0.5 * 1.875, reach: REACH.peak }
 
 /**
  * How the speed setting changes a hand; the loop stays 8 s.
@@ -145,26 +195,138 @@ export function bowAround(a: Pt, b: Pt, centre: Pt, bow = 0.16): number {
   return toward > 0 ? -bow : bow
 }
 
+/** A number from 0 to 1 that only depends on `parts`: what a hand does differently from one move to the next, the same in every frame. */
+export function chance(...parts: number[]): number {
+  let hash = 2166136261
+  for (const part of parts) {
+    hash ^= Math.round(part * 8)
+    hash = Math.imul(hash, 16777619)
+    hash ^= hash >>> 13
+  }
+  hash = Math.imul(hash ^ (hash >>> 15), 2246822519)
+  return ((hash ^ (hash >>> 13)) >>> 0) / 4294967296
+}
+
+/** A picture's box, for ways that should stay inside it. */
+interface Room {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** How far a free way bows to the side, as a share of its length: no two ways the same, none a ruled line. */
+const SWAY = { least: 0.04, most: 0.14 }
+
+/**
+ * The bow of a free way from `a` to `b`: 4 to 14 % of its length, to either side, picked by the way's own two ends,
+ * so it is the same in every frame and different for every way. Where the bow's top would leave `room`, the other
+ * side is taken, then the flattest bow.
+ */
+export function sway(a: Pt, b: Pt, room?: Room): number {
+  const size = SWAY.least + (SWAY.most - SWAY.least) * chance(a.x, a.y, b.x, b.y, 1)
+  const side = chance(a.x, a.y, b.x, b.y, 2) < 0.5 ? -1 : 1
+  if (!room) return side * size
+  const inside = (p: Pt) => p.x >= room.x && p.x <= room.x + room.w && p.y >= room.y && p.y <= room.y + room.h
+  // A way whose middle is outside is on its way out or in: its bow is nobody's to keep inside.
+  if (!inside(lerpPt(a, b, 0.5))) return side * size
+  const fits = (bow: number) => [0.25, 0.5, 0.75].every((e) => inside(arc(a, b, e, bow)))
+  return [side * size, -side * size, side * SWAY.least, -side * SWAY.least].find(fits) ?? 0
+}
+
+/**
+ * A long way ends a little past its place and comes back: `past` px of a 1080p export beyond it, `settle` seconds to
+ * come back (4 frames). Only a way of at least `length` CSS px with the time for it: the way before the settle must
+ * not peak higher than `hand` would over the whole time, so no way is faster for it.
+ */
+const OVERSHOOT = { past: [3, 5], settle: 4 / 30, length: 300 }
+
+/**
+ * How far a way of `length` CSS px in `seconds` goes past its end, as a share of the way; 0 for a way too short or
+ * too quick for it.
+ *
+ * @param pick 0 to 1: where between the least and the most this way's overshoot lies.
+ */
+export function overshoot(length: number, seconds: number, pick: number): number {
+  if (length < OVERSHOOT.length || seconds <= OVERSHOOT.settle) return 0
+  const past = lerp(OVERSHOOT.past[0], OVERSHOOT.past[1], pick) / 1.5 / length
+  const landed = 1 - OVERSHOOT.settle / seconds
+  // 2 % for what the bow adds to the speed at the pace's peak.
+  return (LUNGE.peak * (1 + past) * 1.02) / landed <= PEAK.hand ? past : 0
+}
+
+/**
+ * A free way of a cursor from `a` to `b` at share `k` of its `seconds`: on `reach`, in a bow of its own (`sway`), and
+ * where the way is long a few pixels past `b` before it settles there (`overshoot`). At `k = 1` it is exactly at `b`.
+ * `bow` and `past` default to what the two ends give; pass them where an end moves while the way is flown.
+ */
+export function hop(a: Pt, b: Pt, k: number, seconds: number, bow = sway(a, b), past = overshoot(distance(a, b), seconds, chance(a.x, a.y, b.x, b.y, 3))): Pt {
+  const u = clamp01(k)
+  if (!past) return arc(a, b, reach(u), bow)
+  // Up to the far point and to rest there, then back to `b`.
+  const landed = 1 - OVERSHOOT.settle / seconds
+  const e = u < landed ? (1 + past) * LUNGE.pace(u / landed) : 1 + past * (1 - easeSine((u - landed) / (1 - landed)))
+  return arc(a, b, e, bow)
+}
+
 /** One move of a cursor: from `a` to `b` between two seconds. */
 export interface Leg {
   from: number
   to: number
   a: Pt
   b: Pt
-  /** Defaults to a slight arc; 0 for a ruled line. */
+  /** A free way bows by `sway`; a number sets the bow, and 0 is a ruled line: a drag, a pull, a push. */
   bow?: number
-  /** Defaults to `hand`. */
+  /** Defaults to `hop` for a way with a bow, and to `hand` for a ruled line, whose shape moves by the same curve. */
   pace?: (k: number) => number
 }
 
-/** The cursor on a path of moves: it waits where the last move ended, and at the first one's start before that. */
-export function along(legs: Leg[], s: number): Pt {
+/**
+ * The cursor on a path of moves: it waits where the last move ended, and at the first one's start before that.
+ *
+ * @param room The picture's box: free ways keep their bow inside it (`sway`).
+ */
+export function along(legs: Leg[], s: number, room?: Room): Pt {
   let at = legs[0].a
   for (const leg of legs) {
     if (s < leg.from) break
-    at = arc(leg.a, leg.b, (leg.pace ?? hand)(span(s, leg.from, leg.to)), leg.bow)
+    const k = span(s, leg.from, leg.to)
+    if (leg.pace || leg.bow === 0) at = arc(leg.a, leg.b, (leg.pace ?? hand)(k), leg.bow)
+    else at = hop(leg.a, leg.b, k, leg.to - leg.from, leg.bow ?? sway(leg.a, leg.b, room))
   }
   return at
+}
+
+/**
+ * A hand at rest is never dead still: `radius` px of a 1080p export around its place, a slow wander. It comes on
+ * over `ease` frames after the cursor has stopped and is gone as long before it sets off, and nothing drifts within
+ * `seam` seconds of the loop's seam, so the first and the last frames stand still and are one picture.
+ */
+const IDLE = { radius: [1, 2], ease: 12, seam: 0.2 }
+
+/**
+ * Cursor `who` at second `s`, with a resting hand's drift where it rests (`IDLE`). Still a function of `s` alone:
+ * whether the cursor rests is read from where `at` puts it in the frames around `s`.
+ *
+ * @param at Where the cursor is at a second of the loop, 0 to `loop`.
+ */
+export function idling(at: (q: number) => Pt, s: number, who: number, loop: number): Pt {
+  const here = at(s)
+  const seam = (Math.min(s, loop - s) - IDLE.seam) / (IDLE.ease / FPS)
+  if (seam <= 0) return here
+  const there = (q: number) => at(((q % loop) + loop) % loop)
+  const rests = (q: number) => {
+    const p = there(q)
+    return Math.abs(p.x - here.x) + Math.abs(p.y - here.y) < 0.02
+  }
+  // How many frames the cursor has stood here, and will: the fewer of the two.
+  let still = 0
+  while (still < IDLE.ease && rests(s - (still + 1) / FPS) && rests(s + (still + 1) / FPS)) still++
+  if (!still) return here
+  const size = (hand(Math.min(1, still / IDLE.ease, seam)) * lerp(IDLE.radius[0], IDLE.radius[1], chance(who, 1))) / 1.5
+  // Whole turns per loop, so the drift closes with it; two rates, so it is no circle.
+  const turn = (rate: number, salt: number) => Math.sin(2 * Math.PI * ((rate * s) / loop + chance(who, salt)))
+  return { x: here.x + size * turn(3 + Math.floor(chance(who, 2) * 3), 3), y: here.y + size * 0.8 * turn(2 + Math.floor(chance(who, 4) * 3), 5) }
 }
 
 /** The 0.4 s cross-fade from sketch to logo (logo up over the first 70 %, strokes out over the last 60 %); the only fade. */

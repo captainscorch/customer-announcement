@@ -5,7 +5,7 @@ import { LOOP_SECONDS } from '../../lib/types'
 import { captionClick, captionShapes, planTyping, typedBy, typingTime, type Typing } from '../caption'
 import { fitLogo, type FittedLogo } from '../fit'
 import { getFrame, type Frame } from '../frame'
-import { along, distance, entering, hand, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
+import { along, distance, entering, hand, idling, lerpPt, moveTime, PEAK, resolveFade, span, SPEED, steady, travelTime, type Leg } from '../motion'
 import { NAME_TAG } from '../nametag'
 import { drawProps, logoImageShape, orderKey, setCamera, setCollaborators, setPointer, setScribbles, setShapes, setTool, UNNAMED, writeFrame, type Collaborator } from '../store'
 import { drawsEveryShape, drawsInTime, drawsWhole, PEN_LIMIT, planStrokes, STROKE_WIDTH, type Stroke } from '../strokes'
@@ -135,7 +135,7 @@ export const connect: Scene = {
     // ── People ──
     const inPicture = (p: Pt) => p.x >= 2 && p.y >= 2 && p.x <= frame.width - 14 && p.y <= frame.height - 18
     const people: Collaborator[] = TEAM.map((id, who) => {
-      const at = plan.cursor(who, s)
+      const at = idling((q) => plan.cursor(who, q), s, who, LOOP_SECONDS)
       return {
         id,
         name: names[who],
@@ -681,6 +681,8 @@ function schedule(
   else peterLegs.push(towards(peterAt, mergeA, peterFree, mergeFrom))
   peterLegs.push(mergeLeg, ...afterMerge)
   const ways = [steve, lu, peterLegs]
+  // A free way keeps its bow where the cursor shows: outside the picture it is left out (`inPicture`).
+  const picture = { x: 2, y: 2, w: frame.width - 16, h: frame.height - 20 }
 
   const boxOf = (a: Pt, b: Pt): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) })
   // Off the line by this much across it: down side by side, sideways one above the other.
@@ -760,7 +762,7 @@ function schedule(
       if (who === 0 && steveStrokes.length && s >= steveTo && s < steve[3].from) return steveLast
       // Lu's pointer follows the arrow's drag exactly, not an eased leg.
       if (who === 1 && s >= drawFrom && s < drawTo) return pointerAt(s)
-      return along(ways[who], s)
+      return along(ways[who], s, picture)
     },
     selected(who, s) {
       const brush = brushes(s)

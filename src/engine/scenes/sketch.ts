@@ -31,8 +31,8 @@ import type { Scene } from '../types'
  * history takes the round back as a held Cmd+Z would: the image gives way to the sketch, and the strokes come off,
  * last drawn first (`showUndone`). The changes are whole strokes, which read on a phone.
  *
- * Everything is tldraw except the 0.4 s in which the sketch resolves into the image. The scene only decides what
- * the store holds at loop position t.
+ * Everything is tldraw except the 0.4 s in which the sketch resolves into the image, and the 0.2 s in which the first
+ * undo lets the image go again (`UNFILL`). The scene only decides what the store holds at loop position t.
  */
 
 /**
@@ -49,14 +49,25 @@ const BEATS: Record<Settings['speed'], { reset: number; holdFrom: number }> = {
 /**
  * The rewind, in frames. The first undo brings the sketch back and stands as long as a held key waits before it
  * repeats; then a stroke comes off every second frame (every frame above nine contours), several per frame once that
- * would take longer than `window`.
+ * would take longer than `window`. The wait has room for the image to fade (`UNFILL`) and two frames of the sketch
+ * alone.
  */
-const REWIND = { wait: 5, window: 18 }
+const REWIND = { wait: 7, window: 18 }
 /** The rewind of a logo with more to draw than the pen has time for: a shorter wait, and the strokes off within 8 frames. */
 const RUSHED = { wait: 3, window: 8 }
+/**
+ * The first undo takes the image off the sketch in a cross-fade, not in one frame: over this many frames, slowly at
+ * first (ease-in quad), the sketch whole under it. The undo itself is tldraw's; the image that fades on top of what
+ * it left is the scene's, like the resolve it takes back. Never longer than the key's wait.
+ */
+const UNFILL = 6
+const UNFILL_ID = createShapeId('sketch-unfill')
 
-/** The first stroke starts 0.18 s after the canvas is empty, and half a second to a second after the first undo. */
-const DRAW_FROM = { gap: 0.18, earliest: 0.5, latest: 0.95, rushedGap: 0.1, rushed: 0.35 }
+/**
+ * The first stroke starts 0.11 s after the canvas is empty, and half a second to a second after the first undo. The
+ * two frames the wait got for the fade came from this gap, so the pen has the time it had.
+ */
+const DRAW_FROM = { gap: 0.18 - 2 / FPS, earliest: 0.5, latest: 0.95, rushedGap: 0.1, rushed: 0.35 }
 /** The pen sets out while the strokes come off: 0.4 s after the first undo, earlier for a long way. Around the seam it rests. */
 const APPROACH = { latest: 0.4 }
 /** The shortest the finished logo stands, across the loop's seam: long enough to read it, as in every scene. */
@@ -196,6 +207,17 @@ export const sketch: Scene = {
         editor.createShapes(finished(1))
       })
       showUndone(editor, [strokes, layout, settings.caption], entries, undosAt(s, steps, beats.reset, beats.rewind))
+      // The image the first undo took away, fading out over the sketch it left.
+      const fading = Math.min(UNFILL, beats.rewind.wait)
+      const gone = Math.min(1, (frameOf(s) - frameOf(beats.reset) + 1) / fading)
+      const ghost = 1 - gone * gone
+      writeFrame(editor, () => {
+        if (ghost >= 0.01) {
+          const image = { ...finished(ghost)[0], id: UNFILL_ID }
+          if (editor.getShape(UNFILL_ID)) editor.updateShape(image)
+          else editor.createShape(image)
+        } else if (editor.getShape(UNFILL_ID)) editor.deleteShape(UNFILL_ID)
+      })
     }
 
     writeFrame(editor, () => {
