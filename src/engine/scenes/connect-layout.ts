@@ -250,7 +250,7 @@ export function markShape(editor: Editor, box: Box, theme: 'light' | 'dark'): TL
 	} as TLShapePartial
 }
 
-/** The arrow from `start` to `tip`, above both logos as tldraw puts a bound arrow. Where its end is bound, tldraw draws it to the logo itself, and `tip` is that point. */
+/** The arrow from `start` to `tip`, above both logos as tldraw puts a bound arrow. It ends free, where tldraw would end one bound to the logo, and `tip` is that point. */
 export function arrowShape(start: Pt, tip: Pt, label: string): TLShapePartial {
 	const x = Math.round(start.x * 10) / 10
 	const y = Math.round(start.y * 10) / 10

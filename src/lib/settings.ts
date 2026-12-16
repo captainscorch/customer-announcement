@@ -34,7 +34,7 @@ export interface Settings {
 	/** One short line under the logo, at most 40 characters. Empty for none. */
 	caption: string
 	showToolbar: boolean
-	/** tldraw's "made with tldraw" badge in the bottom right corner, as the sender's mark. Off unless asked for. */
+	/** tldraw's "made with tldraw" badge in the top right corner of the safe zone, as the sender's mark. Off unless asked for. */
 	showTldrawMark: boolean
 	tileShadow: (typeof TILE_SHADOWS)[number]
 	/** Canvas: draw the whole logo instead of setting one clean part of it down finished. A logo without a clean cut is drawn whole anyway. */

@@ -20,7 +20,7 @@ Four styles on one engine:
 The rules every style follows:
 
 - **The first frame is the finished logo,** so a feed's thumbnail and the poster always show it. Frame 239 leads back into frame 0 without a jump.
-- **The logo stands still for 2.0–2.6 s** across the loop's seam. The build takes the rest.
+- **The logo stands still across the loop's seam:** 2.0–2.6 s in Sketch and Canvas, about 2 s in Together and Connect, less for a long wordmark in Connect. The build takes the rest.
 - **Cursors move like a hand,** never faster than 60 px per frame at 1080p. Whoever is done rests beside the logo, outside its clear space.
 - **Everything stays inside the safe zone:** 6 % of the short side on every edge, and in 9:16 the top 14 % and bottom 35 % that Stories and Reels cover.
 - **The "Made with tldraw" badge, when it is on, sits top right in every style and format.** The toolbar owns the bottom, Reels cover the bottom, and one place makes a series of posts look like a series. It is off by default, and Connect never shows it: tldraw's own logo is already in that picture.
