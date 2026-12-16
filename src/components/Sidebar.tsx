@@ -309,8 +309,10 @@ export function Sidebar({
 									onClick={() => update('sceneId', scene.id)}
 								>
 									<span className="ca-style__poster">
-										{/* The shipped still is there on the first paint; the engine's frame of this logo covers it once drawn. */}
-										{stillOf(scene.id) && <img src={stillOf(scene.id)} alt="" draggable={false} />}
+										{/* Without a logo the shipped still shows the style on the first paint. A video's own logo is never stood in for by the sample's: its card stays empty until the engine has drawn it. */}
+										{!logo && stillOf(scene.id) && (
+											<img src={stillOf(scene.id)} alt="" draggable={false} />
+										)}
 										{stylePosters[scene.id] && (
 											<img src={stylePosters[scene.id]} alt="" draggable={false} />
 										)}
